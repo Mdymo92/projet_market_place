@@ -135,6 +135,12 @@ Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]'))
 $raw = Run 'files in lake raw zone' { docker compose --profile data run --rm --no-deps minio-init ls raw }
 Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
 
+Log "`n### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
+$batch = (Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }) -join "`n"
+Check 'batch job extracted every table' ([regex]::Match($batch, '\d+/\d+ tables extracted').Value) '8/8 tables extracted'
+Check 'raw has the 60 orders' ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) '60'
+Check 'raw has the 594 stock lines' ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) '594'
+
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
 WaitFor 'Prometheus' { (Http GET 'http://localhost:9090/-/ready').code -eq 200 } 120 | Out-Null

@@ -278,6 +278,32 @@ services:
       - ivy-cache:/root/.ivy2
     networks: [market]
 
+  # one-shot batch job, not started by `up`: make lake-extract (profile batch)
+  spark-batch:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    profiles: [batch]
+    restart: "no"
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      PYTHONPATH: /app
+    user: root
+    command: ["/opt/spark/bin/spark-submit", "--properties-file", "/app/spark/spark-defaults.conf",
+              "--conf", "spark.ui.enabled=false", "/app/spark/jobs/batch_postgres_to_raw.py"]
+    volumes:
+      - ./data/spark:/app/spark:ro
+      - ivy-cache:/root/.ivy2
+    networks: [market]
+
   generator:
     build: ./data/generator
     profiles: [data]
