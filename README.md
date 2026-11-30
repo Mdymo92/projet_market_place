@@ -86,10 +86,12 @@ Inside each Python service:
 | PostgreSQL roles and schemas, Alembic migrations per service (partitions, constraints), seed, EXPLAIN demo | done, tested |
 | MongoDB catalog | done: 198 gaming mice from a community spec sheet (`data/sources/`) |
 | Contracts (OpenAPI, GraphQL, events) | done |
-| Auth service (login, refresh, service accounts, users) | done, tested against PostgreSQL |
+| Auth service (login, refresh, customer sign-up, service accounts, users) | done, tested against PostgreSQL |
+| Customers: public catalog, role customer, own orders only | done, tested |
 | JWT + RBAC + 401/403 logging, resilience client | done, unit tested |
 | Stock: warehouses fill rate, stock lines | done, tested |
-| Orders Saga, reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
+| Orders list and detail | done, tested |
+| Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake zones, quality, catalog, streaming KPIs and alerts | TODO |
 | Dashboard API, UI | TODO |

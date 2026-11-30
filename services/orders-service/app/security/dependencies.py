@@ -41,14 +41,19 @@ def current_principal(request: Request, creds: HTTPAuthorizationCredentials | No
         raise _refuse(request, 401, "invalid token") from None
 
 
-def require(action: str):
-    """The caller must hold a role allowed for `action` in the rights matrix."""
-    if action not in MATRIX:
-        raise ValueError(f"unknown action {action!r}, add it to app/security/rbac.py")
+def require(*actions: str):
+    """The caller must hold a role allowed for at least one of `actions` in the rights matrix.
+
+    Several actions, e.g. require("orders:read", "orders:read_own"): the route then narrows the result
+    for the weaker one (a customer only gets their own orders).
+    """
+    for action in actions:
+        if action not in MATRIX:
+            raise ValueError(f"unknown action {action!r}, add it to app/security/rbac.py")
 
     def checker(request: Request, principal: Principal = Depends(current_principal)) -> Principal:
-        if not allowed(action, principal.roles):
-            raise _refuse(request, 403, f"role not allowed for {action}", principal.subject)
+        if not any(allowed(action, principal.roles) for action in actions):
+            raise _refuse(request, 403, f"role not allowed for {' or '.join(actions)}", principal.subject)
         return principal
 
     return checker

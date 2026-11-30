@@ -3,18 +3,24 @@
 Claims: sub (user id, never the email: a JWT can be read), roles, iss (matched by Kong), iat, exp (15 min).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import jwt
 
 from app.core.config import get_settings
+from app.security.rbac import allowed
 
 
 @dataclass(frozen=True)
 class Principal:
     subject: str
     roles: tuple[str, ...]
+    # the raw token, to call another service on behalf of the caller (never logged: repr=False)
+    token: str = field(default="", repr=False, compare=False)
+
+    def can(self, action: str) -> bool:
+        return allowed(action, self.roles)
 
 
 def create_access_token(subject: str, roles: list[str], ttl_minutes: int | None = None) -> str:
@@ -39,4 +45,4 @@ def decode_token(token: str) -> Principal:
         issuer=s.jwt_issuer,
         options={"require": ["exp", "sub", "iss"]},
     )
-    return Principal(subject=str(claims["sub"]), roles=tuple(claims.get("roles", [])))
+    return Principal(subject=str(claims["sub"]), roles=tuple(claims.get("roles", [])), token=token)

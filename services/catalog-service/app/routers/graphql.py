@@ -1,6 +1,8 @@
 """POST /graphql: resolvers of contracts/graphql/schema.graphql.
 
-Kong already checked the token; each resolver checks the role (read: everyone, write: admin, catalog_manager).
+Catalog reads are public (teacher's note: customers browse before logging in). Kong lets a request without a
+token through as "anonymous"; a token, when sent, must be valid (else 401). Each resolver checks the role
+(read: everyone including anonymous, write: admin, catalog_manager). Visitors and customers see active products only.
 Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, NOT_IMPLEMENTED.
 """
 
@@ -15,8 +17,8 @@ from graphql import GraphQLError
 from app.core.mongo import get_database
 from app.exceptions import AppError
 from app.repositories.product_repository import ProductRepository
-from app.security import current_principal
-from app.security.rbac import allowed
+from app.security import Principal, current_principal
+from app.security.rbac import ANONYMOUS, CUSTOMER, allowed
 from app.services.product_service import ProductService
 
 # /srv/contracts in the image, <repo>/contracts when run from the repo
@@ -46,6 +48,11 @@ def _check(info, action: str) -> None:
         raise GraphQLError(f"forbidden: role not allowed for {action}", extensions={"code": "FORBIDDEN"})
 
 
+def _shop_view(info) -> bool:
+    """Visitors and customers see the shop: active products only. Staff also see archived ones."""
+    return set(info.context["principal"].roles) <= {ANONYMOUS, CUSTOMER}
+
+
 def _run(fn, *args):
     try:
         return fn(*args)
@@ -56,13 +63,13 @@ def _run(fn, *args):
 @query.field("products")
 def resolve_products(_, info, filter=None, limit=20, offset=0):
     _check(info, "catalog:read")
-    return _run(_service().list_products, filter, limit, offset)
+    return _run(_service().list_products, filter, limit, offset, _shop_view(info))
 
 
 @query.field("product")
 def resolve_product(_, info, productId):
     _check(info, "catalog:read")
-    return _run(_service().get_product, productId)
+    return _run(_service().get_product, productId, _shop_view(info))
 
 
 @query.field("categories")
@@ -99,10 +106,14 @@ schema = make_executable_schema(load_schema_from_path(str(SCHEMA_PATH)), query, 
 
 
 async def _context(request: Request, _data=None) -> dict:
-    # 401 if the token is missing or invalid (same rules as the REST services)
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    # no Authorization header: a visitor (role anonymous, catalog reads only)
+    # a header that is not a valid, unexpired bearer token: 401, same rules as the REST services
+    header = request.headers.get("authorization")
+    if not header:
+        return {"request": request, "principal": Principal(subject="anonymous", roles=(ANONYMOUS,))}
+    scheme, _, token = header.partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise HTTPException(401, "missing bearer token")
+        raise HTTPException(401, "invalid authorization header")
     principal = current_principal(request, HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
     return {"request": request, "principal": principal}
 

@@ -15,14 +15,18 @@ class ProductService:
     def __init__(self, repository: ProductRepository):
         self.repository = repository
 
-    def list_products(self, filter: dict | None, limit: int, offset: int) -> dict:
+    def list_products(self, filter: dict | None, limit: int, offset: int, active_only: bool = False) -> dict:
         query = to_mongo_filter(filter)
+        if active_only:  # shop view: an archived product is not for sale
+            query["status"] = "active"
         docs = self.repository.find(query, min(limit, 100), offset)
         return {"items": [to_graphql(d) for d in docs], "total": self.repository.count(query)}
 
-    def get_product(self, product_id: int) -> dict | None:
+    def get_product(self, product_id: int, active_only: bool = False) -> dict | None:
         doc = self.repository.get(product_id)
-        return to_graphql(doc) if doc else None
+        if not doc or (active_only and doc["status"] != "active"):
+            return None
+        return to_graphql(doc)
 
     def categories(self) -> list[str]:
         return self.repository.categories()

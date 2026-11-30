@@ -1,4 +1,7 @@
-"""Market staff accounts (not the shop customers: those are in orders.customers)."""
+"""Accounts: Market staff (admin, catalog_manager, analyst, logistics) and shop customers (role customer).
+
+The customer's orders and address live in the orders service (orders.customers.user_id = users.id).
+"""
 
 from datetime import datetime
 
@@ -28,6 +31,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(String)
     password_hash: Mapped[str] = mapped_column(String, nullable=False)  # bcrypt
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

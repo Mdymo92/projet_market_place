@@ -35,3 +35,17 @@ class DependencyUnavailable(AppError):
 
     status_code = 503
     code = "dependency_unavailable"
+
+
+class Forbidden(AppError):
+    """Role allowed, but not on this object (a customer reading another customer's order)."""
+
+    status_code = 403
+    code = "forbidden"
+
+
+class InvalidRequest(AppError):
+    """Body valid for the schema but not for the business rule (e.g. customer_id missing for staff)."""
+
+    status_code = 422
+    code = "invalid_request"

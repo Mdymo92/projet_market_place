@@ -9,10 +9,48 @@ def test_schema_follows_the_contract():
         assert name in schema.mutation_type.fields
 
 
-def test_graphql_requires_a_token(client):
+def test_a_sent_token_must_be_valid(client, token):
     query = {"query": "{ categories }"}
-    assert client.post("/graphql", json=query).status_code == 401  # no redirect to /graphql/
     assert client.post("/graphql", json=query, headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert client.post("/graphql", json=query, headers={"Authorization": "Basic abc"}).status_code == 401
+    assert client.post("/graphql", json=query, headers=token("customer", ttl_minutes=-1)).status_code == 401
+
+
+def test_visitor_without_token_cannot_write(client):
+    r = client.post("/graphql", json={"query": "mutation { archiveProduct(productId: 1) { productId } }"})
+    assert r.status_code == 200  # no redirect to /graphql/, GraphQL answers with an error
+    assert r.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
+
+
+def test_customer_cannot_write(client, token):
+    r = client.post(
+        "/graphql", json={"query": "mutation { archiveProduct(productId: 1) { productId } }"}, headers=token("customer")
+    )
+    assert r.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
+
+
+def test_shop_view_hides_archived_products():
+    from app.services.product_service import ProductService
+
+    class Repo:
+        docs = {1: {"product_id": 1, "name": "a", "category": "c", "price_cents": 1, "status": "inactive"}}
+        queries: list = []
+
+        def find(self, query, limit, offset):
+            self.queries.append(query)
+            return []
+
+        def count(self, query):
+            return 0
+
+        def get(self, product_id):
+            return self.docs.get(product_id)
+
+    service = ProductService(Repo())
+    service.list_products({"status": "inactive"}, 10, 0, active_only=True)
+    assert Repo.queries[-1]["status"] == "active"
+    assert service.get_product(1, active_only=True) is None
+    assert service.get_product(1)["status"] == "inactive"
 
 
 def test_analyst_cannot_write(client, token):

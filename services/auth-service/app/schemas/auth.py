@@ -10,6 +10,12 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class RegisterRequest(BaseModel):
+    email: str = Field(pattern=EMAIL)
+    password: str = Field(min_length=12)
+    name: str = Field(min_length=1, max_length=100)
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
 
@@ -28,6 +34,7 @@ class TokenPair(BaseModel):
 class UserOut(BaseModel):
     id: int | None
     email: str | None
+    name: str | None = None
     roles: list[str]
 
 

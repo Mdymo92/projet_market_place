@@ -24,8 +24,8 @@ class UserRepository:
     def roles_named(self, names: list[str]) -> list[Role]:
         return list(self.session.scalars(select(Role).where(Role.name.in_(names))))
 
-    def create(self, email: str, password_hash: str, role_names: list[str]) -> User:
-        user = User(email=email, password_hash=password_hash, roles=self.roles_named(role_names))
+    def create(self, email: str, password_hash: str, role_names: list[str], name: str | None = None) -> User:
+        user = User(email=email, name=name, password_hash=password_hash, roles=self.roles_named(role_names))
         self.session.add(user)
         self.session.flush()
         return user

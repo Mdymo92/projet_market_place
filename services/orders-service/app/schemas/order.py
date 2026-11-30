@@ -14,7 +14,7 @@ class OrderItemIn(BaseModel):
 
 
 class OrderCreate(BaseModel):
-    customer_id: int
+    customer_id: int | None = None  # required for staff and service accounts; a customer orders for themself
     items: list[OrderItemIn] = Field(min_length=1)
 
 

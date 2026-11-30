@@ -61,8 +61,9 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
 
 ### Contrôle des rôles (RBAC) dans chaque service
 
-- **Pourquoi :** cinq rôles (admin, catalog_manager, analyst, logistics, service_account) et une matrice unique (`app/security/rbac.py`, copiée à l'identique dans chaque service, et `docs/rbac.md`). Un rôle non autorisé reçoit un 403, et le refus est enregistré (qui, quoi, quand).
-- **Écarté :** tout contrôler dans Kong, ce qui est impossible au niveau d'un champ GraphQL ou d'une règle métier.
+- **Pourquoi :** six rôles (admin, catalog_manager, analyst, logistics, service_account, customer) et une matrice unique (`app/security/rbac.py`, copiée à l'identique dans chaque service, et `docs/rbac.md`). Un rôle non autorisé reçoit un 403, et le refus est enregistré (qui, quoi, quand).
+- **Clients (précision de l'enseignant) :** un client consulte le catalogue sans compte. Il s'inscrit ou se connecte seulement pour commander, avec le même mécanisme que le personnel (JWT, 401 à la gateway, 403 dans le service). Sur la seule route du catalogue, Kong laisse passer une requête sans token comme « anonyme » ; le service catalogue ne lui permet que la lecture des produits actifs, et répond 401 si un token est envoyé mais invalide. Le service Commandes retrouve le client à partir du token, jamais de la requête : un client ne voit et ne crée que ses propres commandes (403 sinon).
+- **Écarté :** tout contrôler dans Kong, ce qui est impossible au niveau d'un champ GraphQL ou d'une règle métier ; un rôle `customer` capable de lire toutes les commandes et filtré côté interface, car le filtre doit être appliqué par le service.
 
 ### Catalogue en GraphQL, schéma d'abord (Ariadne)
 
