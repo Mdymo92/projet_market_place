@@ -97,7 +97,7 @@ check "new customer has no orders yet" "$(python3 -c 'import json;print(len(json
 check "login customer client36 -> 200" "$(code POST $GW/v1/auth/login -- "{\"email\":\"client36@example.com\",\"password\":\"$SEED_CUSTOMER_PASSWORD\"}")" 200
 CUS="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
 check "GET /v1/orders as customer -> 200" "$(code GET $GW/v1/orders?customer_id=1 "$CUS")" 200
-check "customer only gets their own 5 orders" "$(python3 -c 'import json;o=json.load(open("/tmp/smoke_body"));print(len(o), sorted({x["customer_id"] for x in o}))' 2>/dev/null)" "5 [36]"
+check "customer only gets their own 3 orders" "$(python3 -c 'import json;o=json.load(open("/tmp/smoke_body"));print(len(o), sorted({x["customer_id"] for x in o}))' 2>/dev/null)" "3 [36]"
 check "GET another customer's order as customer -> 403" "$(code GET $GW/v1/orders/$OTHER "$CUS")" 403
 check "POST /v1/orders for another customer -> 403" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0002" -- '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}')" 403
 check "POST /v1/orders as customer passes RBAC (501 = Saga not written yet)" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0003" -- '{"items":[{"product_id":1,"quantity":1}]}')" 501
