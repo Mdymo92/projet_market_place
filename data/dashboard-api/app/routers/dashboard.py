@@ -15,7 +15,9 @@ def get_dashboard_service() -> DashboardService:
 
 
 @router.get("/summary", response_model=Summary)
-def summary(_: Principal = Depends(require("dashboard:read")), service: DashboardService = Depends(get_dashboard_service)):
+def summary(
+    _: Principal = Depends(require("dashboard:read")), service: DashboardService = Depends(get_dashboard_service)
+):
     return service.summary()
 
 
