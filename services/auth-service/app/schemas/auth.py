@@ -1,0 +1,42 @@
+"""API inputs and outputs, as in contracts/openapi/auth.yaml."""
+
+from pydantic import BaseModel, Field
+
+EMAIL = r"^[^@\s]+@[^@\s]+$"
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(pattern=EMAIL)
+    password: str = Field(min_length=8)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class TokenRequest(BaseModel):
+    client_id: str
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class UserOut(BaseModel):
+    id: int | None
+    email: str | None
+    roles: list[str]
+
+
+class UserCreate(BaseModel):
+    email: str = Field(pattern=EMAIL)
+    password: str = Field(min_length=12)
+    roles: list[str] = Field(min_length=1)
+
+
+class RolesAssign(BaseModel):
+    user_id: int
+    roles: list[str] = Field(min_length=1)

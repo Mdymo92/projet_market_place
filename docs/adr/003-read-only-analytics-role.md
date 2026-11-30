@@ -18,7 +18,7 @@ The rule is "a service never reads another service's tables". The Spark batch ex
 
 ## Decision
 
-A role `analytics_reader` with `SELECT` only on `orders`, `inventory` and `payments`, never on `auth`, used **only** by the Spark JDBC batch extraction to the raw zone. It is a data platform job, not a service. The dashboard API reads the remaining stock through the Inventory API, as the brief requires; services keep strict isolation.
+A role `analytics_reader` with `SELECT` only on `orders`, `inventory` and `payments`, never on `auth`, used **only** by the Spark JDBC batch extraction to the raw zone. It is a data platform job, not a service. The dashboard API reads the remaining stock through the Stock API, as the brief requires; services keep strict isolation.
 
 ## Consequences
 

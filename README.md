@@ -35,17 +35,47 @@ curl -i localhost:8000/v1/orders -H "Authorization: Bearer <token>" # analyst ca
 ## Layout
 
 ```
-contracts/       OpenAPI (REST), GraphQL schema, Kafka event JSON schemas: written first
-db/postgres/     init scripts (roles, schemas, partitions, seed), explain/ before-after demos
-db/mongo/        catalog collection, validation, indexes, seed
-services/        auth, orders, inventory, payment, catalog (GraphQL), dashboard + common/ (JWT, RBAC, logs, metrics, resilience)
-gateway/         Kong declarative config (JWT, rate limit, routes)
-streaming/       event generator, Spark Structured Streaming jobs
-lake/            batch jobs, quality checks, data catalog
-observability/   Prometheus, alerts, Grafana dashboards, OpenTelemetry collector, Loki
-frontend/        React app (5 tabs)
-tests/           unit and contract tests (run in CI)
-docs/            ADRs, RBAC matrix, architecture, dossier
+contracts/            OpenAPI (REST), GraphQL schema, Kafka event JSON schemas: written first
+services/             one folder per microservice, each one self-contained (ADR-007)
+  auth-service/         users, roles, JWT, refresh, service accounts
+  orders-service/       orders, Saga
+  stock-service/        warehouses, stock, reservations
+  payment-service/      simulated payments
+  catalog-service/      GraphQL on MongoDB (+ mongo/ init: validation, indexes, 198 mice)
+data/                 data track
+  dashboard-api/        API of the 5 tabs (lake, Stock API, Prometheus)
+  generator/            event generator for Kafka
+  kafka/                topic creation
+  spark/                Spark Structured Streaming and batch jobs
+  lake/                 zones, quality checks, data catalog, MinIO tool image
+  sources/              raw source files (gaming mouse spec sheet)
+db/postgres/          init/ (roles and schemas only), explain/ before-after demos
+gateway/              Kong declarative config (JWT, rate limit, routes)
+observability/        Prometheus, alerts, Grafana dashboards, OpenTelemetry collector, Loki
+ui/                   React app (5 tabs)
+ci/                   smoke test of the full stack, cross-service tests
+scripts/              catalog import, test runner, kit sync, backups
+docs/                 ADRs, RBAC matrix, architecture, dossier
+```
+
+Inside each Python service:
+
+```
+<name>-service/
+  app/
+    main.py             FastAPI app: routers, error handlers, metrics, traces
+    core/               settings, logging, observability, database or Mongo connection
+    routers/            HTTP (or GraphQL) layer: one file per resource
+    schemas/            Pydantic models of requests and responses (from contracts/)
+    services/           business logic
+    repositories/       SQL or Mongo queries
+    models/             SQLAlchemy tables
+    clients/            calls to other services (ResilientClient)
+    security/           JWT, RBAC matrix, require() dependency
+    exceptions/         errors and handlers ({"detail", "code", "request_id"})
+  alembic/              migrations of this service's schema (SQL services)
+  tests/                tests of this service only
+  Dockerfile  requirements.txt  .env.example  start.sh
 ```
 
 ## Status
@@ -53,22 +83,24 @@ docs/            ADRs, RBAC matrix, architecture, dossier
 | Part | State |
 | --- | --- |
 | docker-compose, Makefile, configs | done, to be run on a laptop |
-| PostgreSQL schemas, roles, partitions, seed, EXPLAIN demo | done, tested |
-| MongoDB catalog | done: 198 gaming mice from a community spec sheet (`db/sources/`) |
+| PostgreSQL roles and schemas, Alembic migrations per service (partitions, constraints), seed, EXPLAIN demo | done, tested |
+| MongoDB catalog | done: 198 gaming mice from a community spec sheet (`data/sources/`) |
 | Contracts (OpenAPI, GraphQL, events) | done |
 | Auth service (login, refresh, service accounts, users) | done, tested against PostgreSQL |
 | JWT + RBAC + 401/403 logging, resilience client | done, unit tested |
-| Orders Saga, inventory, payment storage, catalog mutations | routes and RBAC wired, logic TODO |
+| Stock: warehouses fill rate, stock lines | done, tested |
+| Orders Saga, reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake zones, quality, catalog, streaming KPIs and alerts | TODO |
-| Dashboard API, frontend | TODO |
+| Dashboard API, UI | TODO |
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
 make lint
-make test
+make test      # each service's tests, then ci/tests (no Docker needed)
+make smoke     # starts the whole platform and runs ci/smoke-test.sh (also run by GitHub Actions)
 ```
 
 ## Rules

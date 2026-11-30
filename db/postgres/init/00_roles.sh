@@ -12,7 +12,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   CREATE ROLE orders_svc       LOGIN PASSWORD :'orders_pw';
   CREATE ROLE inventory_svc    LOGIN PASSWORD :'inventory_pw';
   CREATE ROLE payments_svc     LOGIN PASSWORD :'payments_pw';
-  -- read-only role for the dashboard API and Spark batch extraction (see ADR-003)
+  -- read-only role for the Spark batch extraction into the lake (see ADR-003)
   CREATE ROLE analytics_reader LOGIN PASSWORD :'analytics_pw';
 
   -- nobody gets anything by default

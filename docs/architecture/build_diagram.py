@@ -40,7 +40,7 @@ t(L0 + 16, 326, "Microservices FastAPI", 15, 700); t(L0 + 186, 326, "chaque serv
 IN = L1 - L0 - 32
 bw = (IN - 48) / 3; cx = [L0 + 16, L0 + 16 + bw + 24, L0 + 16 + 2 * (bw + 24)]
 box(cx[0], 344, bw, 70, "Orders", "commandes · orchestre la Saga")
-box(cx[1], 344, bw, 70, "Inventory", "stocks · entrepôts · réservations")
+box(cx[1], 344, bw, 70, "Stock", "stocks · entrepôts · réservations")
 box(cx[2], 344, bw, 70, "Payment", "paiement simulé")
 box(cx[0], 454, bw, 70, "Catalog", "GraphQL · CRUD produits, archivage")
 box(cx[1], 454, bw, 70, "Auth", "login · JWT · rôles")

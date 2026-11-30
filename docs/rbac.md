@@ -1,6 +1,6 @@
 # Roles and rights (RBAC)
 
-Source of truth in code: `services/common/market_common/rbac.py`. It follows the rights matrix of the brief; `tests/unit/test_rbac.py` checks it row by row. Kong refuses a missing or expired token (401); each service refuses a role that is not allowed (403) and logs the refusal (who, what, when).
+Source of truth in code: `app/security/rbac.py`, identical in every service (edited in `services/orders-service`, copied by `scripts/sync_service_kit.py`). It follows the rights matrix of the brief; `ci/tests/test_rbac_matrix.py` checks it row by row. Kong refuses a missing or expired token (401); each service refuses a role that is not allowed (403) and logs the refusal (who, what, when).
 
 | Action | admin | catalog_manager | analyst | logistics | service_account |
 | --- | :-: | :-: | :-: | :-: | :-: |
