@@ -1,0 +1,126 @@
+# Smoke test of the whole platform on Windows (Docker Desktop).
+# Run from the repo root:  powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1
+# Writes smoke-report.txt (git-ignored) with every check and the logs of failing containers.
+
+$ErrorActionPreference = 'Continue'
+Set-Location (Split-Path $PSScriptRoot -Parent)
+$Report = Join-Path (Get-Location) 'smoke-report.txt'
+Set-Content -Path $Report -Value "Market smoke test - $(Get-Date -Format s)" -Encoding UTF8
+$Results = @()
+
+function Log([string]$m) { Write-Host $m; Add-Content -Path $Report -Value $m -Encoding UTF8 }
+function Run([string]$title, [scriptblock]$cmd) {
+    Log "`n### $title"
+    $out = & $cmd 2>&1 | Out-String
+    Add-Content -Path $Report -Value $out -Encoding UTF8
+    return $out
+}
+function Check([string]$name, $actual, $expected) {
+    $ok = "$actual" -eq "$expected"
+    $line = "{0,-4} {1}  (expected {2}, got {3})" -f ($(if ($ok) { 'OK' } else { 'FAIL' }), $name, $expected, $actual)
+    Log $line
+    $script:Results += [pscustomobject]@{ ok = $ok; name = $name }
+}
+function Http([string]$method, [string]$url, $headers = @{}, $body = $null) {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Method $method -Uri $url -Headers $headers -Body $body -ContentType 'application/json' -TimeoutSec 15
+        return [pscustomobject]@{ code = [int]$r.StatusCode; body = $r.Content }
+    } catch {
+        if ($_.Exception.Response) { return [pscustomobject]@{ code = [int]$_.Exception.Response.StatusCode; body = '' } }
+        return [pscustomobject]@{ code = -1; body = $_.Exception.Message }
+    }
+}
+function WaitFor([string]$name, [scriptblock]$test, [int]$seconds = 240) {
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt $seconds) {
+        if (& $test) { Log "ready: $name after $([int]((Get-Date) - $t0).TotalSeconds) s"; return $true }
+        Start-Sleep -Seconds 5
+    }
+    Log "TIMEOUT waiting for $name ($seconds s)"; return $false
+}
+
+# ---------------------------------------------------------------- setup
+if (-not (Test-Path .env)) { Copy-Item .env.example .env; Log '.env created from .env.example' }
+$E = @{}
+Get-Content .env | Where-Object { $_ -match '^\s*([A-Z0-9_]+)=(.*)$' } | ForEach-Object { $E[$Matches[1]] = $Matches[2].Trim() }
+Run 'docker version' { docker version --format '{{.Server.Version}}' } | Out-Null
+Run 'git' { git log --oneline -1 } | Out-Null
+
+# ---------------------------------------------------------------- 1. core
+Run '1. core: build and start (databases, Kafka, Kong, services)' { docker compose up -d --build } | Out-Null
+WaitFor 'Kong' { (Http GET 'http://localhost:8000/v1/orders').code -eq 401 } | Out-Null
+# Kong answers 502/503 while the auth service is still starting; a 401 on a bad login means auth answers
+WaitFor 'auth service' { (Http POST 'http://localhost:8000/v1/auth/login' @{} '{"email":"x@x.x","password":"wrong-password"}').code -eq 401 } | Out-Null
+Run 'seed users' { docker compose exec -T auth python -m app.seed_users } | Out-Null
+
+Log "`n### Security checks (volet 3)"
+Check 'GET /v1/orders without token -> 401 (Kong)' (Http GET 'http://localhost:8000/v1/orders').code 401
+Check 'login with wrong password -> 401' (Http POST 'http://localhost:8000/v1/auth/login' @{} '{"email":"analyst@market.local","password":"wrong-password"}').code 401
+$login = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""analyst@market.local"",""password"":""$($E.SEED_ANALYST_PASSWORD)""}")
+Check 'login analyst -> 200' $login.code 200
+$A = @{ Authorization = 'Bearer ' + ($login.body | ConvertFrom-Json).access_token }
+$adminLogin = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""admin@market.local"",""password"":""$($E.SEED_ADMIN_PASSWORD)""}")
+$ADM = @{ Authorization = 'Bearer ' + ($adminLogin.body | ConvertFrom-Json).access_token }
+Check 'GET /v1/auth/me as analyst -> 200' (Http GET 'http://localhost:8000/v1/auth/me' $A).code 200
+Check 'POST /v1/orders as analyst -> 403' (Http POST 'http://localhost:8000/v1/orders' ($A + @{ 'Idempotency-Key' = 'smoke-0001' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
+Check 'GET /v1/admin/users as analyst -> 403' (Http GET 'http://localhost:8000/v1/admin/users' $A).code 403
+Check 'GET /v1/admin/users as admin -> 200' (Http GET 'http://localhost:8000/v1/admin/users' $ADM).code 200
+Check 'GET /v1/orders as analyst passes RBAC (501 = logic not written yet)' (Http GET 'http://localhost:8000/v1/orders' $A).code 501
+
+Log "`n### Catalog (GraphQL + MongoDB)"
+$q = '{"query":"{ products(limit: 3) { total items { productId name priceCents category } } categories }"}'
+$g = Http POST 'http://localhost:8000/graphql' $A $q
+Check 'GraphQL products query -> 200' $g.code 200
+Add-Content -Path $Report -Value $g.body -Encoding UTF8
+try { Check 'catalog has 198 mice' ($g.body | ConvertFrom-Json).data.products.total 198 } catch { Check 'catalog has 198 mice' 'no data' 198 }
+$m = Http POST 'http://localhost:8000/graphql' $A '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
+Check 'GraphQL mutation as analyst is refused (FORBIDDEN)' ([bool]($m.body -match 'FORBIDDEN|forbidden')) $true
+
+Log "`n### Databases (volet 1)"
+$u = $E.POSTGRES_USER
+Run 'warehouse fill rates' { docker compose exec -T postgres psql -U $u -d market -c "SELECT w.name, round(100.0*sum(s.quantity)/w.capacity_units,1) AS fill_pct FROM inventory.warehouses w JOIN inventory.stock s ON s.warehouse_id=w.id GROUP BY w.id ORDER BY w.id;" } | Out-Null
+$iso = Run 'isolation: orders_svc reads inventory.stock (must fail)' { docker compose exec -T -e PGPASSWORD=$($E.ORDERS_DB_PASSWORD) postgres psql -h localhost -U orders_svc -d market -c 'SELECT 1 FROM inventory.stock LIMIT 1;' }
+Check 'orders_svc cannot read inventory' ([bool]($iso -match 'permission denied')) $true
+$mc = Run 'mongo catalog count' { docker compose exec -T mongo mongosh --quiet -u $E.MONGO_ROOT_USER -p $E.MONGO_ROOT_PASSWORD --authenticationDatabase admin --eval 'db.getSiblingDB("market").catalog.countDocuments()' }
+Check 'mongo has 198 products' ($mc.Trim() -split "`n")[-1].Trim() 198
+Run 'kafka topics' { docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list } | Out-Null
+
+# ---------------------------------------------------------------- 2. data
+Run '2. data profile: MinIO, Spark streaming, generator' { docker compose --profile data up -d --build } | Out-Null
+Log 'waiting 120 s for Spark to download its packages and start...'
+Start-Sleep -Seconds 120
+Run 'minio-init' { docker compose --profile data logs --tail 5 minio-init } | Out-Null
+Run 'generator' { docker compose --profile data logs --tail 5 generator } | Out-Null
+Run 'spark-streaming' { docker compose --profile data logs --tail 25 spark-streaming } | Out-Null
+$off = Run 'messages in topic clicks' { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic clicks }
+Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]')) $true
+$raw = Run 'files in lake raw zone' { docker compose --profile data exec -T minio sh -c 'mc alias set l http://localhost:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD >/dev/null && mc ls --recursive l/raw | head -5 && mc ls --recursive l/raw | wc -l' }
+Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
+
+# ---------------------------------------------------------------- 3. obs
+Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
+WaitFor 'Prometheus' { (Http GET 'http://localhost:9090/-/ready').code -eq 200 } 120 | Out-Null
+Start-Sleep -Seconds 20
+Check 'Grafana health -> 200' (Http GET 'http://localhost:3000/api/health').code 200
+Check 'Jaeger UI -> 200' (Http GET 'http://localhost:16686/').code 200
+try {
+    $t = Invoke-RestMethod 'http://localhost:9090/api/v1/targets' -TimeoutSec 15
+    Log "`n### Prometheus targets"
+    $t.data.activeTargets | ForEach-Object { Log ("{0,-16} {1,-28} {2} {3}" -f $_.labels.job, $_.labels.instance, $_.health, $_.lastError) }
+    Check 'all service targets up' (@($t.data.activeTargets | Where-Object { $_.labels.job -eq 'services' -and $_.health -ne 'up' }).Count) 0
+} catch { Log "Prometheus targets: $($_.Exception.Message)" }
+
+# ---------------------------------------------------------------- summary
+Run 'containers' { docker compose --profile data --profile obs ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' } | Out-Null
+$ps = docker compose --profile data --profile obs ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'
+foreach ($line in $ps) {
+    $svc, $state, $status = $line -split '\|'
+    $doneOk = $state -eq 'exited' -and $status -match 'Exited \(0\)'
+    if (($state -ne 'running' -and -not $doneOk) -or $status -match 'unhealthy|Restarting') {
+        Run "logs of $svc ($status)" { docker compose --profile data --profile obs logs --tail 60 $svc } | Out-Null
+    }
+}
+$failed = @($Results | Where-Object { -not $_.ok })
+Log "`n=== $($Results.Count - $failed.Count)/$($Results.Count) checks passed ==="
+$failed | ForEach-Object { Log "FAIL: $($_.name)" }
+Log "Report: $Report"

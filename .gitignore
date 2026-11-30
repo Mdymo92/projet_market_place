@@ -33,3 +33,6 @@ backups/*.archive
 .idea/
 .vscode/
 .DS_Store
+
+# local test report
+smoke-report.txt
