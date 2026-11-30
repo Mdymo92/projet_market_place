@@ -1,1 +1,113 @@
-just a file
+# Market platform
+
+Data and e-commerce platform for Market (EFREI final project, Ilyes and Philip): PostgreSQL and MongoDB storage, a Delta Lake on MinIO, FastAPI and GraphQL microservices behind Kong, Kafka and Spark Structured Streaming, observability with Prometheus, Grafana, OpenTelemetry, Jaeger and Loki.
+
+## Start
+
+Requirements: Docker Desktop with about 10 GB of RAM for the full stack, `make`.
+
+```bash
+make env       # creates .env from .env.example: change the passwords
+make up        # everything (core + data + obs); make up-core for a lighter start
+make seed      # one test user per role
+make ps
+```
+
+| What | URL |
+| --- | --- |
+| API gateway (all APIs) | http://localhost:8000 |
+| Kafka UI | http://localhost:8080 |
+| MinIO console | http://localhost:9001 |
+| Grafana | http://localhost:3000 |
+| Jaeger (traces) | http://localhost:16686 |
+| Prometheus | http://localhost:9090 |
+| Spark UI | http://localhost:4040 |
+
+Quick check:
+
+```bash
+curl -s localhost:8000/v1/auth/login -H 'content-type: application/json' \
+  -d '{"email":"analyst@market.local","password":"<SEED_ANALYST_PASSWORD>"}'
+curl -i localhost:8000/v1/orders                                   # 401, no token
+curl -i localhost:8000/v1/orders -H "Authorization: Bearer <token>" # analyst can read
+```
+
+## Layout
+
+```
+contracts/            OpenAPI (REST), GraphQL schema, Kafka event JSON schemas: written first
+services/             one folder per microservice, each one self-contained (ADR-007)
+  auth-service/         users, roles, JWT, refresh, service accounts
+  orders-service/       orders, Saga
+  stock-service/        warehouses, stock, reservations
+  payment-service/      simulated payments
+  catalog-service/      GraphQL on MongoDB (+ mongo/ init: validation, indexes, 198 mice)
+data/                 data track
+  dashboard-api/        API of the 5 tabs (lake, Stock API, Prometheus)
+  generator/            event generator for Kafka
+  kafka/                topic creation
+  spark/                Spark Structured Streaming and batch jobs
+  lake/                 zones, quality checks, data catalog, MinIO tool image
+  sources/              raw source files (gaming mouse spec sheet)
+db/postgres/          init/ (roles and schemas only), explain/ before-after demos
+gateway/              Kong declarative config (JWT, rate limit, routes)
+observability/        Prometheus, alerts, Grafana dashboards, OpenTelemetry collector, Loki
+ui/                   React app (5 tabs)
+ci/                   smoke test of the full stack, cross-service tests
+scripts/              catalog import, test runner, kit sync, backups
+docs/                 ADRs, RBAC matrix, architecture, dossier
+```
+
+Inside each Python service:
+
+```
+<name>-service/
+  app/
+    main.py             FastAPI app: routers, error handlers, metrics, traces
+    core/               settings, logging, observability, database or Mongo connection
+    routers/            HTTP (or GraphQL) layer: one file per resource
+    schemas/            Pydantic models of requests and responses (from contracts/)
+    services/           business logic
+    repositories/       SQL or Mongo queries
+    models/             SQLAlchemy tables
+    clients/            calls to other services (ResilientClient)
+    security/           JWT, RBAC matrix, require() dependency
+    exceptions/         errors and handlers ({"detail", "code", "request_id"})
+  alembic/              migrations of this service's schema (SQL services)
+  tests/                tests of this service only
+  Dockerfile  requirements.txt  .env.example  start.sh
+```
+
+## Status
+
+| Part | State |
+| --- | --- |
+| docker-compose, Makefile, configs | done, to be run on a laptop |
+| PostgreSQL roles and schemas, Alembic migrations per service (partitions, constraints), seed, EXPLAIN demo | done, tested |
+| MongoDB catalog | done: 198 gaming mice from a community spec sheet (`data/sources/`) |
+| Contracts (OpenAPI, GraphQL, events) | done |
+| Auth service (login, refresh, customer sign-up, service accounts, users) | done, tested against PostgreSQL |
+| Customers: public catalog, role customer, own orders only | done, tested |
+| JWT + RBAC + 401/403 logging, resilience client | done, unit tested |
+| Stock: warehouses fill rate, stock lines | done, tested |
+| Orders list and detail | done, tested |
+| Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
+| Generator, Spark Kafka to raw | first version |
+| Lake zones, quality, catalog, streaming KPIs and alerts | TODO |
+| Dashboard API, UI | TODO |
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+make lint
+make test      # each service's tests, then ci/tests (no Docker needed)
+make smoke     # starts the whole platform and runs ci/smoke-test.sh (also run by GitHub Actions)
+```
+
+## Rules
+
+- No secret in the repo: `.env` only (git-ignored).
+- Contract first: change `contracts/` before the code.
+- One PR per task, reviewed by the other person.
+- See `CLAUDE.md` for conventions and AI usage.
