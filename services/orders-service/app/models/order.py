@@ -4,6 +4,7 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Foreig
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+from app.models.customer import Customer
 
 ORDER_STATUSES = ("pending", "paid", "preparing", "payment_failed", "delivered", "cancelled")
 
@@ -23,6 +24,7 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
     total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
+    customer: Mapped["Customer"] = relationship(lazy="joined")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", lazy="selectin")
 
 

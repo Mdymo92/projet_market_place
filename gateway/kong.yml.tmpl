@@ -3,6 +3,7 @@
 #
 # Kong checks WHO calls (valid, unexpired JWT -> else 401) and limits calls.
 # Each service checks WHAT the caller may do (role in the JWT -> else 403).
+# Public without a token: login, refresh, customer sign-up, and catalog reads (customers browse before logging in).
 _format_version: "3.0"
 
 consumers:
@@ -11,6 +12,10 @@ consumers:
       - key: __JWT_ISSUER__          # must match the "iss" claim of tokens
         algorithm: HS256
         secret: __JWT_SECRET__
+  # visitors without a token on the catalog route (jwt plugin "anonymous"): the catalog service
+  # only lets them read active products, and still answers 401 if a token is sent but invalid
+  - username: anonymous
+    id: 7c3e5b2a-0000-4000-8000-000000000001   # fixed id, referenced by the catalog jwt plugin
 
 plugins:
   - name: prometheus                 # gateway metrics for Grafana
@@ -30,12 +35,12 @@ plugins:
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 services:
-  # ---- public: login and refresh only
+  # ---- public: login, refresh, customer sign-up
   - name: auth-public
     url: http://auth-service:8000
     routes:
       - name: auth-login
-        paths: ["/v1/auth/login", "/v1/auth/refresh"]
+        paths: ["/v1/auth/login", "/v1/auth/refresh", "/v1/auth/register"]
         strip_path: false
     plugins:
       - name: rate-limiting
@@ -114,6 +119,7 @@ services:
           key_claim_name: iss
           claims_to_verify: ["exp"]
           header_names: ["authorization"]
+          anonymous: 7c3e5b2a-0000-4000-8000-000000000001   # consumer "anonymous": no token -> goes through as a visitor (public catalog)
       - name: rate-limiting
         config: { minute: 600, policy: local }
 

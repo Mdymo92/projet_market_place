@@ -1,6 +1,7 @@
 """
 Market catalog (tab Catalogue). Served by the catalog service at POST /graphql, behind Kong.
-Read: every authenticated role. Write: admin and catalog_manager (checked in each resolver).
+Read: public (visitors without a token see active products only) and every role. Write: admin and catalog_manager.
+A token, when sent, must be valid (else 401). Roles are checked in each resolver.
 Prices are integers in cents. `attributes` is free per category (sizes, battery life, colors...).
 """
 scalar JSON

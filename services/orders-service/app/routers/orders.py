@@ -19,31 +19,31 @@ def get_order_service(session: Session = Depends(get_session)) -> OrderService:
 
 
 @router.get("", response_model=list[OrderOut])
-def list_orders(
-    _: Principal = Depends(require("orders:read")),
+async def list_orders(
+    principal: Principal = Depends(require("orders:read", "orders:read_own")),
     status: OrderStatus | None = None,
     customer_id: int | None = None,
     limit: int = Query(50, le=200),
     before: datetime | None = None,
     service: OrderService = Depends(get_order_service),
 ):
-    return service.list_orders(status, customer_id, limit, before)
+    return await service.list_orders(principal, status, customer_id, limit, before)
 
 
 @router.get("/{order_id}", response_model=OrderDetail)
-def get_order(
+async def get_order(
     order_id: int,
-    _: Principal = Depends(require("orders:read")),
+    principal: Principal = Depends(require("orders:read", "orders:read_own")),
     service: OrderService = Depends(get_order_service),
 ):
-    return service.get_order(order_id)
+    return await service.get_order(principal, order_id)
 
 
 @router.post("", status_code=201, response_model=OrderOut)
 async def create_order(
     body: OrderCreate,
-    _: Principal = Depends(require("orders:create")),
+    principal: Principal = Depends(require("orders:create")),
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=64),
     service: OrderService = Depends(get_order_service),
 ):
-    return await service.place_order(body, idempotency_key)
+    return await service.place_order(principal, body, idempotency_key)

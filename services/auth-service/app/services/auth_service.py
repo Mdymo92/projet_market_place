@@ -19,7 +19,7 @@ def sha256(value: str) -> str:
 
 
 def to_out(user) -> UserOut:
-    return UserOut(id=user.id, email=user.email, roles=user.role_names)
+    return UserOut(id=user.id, email=user.email, name=user.name, roles=user.role_names)
 
 
 class AuthService:
@@ -44,6 +44,13 @@ class AuthService:
         if not user or not user.is_active or not verify_password(password, user.password_hash):
             raise Unauthorized("invalid credentials")
         return self._issue_pair(user)
+
+    def register(self, email: str, password: str, name: str) -> TokenPair:
+        """Customer sign-up: always role customer (staff accounts are created by an admin)."""
+        if self.users.by_email(email):
+            raise Conflict("email already used")
+        user = self.users.create(email, hash_password(password), ["customer"], name=name)
+        return self._issue_pair(user)  # commits the user and the refresh token together
 
     def refresh(self, refresh_token: str) -> TokenPair:
         user_id = self.tokens.consume(sha256(refresh_token))

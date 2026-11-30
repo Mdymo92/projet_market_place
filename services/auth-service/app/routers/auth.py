@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from app.core.database import get_session
-from app.schemas.auth import LoginRequest, RefreshRequest, TokenPair, TokenRequest, UserOut
+from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenPair, TokenRequest, UserOut
 from app.security import Principal, current_principal
 from app.services.auth_service import AuthService
 
@@ -18,6 +18,11 @@ def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
 @router.post("/login", response_model=TokenPair, response_model_exclude_none=True)
 def login(body: LoginRequest, service: AuthService = Depends(get_auth_service)):
     return service.login(body.email, body.password)
+
+
+@router.post("/register", status_code=201, response_model=TokenPair, response_model_exclude_none=True)
+def register(body: RegisterRequest, service: AuthService = Depends(get_auth_service)):
+    return service.register(body.email, body.password, body.name)
 
 
 @router.post("/refresh", response_model=TokenPair, response_model_exclude_none=True)

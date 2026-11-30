@@ -4,6 +4,7 @@ Kept for the dossier: what was generated with an AI assistant, and what we check
 
 | Date | Part | Generated | Checked / changed by us |
 | --- | --- | --- | --- |
+| 2026-11-30 | Customer role | Teacher's note: role `customer`, `POST /v1/auth/register`, public catalog reads (Kong anonymous consumer), orders list/detail with "own orders only", customer linked by `customers.user_id` (Alembic 0002) | Unit tests break when the ownership filter is removed; smoke test checks sign-up, 401, 403 and the 5 orders of the demo customer |
 | 2026-11-30 | Repo structure | Move to the teacher's layout: `*-service` folders with layers, kit copied per service, SQLAlchemy models, Alembic migrations, `data/`, `ui/`, `ci/` (ADR-007) | Migrations and seeds run on PostgreSQL 16 (60 orders, 594 stock lines, isolation kept); 59 tests pass; full smoke test on GitHub Actions |
 | 2026-11-30 | Catalog seed | `scripts/import_mice.py`: spreadsheet to Mongo JSON, PostgreSQL seed, generator prices | Checked on PostgreSQL 16: 198 products, fill rates 62/78/93 %, totals match order lines; consistency tests added |
 | 2026-11-13 | Whole repo | Initial scaffold: compose, configs, SQL, contracts, auth service, common lib, tests, CI | SQL scripts run on PostgreSQL 16; unit tests pass; to review together before merge |

@@ -64,7 +64,8 @@ check "GET /v1/auth/me as analyst -> 200" "$(code GET $GW/v1/auth/me "$A")" 200
 check "POST /v1/orders as analyst -> 403" "$(code POST $GW/v1/orders "$A" "Idempotency-Key: smoke-0001" -- '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}')" 403
 check "GET /v1/admin/users as analyst -> 403" "$(code GET $GW/v1/admin/users "$A")" 403
 check "GET /v1/admin/users as admin -> 200" "$(code GET $GW/v1/admin/users "$ADM")" 200
-check "GET /v1/orders as analyst passes RBAC (501 = logic not written yet)" "$(code GET $GW/v1/orders "$A")" 501
+check "GET /v1/orders as analyst -> 200 (all orders)" "$(code GET $GW/v1/orders "$A")" 200
+OTHER=$(python3 -c 'import json;print(next(o["id"] for o in json.load(open("/tmp/smoke_body")) if o["customer_id"] != 36))' 2>/dev/null)
 
 log ""; log "### Stock service (SQLAlchemy + Alembic)"
 code POST $GW/v1/auth/login -- "{\"email\":\"logistics@market.local\",\"password\":\"$SEED_LOGISTICS_PASSWORD\"}" > /dev/null
@@ -80,6 +81,28 @@ cat /tmp/smoke_body >> "$REPORT"; echo >> "$REPORT"
 check "catalog has 198 mice" "$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body"))["data"]["products"]["total"])' 2>/dev/null)" 198
 code POST $GW/graphql "$A" -- '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}' > /dev/null
 check "GraphQL mutation as analyst is refused (FORBIDDEN)" "$(grep -qi forbidden /tmp/smoke_body && echo true || echo false)" true
+
+log ""; log "### Customers (teacher's note: browse without account, log in to order)"
+check "GraphQL catalog without token -> 200 (public)" "$(code POST $GW/graphql -- '{"query":"{ products(limit: 1) { total } }"}')" 200
+check "visitor sees the 198 active mice" "$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body"))["data"]["products"]["total"])' 2>/dev/null)" 198
+code POST $GW/graphql -- '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}' > /dev/null
+check "GraphQL mutation without token is refused (FORBIDDEN)" "$(grep -qi forbidden /tmp/smoke_body && echo true || echo false)" true
+check "GraphQL with an expired token -> 401 (catalog service)" "$(code POST $GW/graphql "$EXPIRED" -- '{"query":"{ categories }"}')" 401
+NEWMAIL="smoke-$(date +%s)@example.com"
+check "customer sign-up -> 201" "$(code POST $GW/v1/auth/register -- "{\"email\":\"$NEWMAIL\",\"password\":\"smoke-password-123\",\"name\":\"Smoke\"}")" 201
+NEW="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
+check "same email again -> 409" "$(code POST $GW/v1/auth/register -- "{\"email\":\"$NEWMAIL\",\"password\":\"smoke-password-123\",\"name\":\"Smoke\"}")" 409
+check "GET /v1/orders as the new customer -> 200" "$(code GET $GW/v1/orders "$NEW")" 200
+check "new customer has no orders yet" "$(python3 -c 'import json;print(len(json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 0
+check "login customer client36 -> 200" "$(code POST $GW/v1/auth/login -- "{\"email\":\"client36@example.com\",\"password\":\"$SEED_CUSTOMER_PASSWORD\"}")" 200
+CUS="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
+check "GET /v1/orders as customer -> 200" "$(code GET $GW/v1/orders?customer_id=1 "$CUS")" 200
+check "customer only gets their own 5 orders" "$(python3 -c 'import json;o=json.load(open("/tmp/smoke_body"));print(len(o), sorted({x["customer_id"] for x in o}))' 2>/dev/null)" "5 [36]"
+check "GET another customer's order as customer -> 403" "$(code GET $GW/v1/orders/$OTHER "$CUS")" 403
+check "POST /v1/orders for another customer -> 403" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0002" -- '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}')" 403
+check "POST /v1/orders as customer passes RBAC (501 = Saga not written yet)" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0003" -- '{"items":[{"product_id":1,"quantity":1}]}')" 501
+check "GET /v1/warehouses as customer -> 403" "$(code GET $GW/v1/warehouses "$CUS")" 403
+check "GET /v1/dashboard/summary as customer -> 403" "$(code GET $GW/v1/dashboard/summary "$CUS")" 403
 
 log ""; log "### Databases (volet 1)"
 run "warehouse fill rates" docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -c \

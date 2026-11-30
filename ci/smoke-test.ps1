@@ -65,7 +65,9 @@ Check 'GET /v1/auth/me as analyst -> 200' (Http GET 'http://localhost:8000/v1/au
 Check 'POST /v1/orders as analyst -> 403' (Http POST 'http://localhost:8000/v1/orders' ($A + @{ 'Idempotency-Key' = 'smoke-0001' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
 Check 'GET /v1/admin/users as analyst -> 403' (Http GET 'http://localhost:8000/v1/admin/users' $A).code 403
 Check 'GET /v1/admin/users as admin -> 200' (Http GET 'http://localhost:8000/v1/admin/users' $ADM).code 200
-Check 'GET /v1/orders as analyst passes RBAC (501 = logic not written yet)' (Http GET 'http://localhost:8000/v1/orders' $A).code 501
+$all = Http GET 'http://localhost:8000/v1/orders' $A
+Check 'GET /v1/orders as analyst -> 200 (all orders)' $all.code 200
+$other = (($all.body | ConvertFrom-Json) | Where-Object { $_.customer_id -ne 36 } | Select-Object -First 1).id
 
 Log "`n### Stock service (SQLAlchemy + Alembic)"
 $logLogin = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""logistics@market.local"",""password"":""$($E.SEED_LOGISTICS_PASSWORD)""}")
@@ -83,6 +85,29 @@ Add-Content -Path $Report -Value $g.body -Encoding UTF8
 try { Check 'catalog has 198 mice' ($g.body | ConvertFrom-Json).data.products.total 198 } catch { Check 'catalog has 198 mice' 'no data' 198 }
 $m = Http POST 'http://localhost:8000/graphql' $A '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
 Check 'GraphQL mutation as analyst is refused (FORBIDDEN)' ([bool]($m.body -match 'FORBIDDEN|forbidden')) $true
+
+Log "`n### Customers (teacher's note: browse without account, log in to order)"
+$pub = Http POST 'http://localhost:8000/graphql' @{} '{"query":"{ products(limit: 1) { total } }"}'
+Check 'GraphQL catalog without token -> 200 (public)' $pub.code 200
+Check 'visitor sees the 198 active mice' (($pub.body | ConvertFrom-Json).data.products.total) 198
+$mut = Http POST 'http://localhost:8000/graphql' @{} '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
+Check 'GraphQL mutation without token is refused (FORBIDDEN)' ([bool]($mut.body -match 'FORBIDDEN')) $true
+$mail = "smoke-$([DateTimeOffset]::Now.ToUnixTimeSeconds())@example.com"
+$reg = "{""email"":""$mail"",""password"":""smoke-password-123"",""name"":""Smoke""}"
+Check 'customer sign-up -> 201' (Http POST 'http://localhost:8000/v1/auth/register' @{} $reg).code 201
+Check 'same email again -> 409' (Http POST 'http://localhost:8000/v1/auth/register' @{} $reg).code 409
+$cl = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""client36@example.com"",""password"":""$($E.SEED_CUSTOMER_PASSWORD)""}")
+Check 'login customer client36 -> 200' $cl.code 200
+$CUS = @{ Authorization = 'Bearer ' + ($cl.body | ConvertFrom-Json).access_token }
+$mine = Http GET 'http://localhost:8000/v1/orders?customer_id=1' $CUS
+Check 'GET /v1/orders as customer -> 200' $mine.code 200
+$o = @($mine.body | ConvertFrom-Json)
+Check 'customer only gets their own 5 orders' ("{0} {1}" -f $o.Count, (($o | ForEach-Object { $_.customer_id } | Sort-Object -Unique) -join ',')) '5 36'
+Check "GET another customer's order as customer -> 403" (Http GET "http://localhost:8000/v1/orders/$other" $CUS).code 403
+Check 'POST /v1/orders for another customer -> 403' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0002' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
+Check 'POST /v1/orders as customer passes RBAC (501 = Saga not written yet)' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0003' }) '{"items":[{"product_id":1,"quantity":1}]}').code 501
+Check 'GET /v1/warehouses as customer -> 403' (Http GET 'http://localhost:8000/v1/warehouses' $CUS).code 403
+Check 'GET /v1/dashboard/summary as customer -> 403' (Http GET 'http://localhost:8000/v1/dashboard/summary' $CUS).code 403
 
 Log "`n### Databases (volet 1)"
 $u = $E.POSTGRES_USER

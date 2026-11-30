@@ -39,3 +39,11 @@ def test_generator_uses_catalog_prices():
     assert {g["product_id"]: g["price_cents"] for g in GENERATOR} == {
         p["product_id"]: p["price_cents"] for p in CATALOG
     }
+
+
+def test_demo_customer_account_has_orders():
+    # make seed creates the customer account client36@example.com: the orders seed must give them orders
+    seed_users = (ROOT / "services/auth-service/app/seed_users.py").read_text(encoding="utf-8")
+    assert '"client36@example.com"' in seed_users
+    assert "SELECT 'Client ' || i, 'client' || i || '@example.com' FROM generate_series(1, 50)" in ORDERS_SQL
+    assert ORDERS_SQL.count("VALUES (36, ") == 5
