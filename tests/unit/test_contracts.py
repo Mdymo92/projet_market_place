@@ -59,3 +59,13 @@ def test_graphql_schema_loads():
     assert "products" in mod.schema.query_type.fields
     for name in ("createProduct", "updateProduct", "archiveProduct", "deleteProduct"):
         assert name in mod.schema.mutation_type.fields
+
+
+def test_graphql_endpoint_requires_a_token(token):
+    from fastapi.testclient import TestClient
+
+    client = TestClient(load_service("catalog").app)
+    query = {"query": "{ categories }"}
+    assert client.post("/graphql", json=query).status_code == 401  # no redirect to /graphql/
+    bad = client.post("/graphql", json=query, headers={"Authorization": "Bearer nope"})
+    assert bad.status_code == 401

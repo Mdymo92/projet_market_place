@@ -136,4 +136,5 @@ async def _context(request: Request, _data=None) -> dict:
 
 
 app = create_app("catalog", "Market Catalog GraphQL")
-app.mount("/graphql", GraphQL(schema, context_value=_context, debug=False))
+# a route, not a mount: a mount would redirect /graphql to /graphql/ with the internal host name behind Kong
+app.add_route("/graphql", GraphQL(schema, context_value=_context, debug=False), methods=["GET", "POST"])

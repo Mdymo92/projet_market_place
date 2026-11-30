@@ -1,0 +1,34 @@
+name: Smoke test (full stack)
+
+# Starts the whole platform on a fresh GitHub machine and runs scripts/smoke-test.sh:
+# security (401/403), GraphQL catalog, database isolation, Kafka, Spark into the lake, Prometheus.
+on:
+  push:
+    branches: [scaffold, develop, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the smoke test
+        run: bash scripts/smoke-test.sh
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report
+          path: smoke-report.txt
+
+      - name: Stop everything
+        if: always()
+        run: docker compose --profile data --profile obs down -v
