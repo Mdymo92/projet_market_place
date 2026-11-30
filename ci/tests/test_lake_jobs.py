@@ -1,0 +1,69 @@
+"""Lake jobs: the parts that need no Spark (which tables, which role, where they land)."""
+
+import importlib.util
+import re
+
+import pytest
+
+from conftest import ROOT
+
+JOBS = ROOT / "data/spark/jobs"
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name, JOBS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # pyspark is only imported inside main()
+    return module
+
+
+batch = load("batch_postgres_to_raw")
+MIGRATIONS = "\n".join(p.read_text(encoding="utf-8") for p in ROOT.glob("services/*/alembic/versions/*.py"))
+SCHEMAS_SQL = (ROOT / "db/postgres/init/01_schemas.sql").read_text(encoding="utf-8")
+
+
+def test_never_extracts_auth_or_technical_tables():
+    schemas = {schema for schema, _ in batch.TABLES}
+    assert schemas <= batch.READABLE_SCHEMAS
+    assert "auth" not in schemas
+    assert ("orders", "idempotency_keys") not in batch.TABLES
+
+
+def test_readable_schemas_match_the_grants():
+    granted = re.search(r"GRANT USAGE ON SCHEMA ([a-z, ]+) TO analytics_reader", SCHEMAS_SQL).group(1)
+    assert {s.strip() for s in granted.split(",")} == batch.READABLE_SCHEMAS
+
+
+@pytest.mark.parametrize(("schema", "table"), batch.TABLES)
+def test_every_table_exists_in_a_migration(schema, table):
+    assert f"CREATE TABLE {schema}.{table} " in MIGRATIONS or f"CREATE TABLE {schema}.{table}\n" in MIGRATIONS
+
+
+def test_reads_with_the_read_only_role_and_the_env_password():
+    options = batch.jdbc_options({"ANALYTICS_DB_PASSWORD": "from-env", "POSTGRES_DB": "market"})
+    assert options["user"] == "analytics_reader"
+    assert options["password"] == "from-env"
+    assert options["url"] == "jdbc:postgresql://postgres:5432/market"
+
+
+def test_refuses_to_run_without_a_password():
+    with pytest.raises(SystemExit):
+        batch.jdbc_options({})
+
+
+def test_lands_in_the_raw_zone_one_folder_per_table():
+    assert batch.raw_path("orders", "orders") == "s3a://raw/postgres/orders/orders"
+    assert len({batch.raw_path(s, t) for s, t in batch.TABLES}) == len(batch.TABLES)
+    assert batch.RUNS_PATH.startswith("s3a://raw/")
+
+
+def test_summary_line_is_what_the_smoke_test_reads():
+    assert batch.summary_line("orders", "orders", 60, 1.234) == "extracted orders.orders: 60 rows in 1.2s"
+
+
+@pytest.mark.parametrize("job", sorted(JOBS.glob("*.py")), ids=lambda p: p.name)
+def test_jobs_run_on_the_python_of_the_spark_image(job):
+    # apache/spark:3.5.3 ships Python 3.10: no datetime.UTC (3.11), no `type X = ...` (3.12)
+    source = job.read_text(encoding="utf-8")
+    assert not re.search(r"from datetime import .*\bUTC\b|datetime\.UTC", source)
+    assert not re.search(r"^type \w+ =", source, re.MULTILINE)

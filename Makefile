@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs
 
-.PHONY: help env up up-core down clean ps logs seed catalog test smoke lint fmt backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract test smoke lint fmt backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ seed: ## Create one test user per role
 
 catalog: ## Rebuild the gaming mouse catalog and seed data from data/sources
 	python scripts/import_mice.py
+
+lake-extract: ## Spark batch: copy the PostgreSQL business tables into the lake raw zone
+	$(COMPOSE) --profile data --profile batch run --rm spark-batch
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh
