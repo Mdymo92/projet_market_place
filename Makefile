@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs
 
-.PHONY: help env up up-core down clean ps logs seed test test-unit lint fmt backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog test test-unit lint fmt backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -30,6 +30,9 @@ logs: ## Follow logs (make logs s=orders)
 
 seed: ## Create one test user per role
 	$(COMPOSE) exec auth python -m app.seed_users
+
+catalog: ## Rebuild the gaming mouse catalog and seed data from db/sources
+	python scripts/import_mice.py
 
 test: test-unit ## Run all local tests
 
