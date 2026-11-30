@@ -59,3 +59,11 @@ def test_lands_in_the_raw_zone_one_folder_per_table():
 
 def test_summary_line_is_what_the_smoke_test_reads():
     assert batch.summary_line("orders", "orders", 60, 1.234) == "extracted orders.orders: 60 rows in 1.2s"
+
+
+@pytest.mark.parametrize("job", sorted(JOBS.glob("*.py")), ids=lambda p: p.name)
+def test_jobs_run_on_the_python_of_the_spark_image(job):
+    # apache/spark:3.5.3 ships Python 3.10: no datetime.UTC (3.11), no `type X = ...` (3.12)
+    source = job.read_text(encoding="utf-8")
+    assert not re.search(r"from datetime import .*\bUTC\b|datetime\.UTC", source)
+    assert not re.search(r"^type \w+ =", source, re.MULTILINE)
