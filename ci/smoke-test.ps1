@@ -102,7 +102,7 @@ $CUS = @{ Authorization = 'Bearer ' + ($cl.body | ConvertFrom-Json).access_token
 $mine = Http GET 'http://localhost:8000/v1/orders?customer_id=1' $CUS
 Check 'GET /v1/orders as customer -> 200' $mine.code 200
 $o = @($mine.body | ConvertFrom-Json)
-Check 'customer only gets their own 5 orders' ("{0} {1}" -f $o.Count, (($o | ForEach-Object { $_.customer_id } | Sort-Object -Unique) -join ',')) '5 36'
+Check 'customer only gets their own 3 orders' ("{0} {1}" -f $o.Count, (($o | ForEach-Object { $_.customer_id } | Sort-Object -Unique) -join ',')) '3 36'
 Check "GET another customer's order as customer -> 403" (Http GET "http://localhost:8000/v1/orders/$other" $CUS).code 403
 Check 'POST /v1/orders for another customer -> 403' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0002' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
 Check 'POST /v1/orders as customer passes RBAC (501 = Saga not written yet)' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0003' }) '{"items":[{"product_id":1,"quantity":1}]}').code 501

@@ -30,11 +30,11 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 
 "Own" is checked by the orders service, not only by the role: the customer is found from the token (`sub` = auth user id, linked to `orders.customers.user_id`), never from the request. A `customer_id` sent by a customer is ignored when reading and refused (403) when ordering for someone else; reading another customer's order is refused (403).
 
-Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 5 orders in the seed), plus the service account `orders-service` (API key in `.env`).
+Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 3 orders in the seed), plus the service account `orders-service` (API key in `.env`).
 
 Demo for the jury:
 1. Catalog without token → 200 (public), a mutation without token → FORBIDDEN
 2. `GET /v1/orders` without token → 401 (Kong); same with an expired token → 401
 3. `POST /v1/orders` as analyst → 403 (orders service)
-4. Log in as `client36@example.com`: `GET /v1/orders` → only their 5 orders; another customer's order → 403
+4. Log in as `client36@example.com`: `GET /v1/orders` → only their 3 orders; another customer's order → 403
 5. `POST /v1/orders` as admin → 201

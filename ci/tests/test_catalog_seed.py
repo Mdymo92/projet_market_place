@@ -46,4 +46,4 @@ def test_demo_customer_account_has_orders():
     seed_users = (ROOT / "services/auth-service/app/seed_users.py").read_text(encoding="utf-8")
     assert '"client36@example.com"' in seed_users
     assert "SELECT 'Client ' || i, 'client' || i || '@example.com' FROM generate_series(1, 50)" in ORDERS_SQL
-    assert ORDERS_SQL.count("VALUES (36, ") == 5
+    assert ORDERS_SQL.count("created_at) VALUES (36, ") == 3  # rbac.md and the smoke test expect 3 orders

@@ -1,4 +1,4 @@
-"""One test user per role (customer client36@example.com = "Client 36" of the orders seed, 5 orders)
+"""One test user per role (customer client36@example.com = "Client 36" of the orders seed, 3 orders)
 + the orders service account. Passwords come from .env.
 
 Run with: make seed   (docker compose exec auth-service python -m app.seed_users)
