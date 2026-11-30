@@ -1,0 +1,13 @@
+# Everything needed to run all tests and the lint locally or in CI (one virtualenv for the whole repo)
+-r services/auth-service/requirements.txt
+-r services/orders-service/requirements.txt
+-r services/stock-service/requirements.txt
+-r services/payment-service/requirements.txt
+-r services/catalog-service/requirements.txt
+-r data/dashboard-api/requirements.txt
+pytest==8.3.3
+ruff==0.6.9
+jsonschema==4.23.0
+openapi-spec-validator==0.7.1
+PyYAML==6.0.2
+openpyxl==3.1.5
