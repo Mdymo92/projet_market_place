@@ -49,6 +49,7 @@ jobs:
       INVENTORY_DB_PASSWORD: ci-inventory
       PAYMENTS_DB_PASSWORD: ci-payments
       ANALYTICS_DB_PASSWORD: ci-analytics
+      JWT_SECRET: ci-jwt-secret-only-for-migrations
     steps:
       - uses: actions/checkout@v4
 
