@@ -125,4 +125,5 @@ done < <($DC ps -a --format '{{.Service}}|{{.State}}|{{.Status}}')
 log ""; log "=== $PASS/$((PASS + FAIL)) checks passed ==="
 for f in "${FAILED[@]}"; do log "FAIL: $f"; done
 log "Report: $REPORT"
+if [ "$FAIL" -ne 0 ] && [ -n "${CI:-}" ]; then echo "----- full report -----"; cat "$REPORT"; fi
 [ "$FAIL" -eq 0 ]
