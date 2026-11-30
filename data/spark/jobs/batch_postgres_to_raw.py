@@ -13,7 +13,7 @@ import os
 import sys
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 # (schema, table): what the lake needs for the KPIs, the logistics tab and the Saga analysis.
 # Left out on purpose: orders.idempotency_keys (technical replay cache) and the whole auth schema.
@@ -67,7 +67,8 @@ def main() -> None:
 
     options = jdbc_options()
     batch_id = str(uuid.uuid4())
-    extracted_at = datetime.now(UTC).replace(tzinfo=None)  # stored as UTC
+    # timezone.utc, not datetime.UTC: the Spark image runs Python 3.10
+    extracted_at = datetime.now(timezone.utc).replace(tzinfo=None)  # noqa: UP017 (stored as UTC)
     runs = []
     failed = []
 
