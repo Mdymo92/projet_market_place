@@ -135,6 +135,15 @@ RAW=$($LAKE_LS 2>&1)
 echo "$RAW" | head -8 >> "$REPORT"
 check "Spark wrote Delta files in raw" "$(echo "$RAW" | grep -q _delta_log && echo true || echo false)" true
 
+log ""; log "### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
+BATCH=$(docker compose --profile data --profile batch run --rm spark-batch 2>&1)
+echo "$BATCH" | grep -E "extracted|failed|tables extracted|Error" >> "$REPORT"
+check "batch job extracted every table" "$(echo "$BATCH" | grep -oE '[0-9]+/[0-9]+ tables extracted')" "8/8 tables extracted"
+check "raw has the 60 orders" "$(echo "$BATCH" | grep -oE 'extracted orders.orders: [0-9]+ rows' | grep -oE '[0-9]+ rows')" "60 rows"
+check "raw has the 594 stock lines" "$(echo "$BATCH" | grep -oE 'extracted inventory.stock: [0-9]+ rows' | grep -oE '[0-9]+ rows')" "594 rows"
+RAWPG=$($LAKE_LS 2>&1 | grep '^postgres/')
+check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do echo "$RAWPG" | grep -q "^postgres/$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+
 # ---------------------------------------------------------------- 3. obs
 run "3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki" $DC up -d
 wait_for "Prometheus" 120 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/-/ready) == 200 ]"
