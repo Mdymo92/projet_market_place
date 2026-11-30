@@ -25,7 +25,6 @@ spark-warehouse/
 metastore_db/
 derby.log
 checkpoints/
-data/
 backups/*.dump
 backups/*.archive
 
