@@ -94,7 +94,7 @@ Run 'generator' { docker compose --profile data logs --tail 5 generator } | Out-
 Run 'spark-streaming' { docker compose --profile data logs --tail 25 spark-streaming } | Out-Null
 $off = Run 'messages in topic clicks' { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic clicks }
 Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]')) $true
-$raw = Run 'files in lake raw zone' { docker compose --profile data exec -T minio sh -c 'mc alias set l http://localhost:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD >/dev/null && mc ls --recursive l/raw | head -5 && mc ls --recursive l/raw | wc -l' }
+$raw = Run 'files in lake raw zone' { docker compose --profile data run --rm --no-deps minio-init ls raw }
 Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
 
 # ---------------------------------------------------------------- 3. obs

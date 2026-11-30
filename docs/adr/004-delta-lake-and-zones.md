@@ -34,3 +34,12 @@ A row moves to the next zone only after the checks of that zone pass. Each job u
 - Time travel is shown in the demo (`VERSION AS OF`).
 - Streaming creates many small files: a compaction job (`OPTIMIZE`) runs on curated and consumption.
 - Plan B: Iceberg, if a shared catalog with another engine becomes necessary.
+
+## Update 2026-11-30: MinIO images
+
+The `minio/minio` and `minio/mc` images were removed from Docker Hub and quay.io in September 2026 (the project was archived). We keep MinIO, as the brief asks, with:
+
+- `cgr.dev/chainguard/minio:latest`: MinIO rebuilt from source by Chainguard, free; only the `latest` tag is free, so the version is not pinned;
+- `lake/tools`: a small Python image (boto3) that creates the zone buckets and lists objects, replacing `mc`.
+
+Plan B if the Chainguard image changes: the `pgsty/silo` fork, or another S3-compatible store (Garage, SeaweedFS); the code only uses the S3 API.
