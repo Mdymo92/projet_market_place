@@ -19,7 +19,7 @@ type Product {
   status: ProductStatus!
   tags: [String!]!
   description: String
-  "Category-specific fields, e.g. { pointure: [40, 41], couleur: [\"noir\"] }"
+  "Category-specific fields, e.g. { capteur: \"PixArt PMW3389\", dpi_max: 16000, poids_g: 63 }"
   attributes: JSON
   "Total units in all warehouses (from the inventory service)"
   stock: Int

@@ -54,7 +54,7 @@ docs/            ADRs, RBAC matrix, architecture, dossier
 | --- | --- |
 | docker-compose, Makefile, configs | done, to be run on a laptop |
 | PostgreSQL schemas, roles, partitions, seed, EXPLAIN demo | done, tested |
-| MongoDB catalog | done |
+| MongoDB catalog | done: 198 gaming mice from a community spec sheet (`db/sources/`) |
 | Contracts (OpenAPI, GraphQL, events) | done |
 | Auth service (login, refresh, service accounts, users) | done, tested against PostgreSQL |
 | JWT + RBAC + 401/403 logging, resilience client | done, unit tested |
