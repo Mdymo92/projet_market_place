@@ -86,15 +86,15 @@ run "kafka topics" docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh -
 
 # ---------------------------------------------------------------- 2. data
 run "2. data profile: MinIO, Spark streaming, generator" docker compose --profile data up -d --build
-wait_for "Spark writes the raw zone" 420 bash -c \
-  "docker compose --profile data exec -T minio sh -c 'mc alias set l http://localhost:9000 \$MINIO_ROOT_USER \$MINIO_ROOT_PASSWORD >/dev/null && mc ls --recursive l/raw' | grep -q _delta_log"
+LAKE_LS="docker compose --profile data run --rm --no-deps minio-init ls raw"
+wait_for "Spark writes the raw zone" 420 bash -c "$LAKE_LS 2>/dev/null | grep -q _delta_log"
 run "minio-init" docker compose --profile data logs --tail 5 minio-init
 run "generator" docker compose --profile data logs --tail 5 generator
 run "spark-streaming" docker compose --profile data logs --tail 25 spark-streaming
 OFF=$(docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic clicks 2>&1)
 echo "$OFF" >> "$REPORT"
 check "generator is producing to Kafka" "$(echo "$OFF" | grep -Eq 'clicks:[0-9]+:[1-9]' && echo true || echo false)" true
-RAW=$(docker compose --profile data exec -T minio sh -c 'mc alias set l http://localhost:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD >/dev/null && mc ls --recursive l/raw' 2>&1)
+RAW=$($LAKE_LS 2>&1)
 echo "$RAW" | head -8 >> "$REPORT"
 check "Spark wrote Delta files in raw" "$(echo "$RAW" | grep -q _delta_log && echo true || echo false)" true
 
