@@ -83,6 +83,11 @@ $iso = Run 'isolation: orders_svc reads inventory.stock (must fail)' { docker co
 Check 'orders_svc cannot read inventory' ([bool]($iso -match 'permission denied')) $true
 $mc = Run 'mongo catalog count' { docker compose exec -T mongo mongosh --quiet -u $E.MONGO_ROOT_USER -p $E.MONGO_ROOT_PASSWORD --authenticationDatabase admin --eval 'db.getSiblingDB("market").catalog.countDocuments()' }
 Check 'mongo has 198 products' ($mc.Trim() -split "`n")[-1].Trim() 198
+function Mongo([string]$js) { ((docker compose exec -T mongo mongosh --quiet -u $E.MONGO_ROOT_USER -p $E.MONGO_ROOT_PASSWORD --authenticationDatabase admin market --eval $js 2>&1 | Out-String).Trim() -split "`n")[-1].Trim() }
+Check 'mongo product_id counter at 198' (Mongo 'db.counters.findOne({_id: "product_id"}).seq') 198
+Check 'mongo catalog indexes' (Mongo 'db.catalog.getIndexes().map(i => i.name + (i.unique ? "(unique)" : "")).sort().join(",")') '_id_,category_1,name_text_description_text,product_id_1(unique)'
+Check 'mongo validator rejects a product without price' (Mongo 'try { db.catalog.insertOne({product_id: NumberInt(9999), name: "x", category: "x", status: "active"}); "accepted" } catch (e) { e.code === 121 ? "rejected" : e.message }') 'rejected'
+Check 'mongo refuses a duplicate product_id' (Mongo 'try { db.catalog.insertOne({product_id: NumberInt(1), name: "x", category: "x", price_cents: NumberInt(1), status: "active"}); "accepted" } catch (e) { e.code === 11000 ? "rejected" : e.message }') 'rejected'
 Run 'kafka topics' { docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list } | Out-Null
 
 # ---------------------------------------------------------------- 2. data
