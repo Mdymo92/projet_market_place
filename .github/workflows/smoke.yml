@@ -1,6 +1,6 @@
 name: Smoke test (full stack)
 
-# Starts the whole platform on a fresh GitHub machine and runs scripts/smoke-test.sh:
+# Starts the whole platform on a fresh GitHub machine and runs ci/smoke-test.sh:
 # security (401/403), GraphQL catalog, database isolation, Kafka, Spark into the lake, Prometheus.
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run the smoke test
-        run: bash scripts/smoke-test.sh
+        run: bash ci/smoke-test.sh
 
       - name: Upload the report
         if: always()

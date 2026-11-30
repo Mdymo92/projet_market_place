@@ -1,0 +1,110 @@
+"""POST /graphql: resolvers of contracts/graphql/schema.graphql.
+
+Kong already checked the token; each resolver checks the role (read: everyone, write: admin, catalog_manager).
+Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, NOT_IMPLEMENTED.
+"""
+
+from pathlib import Path
+
+from ariadne import MutationType, QueryType, ScalarType, load_schema_from_path, make_executable_schema
+from ariadne.asgi import GraphQL
+from fastapi import HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials
+from graphql import GraphQLError
+
+from app.core.mongo import get_database
+from app.exceptions import AppError
+from app.repositories.product_repository import ProductRepository
+from app.security import current_principal
+from app.security.rbac import allowed
+from app.services.product_service import ProductService
+
+# /srv/contracts in the image, <repo>/contracts when run from the repo
+SCHEMA_PATH = next(
+    p / "contracts" / "graphql" / "schema.graphql"
+    for p in Path(__file__).resolve().parents
+    if (p / "contracts" / "graphql" / "schema.graphql").exists()
+)
+
+query = QueryType()
+mutation = MutationType()
+json_scalar = ScalarType("JSON")
+datetime_scalar = ScalarType("DateTime")
+
+
+@datetime_scalar.serializer
+def _serialize_dt(value):
+    return value.isoformat()
+
+
+def _service() -> ProductService:
+    return ProductService(ProductRepository(get_database()))
+
+
+def _check(info, action: str) -> None:
+    if not allowed(action, info.context["principal"].roles):
+        raise GraphQLError(f"forbidden: role not allowed for {action}", extensions={"code": "FORBIDDEN"})
+
+
+def _run(fn, *args):
+    try:
+        return fn(*args)
+    except AppError as exc:
+        raise GraphQLError(exc.detail, extensions={"code": exc.code.upper()}) from exc
+
+
+@query.field("products")
+def resolve_products(_, info, filter=None, limit=20, offset=0):
+    _check(info, "catalog:read")
+    return _run(_service().list_products, filter, limit, offset)
+
+
+@query.field("product")
+def resolve_product(_, info, productId):
+    _check(info, "catalog:read")
+    return _run(_service().get_product, productId)
+
+
+@query.field("categories")
+def resolve_categories(_, info):
+    _check(info, "catalog:read")
+    return _run(_service().categories)
+
+
+@mutation.field("createProduct")
+def resolve_create(_, info, input):
+    _check(info, "catalog:write")
+    return _run(_service().create_product, input)
+
+
+@mutation.field("updateProduct")
+def resolve_update(_, info, productId, input):
+    _check(info, "catalog:write")
+    return _run(_service().update_product, productId, input)
+
+
+@mutation.field("archiveProduct")
+def resolve_archive(_, info, productId):
+    _check(info, "catalog:write")
+    return _run(_service().archive_product, productId)
+
+
+@mutation.field("deleteProduct")
+def resolve_delete(_, info, productId):
+    _check(info, "catalog:write")
+    return _run(_service().delete_product, productId)
+
+
+schema = make_executable_schema(load_schema_from_path(str(SCHEMA_PATH)), query, mutation, json_scalar, datetime_scalar)
+
+
+async def _context(request: Request, _data=None) -> dict:
+    # 401 if the token is missing or invalid (same rules as the REST services)
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "missing bearer token")
+    principal = current_principal(request, HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
+    return {"request": request, "principal": principal}
+
+
+graphql_app = GraphQL(schema, context_value=_context, debug=False)

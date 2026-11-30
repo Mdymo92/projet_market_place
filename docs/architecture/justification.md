@@ -37,19 +37,31 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
 
 ### FastAPI (Python)
 
-- **Rôle :** les six services : Auth, Orders, Inventory, Payment, Catalog, Dashboard API. Le Dashboard API ne lit aucune base de service : il lit le lake, l'API du service Stock et Prometheus.
+- **Rôle :** les six services : Auth, Orders, Stock, Payment, Catalog, Dashboard API. Le Dashboard API ne lit aucune base de service : il lit le lake, l'API du service Stock et Prometheus.
 - **Pourquoi :** même langage que les traitements Spark ; génération OpenAPI et validation des entrées (Pydantic) intégrées ; fonctionnement asynchrone, utile pour les timeouts et pour limiter les appels simultanés (bulkhead).
 - **Écarté :** Spring Boot, robuste mais qui ajouterait un deuxième langage à maîtriser.
+
+### Structure de chaque service (ADR-007)
+
+- **Pourquoi :** chaque service est un dossier autonome (`app/`, `tests/`, `Dockerfile`, `requirements.txt`) découpé en couches : `routers` (HTTP), `schemas` (Pydantic), `services` (règles métier), `repositories` (requêtes), `models` (tables), `clients` (appels aux autres services). Un service peut être construit, testé et déployé seul, comme le montre le modèle donné par l'enseignant.
+- **Code commun :** le petit kit (JWT, RBAC, erreurs, logs, traces, client résilient) est copié dans chaque service plutôt que partagé par une bibliothèque. Un test vérifie que les copies sont identiques.
+- **Écarté :** une bibliothèque commune installée dans tous les services, plus courte mais qui recrée un couplage : la modifier oblige à reconstruire tous les services.
+
+### SQLAlchemy et Alembic
+
+- **Pourquoi :** chaque service SQL décrit ses tables (SQLAlchemy 2.0) et fait évoluer son propre schéma par des migrations versionnées (Alembic), lancées au démarrage du conteneur. Les scripts d'initialisation de PostgreSQL ne créent plus que les rôles et les schémas.
+- **Écarté :** des scripts SQL lancés une seule fois au premier démarrage de PostgreSQL : impossible de faire évoluer une table sans tout recréer.
+- **Compromis :** les partitions et contraintes avancées restent écrites en SQL dans les migrations.
 
 ### Authentification : JWT de 15 minutes et refresh token
 
 - **Pourquoi :** le JWT est sans état : Kong et chaque service le vérifient avec la même clé, sans appeler le service Auth à chaque requête. Il contient l'identifiant de l'utilisateur (`sub`), ses rôles et sa date d'expiration, jamais son email : un JWT est signé mais lisible. La durée courte limite l'impact d'un vol ; le refresh token est à usage unique et stocké haché en base. Les mots de passe sont hachés avec bcrypt.
-- **Comptes de service :** le service Orders obtient son propre token (rôle `service_account`) pour appeler Inventory et Payment.
+- **Comptes de service :** le service Orders obtient son propre token (rôle `service_account`) pour appeler Stock et Payment.
 - **Écarté :** des sessions côté serveur, qu'il faudrait partager entre tous les services.
 
 ### Contrôle des rôles (RBAC) dans chaque service
 
-- **Pourquoi :** cinq rôles (admin, catalog_manager, analyst, logistics, service_account) et une matrice unique (`services/common/market_common/rbac.py`, `docs/rbac.md`). Un rôle non autorisé reçoit un 403, et le refus est enregistré (qui, quoi, quand).
+- **Pourquoi :** cinq rôles (admin, catalog_manager, analyst, logistics, service_account) et une matrice unique (`app/security/rbac.py`, copiée à l'identique dans chaque service, et `docs/rbac.md`). Un rôle non autorisé reçoit un 403, et le refus est enregistré (qui, quoi, quand).
 - **Écarté :** tout contrôler dans Kong, ce qui est impossible au niveau d'un champ GraphQL ou d'une règle métier.
 
 ### Catalogue en GraphQL, schéma d'abord (Ariadne)
@@ -148,7 +160,7 @@ La démonstration temps réel porte sur la logistique (rupture de stock proche) 
 | Brique | Rôle | Pourquoi | Écarté |
 | --- | --- | --- | --- |
 | Prometheus | Métriques de chaque service, de Kong, Kafka, Spark, MinIO | Standard du marché, règles d'alerte (service arrêté, taux d'erreur, latence, retard des consommateurs Kafka) | |
-| OpenTelemetry + Jaeger | Traces distribuées | Suivre une requête de Kong à Orders, Inventory et Payment ; standard ouvert, indépendant de l'outil d'affichage | Zipkin, moins complet |
+| OpenTelemetry + Jaeger | Traces distribuées | Suivre une requête de Kong à Orders, Stock et Payment ; standard ouvert, indépendant de l'outil d'affichage | Zipkin, moins complet |
 | Loki | Logs | Logs JSON consultables dans Grafana, léger | Elasticsearch, gourmand en mémoire |
 
 ## 7. Déploiement : Docker Compose

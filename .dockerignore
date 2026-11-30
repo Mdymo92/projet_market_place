@@ -3,7 +3,8 @@
 **/__pycache__
 **/.pytest_cache
 **/node_modules
-frontend
+**/tests
+ui
 docs
 backups
-data
+data/sources

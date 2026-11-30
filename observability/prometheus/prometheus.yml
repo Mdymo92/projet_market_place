@@ -9,7 +9,7 @@ scrape_configs:
   - job_name: services
     metrics_path: /metrics
     static_configs:
-      - targets: ["auth:8000", "orders:8000", "inventory:8000", "payment:8000", "catalog:8000", "dashboard:8000"]
+      - targets: ["auth-service:8000", "orders-service:8000", "stock-service:8000", "payment-service:8000", "catalog-service:8000", "dashboard-api:8000"]
 
   - job_name: kong
     static_configs:
