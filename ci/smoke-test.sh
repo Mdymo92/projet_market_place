@@ -147,7 +147,7 @@ check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in or
 log ""; log "### Lake staging: raw -> staging + quarantine (make lake-staging)"
 STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
 echo "$STAGE" | grep -E "^staged|^skipped|datasets staged|Error|Exception" >> "$REPORT"
-staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed "s/^staged $1: //"; }
+staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed 's/^[^:]*: //'; }  # names hold "/": no sed on $1
 check "staging job finished (6 topics + 8 tables)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "14 datasets staged"
 check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "read 60, valid 60, quarantined 0"
 check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, valid 594, quarantined 0"
