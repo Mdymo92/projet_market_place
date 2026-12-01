@@ -144,6 +144,19 @@ check "raw has the 594 stock lines" "$(echo "$BATCH" | grep -oE 'extracted inven
 RAWPG=$($LAKE_LS 2>&1 | grep '^postgres/')
 check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do echo "$RAWPG" | grep -q "^postgres/$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
+log ""; log "### Lake staging: raw -> staging + quarantine (make lake-staging)"
+STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
+echo "$STAGE" | grep -E "^staged|^skipped|datasets staged|Error|Exception" >> "$REPORT"
+staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed "s/^staged $1: //"; }
+check "staging job finished (6 topics + 8 tables)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "14 datasets staged"
+check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "read 60, valid 60, quarantined 0"
+check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, valid 594, quarantined 0"
+check "50 customers staged (email hashed)" "$(staged postgres/orders/customers)" "read 50, valid 50, quarantined 0"
+check "generator clicks pass every contract check" "$(staged events/clicks | grep -oE 'quarantined [0-9]+')" "quarantined 0"
+check "clicks staged" "$(staged events/clicks | grep -qE 'valid [1-9]' && echo true || echo false)" true
+STG=$(docker compose --profile data run --rm --no-deps minio-init ls staging 2>&1)
+check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do echo "$STG" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+
 # ---------------------------------------------------------------- 3. obs
 run "3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki" $DC up -d
 wait_for "Prometheus" 120 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/-/ready) == 200 ]"

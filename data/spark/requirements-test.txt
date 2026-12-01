@@ -1,0 +1,3 @@
+# local Spark for data/spark/tests (Java 17+ needed); the jobs themselves run in the apache/spark image
+pyspark==3.5.3
+pytest==8.3.3
