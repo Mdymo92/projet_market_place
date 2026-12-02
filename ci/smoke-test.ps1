@@ -150,6 +150,15 @@ Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, va
 Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
 Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'events/clicks'), 'quarantined \d+').Value) 'quarantined 0'
 
+Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
+$cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"
+Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '5/5 curated tables built'
+Check 'curated orders: the 60 orders' ([regex]::Match($cur, 'curated orders: \d+ rows').Value) 'curated orders: 60 rows'
+$con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"
+Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '4/4 consumption tables built'
+$pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
+Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
+
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
 WaitFor 'Prometheus' { (Http GET 'http://localhost:9090/-/ready').code -eq 200 } 120 | Out-Null
