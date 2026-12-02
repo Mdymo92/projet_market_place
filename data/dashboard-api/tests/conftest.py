@@ -32,3 +32,130 @@ def client():
     from app.main import app
 
     return TestClient(app)
+
+
+# ---------------------------------------------------------------- a small lake, written as Delta on disk
+
+
+def write_consumption(root: Path) -> None:
+    """The 4 consumption tables, with the same columns and types Spark writes (partitioned by day)."""
+    from datetime import date, datetime, timezone
+
+    import pyarrow as pa
+    from deltalake import write_deltalake
+
+    utc = timezone.utc  # noqa: UP017
+    d1, d0 = date(2026, 12, 2), date(2026, 12, 1)
+    ts = pa.timestamp("us", tz="UTC")
+    kpis = pa.table(
+        {
+            "day": pa.array([d0, d1]),
+            "orders": pa.array([4, 3], pa.int64()),
+            "orders_placed": pa.array([5, 4], pa.int64()),
+            "revenue_cents": pa.array([10000, 7500], pa.int64()),
+            "average_basket_cents": pa.array([2500, 2500], pa.int64()),
+            "failed_payments": pa.array([1, 1], pa.int64()),
+            "stockout_rate": pa.array([0.0, 0.25]),
+            "sessions": pa.array([None, 4], pa.int64()),
+            "conversion_rate": pa.array([None, 0.25]),
+            "abandoned_carts": pa.array([None, 1], pa.int64()),
+            "computed_at": pa.array([datetime(2026, 12, 2, 11, 0, tzinfo=utc)] * 2, ts),
+        }
+    )
+    # hours are Paris wall clock stored in a UTC-typed column (from_utc_timestamp in Spark)
+    hourly = pa.table(
+        {
+            "hour": pa.array([datetime(2026, 12, 2, 10, 0, tzinfo=utc), datetime(2026, 12, 2, 15, 0, tzinfo=utc)], ts),
+            "day": pa.array([d1, d1]),
+            "orders": pa.array([2, 1], pa.int64()),
+            "revenue_cents": pa.array([6500, 1000], pa.int64()),
+        }
+    )
+    top = pa.table(
+        {
+            "day": pa.array([d1, d1, d1]),
+            "product_id": pa.array([3, 1, 2], pa.int64()),
+            "units": pa.array([1, 2, 1], pa.int64()),
+            "revenue_cents": pa.array([4000, 2000, 500], pa.int64()),
+            "rank": pa.array([1, 2, 3], pa.int32()),
+        }
+    )
+    fill = pa.table(
+        {
+            "day": pa.array([d1, d1]),
+            "warehouse_id": pa.array([1, 3], pa.int64()),
+            "warehouse": pa.array(["Paris Nord - Gonesse", "Marseille Vitrolles"]),
+            "units": pa.array([100, 50], pa.int64()),
+            "capacity_units": pa.array([200, 52], pa.int64()),
+            "fill_rate": pa.array([0.5, 0.96]),
+            "near_saturation": pa.array([False, True]),
+            "units_shipped": pa.array([12, 7], pa.int64()),
+        }
+    )
+    for name, table in {
+        "kpis_daily": kpis,
+        "orders_hourly": hourly,
+        "top_products_daily": top,
+        "warehouse_fill_daily": fill,
+    }.items():
+        write_deltalake(str(root / name), table, partition_by=["day"])
+
+
+class FakeStock:
+    async def low_stock(self, threshold, token):
+        assert token, "the caller's token is forwarded"
+        return [
+            {"product_id": 2, "warehouse_id": 3, "quantity": 1},
+            {"product_id": 7, "warehouse_id": 1, "quantity": 0},
+        ]
+
+    async def warehouses(self, token):
+        return [
+            {
+                "id": 1,
+                "name": "Paris Nord - Gonesse",
+                "capacity_units": 200,
+                "stored_units": 120,
+                "fill_rate": 0.6,
+                "status": "normal",
+            },
+            {
+                "id": 3,
+                "name": "Marseille Vitrolles",
+                "capacity_units": 52,
+                "stored_units": 50,
+                "fill_rate": 0.96,
+                "status": "near_saturation",
+            },
+        ]
+
+
+class FakeCatalog:
+    async def names(self, token):
+        return {1: "Logitech G Pro X Superlight", 2: "Razer Viper V3 Pro", 3: "Zowie EC2-CW", 7: "Pulsar X2"}
+
+
+@pytest.fixture(scope="session")
+def lake_root(tmp_path_factory):
+    root = tmp_path_factory.mktemp("consumption")
+    write_consumption(root)
+    return root
+
+
+@pytest.fixture
+def lake(lake_root):
+    """The API reads the local lake, with a fake Stock API and catalog; "now" is 2026-12-02 12:00 in Paris."""
+    from datetime import datetime, timezone
+
+    from app.main import app
+    from app.repositories.lake_repository import LakeRepository
+    from app.routers.dashboard import get_dashboard_service
+    from app.services.dashboard_service import DashboardService
+
+    now = datetime(2026, 12, 2, 11, 0, tzinfo=timezone.utc)  # noqa: UP017
+    repo = LakeRepository(root=str(lake_root), storage_options={})
+    app.dependency_overrides[get_dashboard_service] = lambda: DashboardService(
+        repo, FakeStock(), FakeCatalog(), now=now
+    )
+    yield repo
+    app.dependency_overrides.pop(get_dashboard_service, None)

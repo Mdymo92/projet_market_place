@@ -1,15 +1,54 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
 
 
 class Summary(BaseModel):
-    orders_today: int
+    day: date
+    orders_today: int  # orders that earn money (paid, preparing, delivered)
+    orders_placed: int = 0
     revenue_today_cents: int
     average_basket_cents: int
-    stockout_rate: float
+    failed_payments: int = 0
+    stockout_rate: float | None = None
+    sessions: int | None = None
+    conversion_rate: float | None = None
+    abandoned_carts: int | None = None
     computed_at: datetime
+    data_as_of: datetime | None = None  # when the lake computed these figures
+
+
+class HourPoint(BaseModel):
+    hour: datetime
+    orders: int
+    revenue_cents: int
+
+
+class TopProduct(BaseModel):
+    rank: int
+    product_id: int
+    product_name: str | None = None
+    units: int
+    revenue_cents: int
+
+
+class LowStockLine(BaseModel):
+    product_id: int
+    product_name: str | None = None
+    warehouse_id: int
+    warehouse: str | None = None
+    quantity: int
+
+
+class WarehouseLine(BaseModel):
+    warehouse_id: int
+    warehouse: str
+    stored_units: int
+    capacity_units: int
+    fill_rate: float
+    near_saturation: bool
+    units_shipped_today: int = 0
 
 
 class Alert(BaseModel):

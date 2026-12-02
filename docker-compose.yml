@@ -147,6 +147,10 @@ services:
       KONG_STATUS_LISTEN: 0.0.0.0:8100
       KONG_PROXY_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
+      # Docker DNS answers with a 600 s TTL: a recreated service gets a new IP that Kong would not see
+      # for 10 minutes (502). Re-resolve every 5 s and never serve a stale address.
+      KONG_DNS_VALID_TTL: "5"
+      KONG_DNS_STALE_TTL: "0"
     ports:
       - "8000:8000"
       - "127.0.0.1:8001:8001"
