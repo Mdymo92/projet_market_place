@@ -172,6 +172,7 @@ CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumptio
 check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
+# the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)
 login() { # email password -> "Authorization: Bearer <token>"; a failed login is printed with its answer
   local st; st=$(code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}")
   if [ "$st" != 200 ]; then
