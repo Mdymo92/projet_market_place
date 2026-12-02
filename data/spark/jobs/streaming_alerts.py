@@ -151,7 +151,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
         F.concat(F.lit("order_spike:"), ws),
         F.when(buying > 2 * spike_per_min, F.lit("critical")).otherwise(F.lit("warning")),
         F.format_string("%d checkouts and orders in one minute (threshold %d)", buying, F.lit(spike_per_min)),
-        F.col("window_end"),
+        F.col("window_start"),  # latency of a window alert counts from the start of its minute
         F.col("window_start"),
         F.col("window_end"),
         F.struct(buying.alias("count"), F.lit(spike_per_min).alias("threshold")),
@@ -165,7 +165,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
         F.format_string(
             "%.0f %% of payments failed in one minute (%d of %d)", rate * 100, "payments_failed", "payments"
         ),
-        F.col("window_end"),
+        F.col("window_start"),
         F.col("window_start"),
         F.col("window_end"),
         F.struct("payments", "payments_failed"),

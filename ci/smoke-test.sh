@@ -206,7 +206,7 @@ wait_for "KPIs per minute in the lake" 240 bash -c "curl -s -H '$A' $GW/v1/dashb
 check "realtime KPIs per minute -> 200 with events" "$(code GET "$GW/v1/dashboard/realtime?minutes=10" "$A"; python3 -c 'import json;print(any(m["events"] > 0 for m in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 200True
 python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print("ingest latency (event to Kafka): avg %.0f ms, max %.0f ms over %d minutes" % (sum(m["avg_ingest_latency_ms"] for m in r)/len(r), max(m["max_ingest_latency_ms"] for m in r), len(r)))' 2>/dev/null | tee -a "$REPORT"
 # live alerts: an SSE client listens while the generator runs a black friday for 90 s
-curl -sN --max-time 240 -H "$LOG" "$GW/v1/dashboard/alerts/stream" > /tmp/smoke_sse 2>&1 &
+curl -sN --max-time 240 -D /tmp/smoke_sse_headers -H "$LOG" "$GW/v1/dashboard/alerts/stream" > /tmp/smoke_sse 2> /tmp/smoke_sse_err &
 SSE_PID=$!
 docker compose --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator > /dev/null
 sleep 90
@@ -217,6 +217,17 @@ check "abandoned carts of identified customers are detected" "$(alerts_of abando
 kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
 check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
 head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"
+if ! grep -q '^event: alert' /tmp/smoke_sse; then  # tell Kong apart from the API
+  { echo "--- SSE headers through Kong"; cat /tmp/smoke_sse_headers /tmp/smoke_sse_err
+    echo "--- SSE straight to the dashboard API (5 s)"
+    docker compose exec -T -e TOKEN="${LOG#Authorization: Bearer }" dashboard-api python -c 'import os, httpx
+try:
+    with httpx.stream("GET", "http://localhost:8000/v1/dashboard/alerts/stream", headers={"Authorization": "Bearer " + os.environ["TOKEN"]}, timeout=5) as r:
+        print(r.status_code, r.headers.get("content-type"))
+        for chunk in r.iter_text(): print(repr(chunk))
+except Exception as e: print(type(e).__name__, e)'
+    docker compose logs --tail 30 dashboard-api; } 2>&1 | tee -a "$REPORT"
+fi
 code GET "$GW/v1/dashboard/alerts?limit=200" "$LOG" > /dev/null
 python3 - <<'EOF' 2>/dev/null | tee -a "$REPORT"
 import json, statistics
