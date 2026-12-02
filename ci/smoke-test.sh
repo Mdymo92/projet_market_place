@@ -174,7 +174,10 @@ check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourl
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
 login() { # email password -> "Authorization: Bearer <token>"; a failed login is printed with its answer
   local st; st=$(code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}")
-  [ "$st" == 200 ] || echo "login $1 -> $st $(head -c 300 /tmp/smoke_body)" | tee -a "$REPORT" >&2
+  if [ "$st" != 200 ]; then
+    { echo "login $1 -> $st $(head -c 300 /tmp/smoke_body)"; docker compose ps -a auth-service kong
+      docker compose logs --tail 40 auth-service; } 2>&1 | tee -a "$REPORT" >&2
+  fi
   echo "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
 }
 # fresh tokens: the Spark jobs above take longer than the 15 minutes a token lives
