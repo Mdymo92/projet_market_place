@@ -20,6 +20,17 @@ class Settings(BaseSettings):
     s3_endpoint: str = "http://minio:9000"
     s3_access_key: str = ""
     s3_secret_key: str = ""
+    lake_consumption_uri: str = "s3://consumption"
+    lake_tz: str = "Europe/Paris"  # same French day as the lake jobs (LAKE_TZ)
+    # services whose health is shown in tab 5 (Prometheus `instance` labels)
+    services: list[str] = [
+        "auth-service:8000",
+        "orders-service:8000",
+        "stock-service:8000",
+        "payment-service:8000",
+        "catalog-service:8000",
+        "dashboard-api:8000",
+    ]
     http_timeout_s: float = 2.0
 
 
