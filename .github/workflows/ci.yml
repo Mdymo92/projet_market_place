@@ -26,6 +26,27 @@ jobs:
       - name: Tests of each service, then cross-service checks
         run: bash scripts/test_all.sh
 
+  lake-jobs:
+    # the Spark transforms of data/spark/jobs on a local Spark, with small hand-made rows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: data/spark/requirements-test.txt
+      - name: Install
+        run: pip install -r data/spark/requirements-test.txt
+      - name: Spark job tests
+        env:
+          REQUIRE_SPARK: "1"   # fail instead of skipping if Spark cannot start
+        run: python -m pytest -q data/spark/tests
+
   database-scripts:
     runs-on: ubuntu-latest
     services:
