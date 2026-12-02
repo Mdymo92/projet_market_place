@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging test smoke lint fmt backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake test smoke lint fmt backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -39,6 +39,14 @@ lake-extract: ## Spark batch: copy the PostgreSQL business tables into the lake 
 
 lake-staging: ## Spark batch: raw -> staging (typed, deduplicated, email hashed), bad rows -> quarantine
 	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging $(args)
+
+lake-curated: ## Spark batch: staging -> curated (orders, lines, stock per day, sessions, shipments)
+	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated
+
+lake-consumption: ## Spark batch: curated -> consumption (KPI tables read by the Dashboard API)
+	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption
+
+lake: lake-extract lake-staging lake-curated lake-consumption ## Whole lake batch chain, in order
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh
