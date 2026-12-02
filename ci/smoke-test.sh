@@ -226,7 +226,21 @@ try:
         print(r.status_code, r.headers.get("content-type"))
         for chunk in r.iter_text(): print(repr(chunk))
 except Exception as e: print(type(e).__name__, e)'
-    docker compose logs --tail 30 dashboard-api; } 2>&1 | tee -a "$REPORT"
+    echo "--- topic alerts: offsets, then the first messages from the start"
+    docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:9092 --topic alerts
+    docker compose exec -T dashboard-api python -c 'import asyncio, aiokafka
+async def main():
+    c = aiokafka.AIOKafkaConsumer("alerts", bootstrap_servers="kafka:9092", auto_offset_reset="earliest")
+    await c.start()
+    try:
+        batch = await c.getmany(timeout_ms=5000, max_records=3)
+        for tp, records in batch.items():
+            for r in records: print(tp, r.value[:300])
+        print("partitions", c.assignment())
+    finally:
+        await c.stop()
+asyncio.run(main())'
+    docker compose logs --tail 15 dashboard-api; } 2>&1 | tee -a "$REPORT"
 fi
 code GET "$GW/v1/dashboard/alerts?limit=200" "$LOG" > /dev/null
 python3 - <<'EOF' 2>/dev/null | tee -a "$REPORT"
