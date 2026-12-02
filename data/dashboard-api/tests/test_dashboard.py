@@ -105,3 +105,94 @@ def test_services_health_status_rules():
     assert health["orders-service"].status == "degraded" and health["orders-service"].error_rate == 0.5
     assert health["stock-service"].status == "down"
     assert health["payment-service"].status == "down"  # no metrics at all
+
+
+def test_alerts_newest_first_with_context(client, token, lake):
+    r = client.get("/v1/dashboard/alerts", headers=token("logistics")).json()
+    assert [a["type"] for a in r] == ["order_spike", "abandoned_cart", "warehouse_saturation"]
+    assert r[2]["context"] == {"warehouse_id": 3, "fill_rate": 0.93}
+    only = client.get("/v1/dashboard/alerts?type=warehouse_saturation&limit=5", headers=token("analyst")).json()
+    assert [a["alert_id"] for a in only] == ["warehouse_saturation:3:2026-12-02"]
+    assert client.get("/v1/dashboard/alerts?type=meteor", headers=token("analyst")).status_code == 422
+
+
+def test_realtime_last_minutes(client, token, lake):
+    # "now" is 11:00 UTC: the last 15 minutes hold the 10:50 and 10:59 windows
+    r = client.get("/v1/dashboard/realtime?minutes=15", headers=token("catalog_manager")).json()
+    assert [m["window_start"][11:16] for m in r] == ["10:50", "10:59"]
+    assert r[0]["max_ingest_latency_ms"] == 51.0
+
+
+def test_alert_stream_sends_each_alert_once(client, token, lake):
+    from app.main import app
+    from app.routers.dashboard import get_alert_stream
+
+    class FakeStream:
+        async def alerts(self):
+            for alert_id in ("low_stock:5:3:2026-12-02T10", "low_stock:5:3:2026-12-02T10", "abandoned_cart:s9"):
+                yield {
+                    "alert_id": alert_id,
+                    "type": alert_id.split(":")[0],
+                    "severity": "warning",
+                    "message": "m",
+                    "at": "2026-12-02T10:00:00Z",
+                }
+
+    app.dependency_overrides[get_alert_stream] = FakeStream
+    try:
+        with client.stream("GET", "/v1/dashboard/alerts/stream", headers=token("logistics")) as r:
+            assert r.headers["content-type"].startswith("text/event-stream")
+            body = "".join(r.iter_text())
+    finally:
+        app.dependency_overrides.pop(get_alert_stream, None)
+    assert body.count("event: alert") == 2  # the duplicate is dropped
+    assert '"alert_id": "abandoned_cart:s9"' in body
+
+
+def test_alert_stream_needs_an_ops_role(client, token):
+    assert client.get("/v1/dashboard/alerts/stream", headers=token("catalog_manager")).status_code == 403
+
+
+def test_sse_keeps_idle_connections_open():
+    import asyncio
+
+    from app.services.dashboard_service import DashboardService
+
+    async def slow():
+        await asyncio.sleep(0.05)
+        yield {"alert_id": "a", "type": "low_stock"}
+
+    async def collect():
+        return [chunk async for chunk in DashboardService.sse(slow(), keep_alive_s=0.01)]
+
+    chunks = asyncio.run(collect())
+    assert chunks[0].startswith("retry:") and ": keep-alive\n\n" in chunks and chunks[-1].startswith("event: alert")
+
+
+def test_kafka_alert_event_maps_to_the_dashboard_alert():
+    from app.clients.alert_stream import to_alert
+
+    message = {
+        "event_id": "u",
+        "event_type": "warehouse_saturation",
+        "occurred_at": "2026-12-02T09:00:00.000Z",
+        "producer": "spark-alerts",
+        "payload": {
+            "alert_id": "w:3",
+            "severity": "warning",
+            "message": "full",
+            "window_start": None,
+            "window_end": None,
+            "context": {},
+        },
+    }
+    assert to_alert(message) == {
+        "alert_id": "w:3",
+        "type": "warehouse_saturation",
+        "severity": "warning",
+        "message": "full",
+        "at": "2026-12-02T09:00:00.000Z",
+        "window_start": None,
+        "window_end": None,
+        "context": None,
+    }

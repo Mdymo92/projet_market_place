@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 JOBS = Path(__file__).resolve().parents[1] / "jobs"
+sys.path.insert(0, str(JOBS))  # jobs import each other (streaming_alerts uses raw_to_staging)
 
 
 def load_job(name: str):
