@@ -15,8 +15,9 @@ schemas of their contracts, and runs three streaming queries (trigger every 10 s
                        warehouse_saturation  stock / capacity above 90 % (start: PostgreSQL snapshot read
                                          with analytics_reader, then + every stock delta)
 
-Every alert has a deterministic alert_id: a replayed micro-batch MERGEs nothing twice, and only new alerts
-are sent to the Kafka topic `alerts` (contract contracts/events/alert.json) and kept in consumption/alerts.
+Every alert has a deterministic alert_id: only alerts never seen are published on the Kafka topic `alerts`
+(contract contracts/events/alert.json), then MERGEd into consumption/alerts. A replayed micro-batch can publish
+an alert twice at worst (at least once); consumers drop the same alert_id.
 
 Run: always on in the spark-alerts container (profile data).
 """
@@ -290,7 +291,7 @@ def to_alert_event(alerts):
 
 
 def save_alerts(spark, alerts, bootstrap: str) -> int:
-    """Keep only alerts never seen, store them (MERGE on alert_id), then publish them. Returns how many."""
+    """Keep only alerts never seen, publish them on Kafka, then store them (MERGE on alert_id). Returns how many."""
     from delta.tables import DeltaTable
     from pyspark.sql import functions as F
 
@@ -301,19 +302,21 @@ def save_alerts(spark, alerts, bootstrap: str) -> int:
     if DeltaTable.isDeltaTable(spark, ALERTS_PATH):
         known = spark.read.format("delta").load(ALERTS_PATH).select("alert_id")
         alerts = alerts.join(known, "alert_id", "left_anti")
-    alerts = alerts.cache()
+    # freeze the new alerts now: computed again after the MERGE, "never seen" would be empty
+    alerts = alerts.localCheckpoint(eager=True)
     count = alerts.count()
     if count:
+        # Kafka first: if the MERGE then fails, the replay publishes again and consumers drop the same alert_id;
+        # the other way round, an alert could be stored and never published
+        to_alert_event(alerts).write.format("kafka").option("kafka.bootstrap.servers", bootstrap).option(
+            "topic", "alerts"
+        ).save()
         if DeltaTable.isDeltaTable(spark, ALERTS_PATH):
             DeltaTable.forPath(spark, ALERTS_PATH).alias("t").merge(
                 alerts.alias("s"), "t.alert_id = s.alert_id"
             ).whenNotMatchedInsertAll().execute()
         else:
             alerts.write.format("delta").partitionBy("day").save(ALERTS_PATH)
-        to_alert_event(alerts).write.format("kafka").option("kafka.bootstrap.servers", bootstrap).option(
-            "topic", "alerts"
-        ).save()
-    alerts.unpersist()
     return count
 
 
