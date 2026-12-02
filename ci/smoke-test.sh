@@ -171,6 +171,31 @@ check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
 check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
+log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
+# the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)
+login() { # email password -> "Authorization: Bearer <token>"; a failed login is printed with its answer
+  local st; st=$(code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}")
+  if [ "$st" != 200 ]; then
+    { echo "login $1 -> $st $(head -c 300 /tmp/smoke_body)"; docker compose ps -a auth-service kong
+      docker compose logs --tail 40 auth-service; } 2>&1 | tee -a "$REPORT" >&2
+  fi
+  echo "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
+}
+# fresh tokens: the Spark jobs above take longer than the 15 minutes a token lives
+A=$(login analyst@market.local "$SEED_ANALYST_PASSWORD"); LOG=$(login logistics@market.local "$SEED_LOGISTICS_PASSWORD"); ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
+PG_TODAY=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
+  "SELECT count(*) FROM orders.orders WHERE status IN ('paid','preparing','delivered') AND (created_at AT TIME ZONE 'Europe/Paris')::date = (now() AT TIME ZONE 'Europe/Paris')::date" | tr -d '\r')
+check "GET /v1/dashboard/summary as analyst -> 200" "$(code GET $GW/v1/dashboard/summary "$A")" 200
+cat /tmp/smoke_body >> "$REPORT"; echo >> "$REPORT"
+check "today's orders on the dashboard = PostgreSQL ($PG_TODAY)" "$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body"))["orders_today"])' 2>/dev/null)" "$PG_TODAY"
+check "summary says when the lake computed it" "$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body"))["data_as_of"] is not None)' 2>/dev/null)" True
+check "hourly orders: 24 points" "$(code GET $GW/v1/dashboard/hourly-orders "$A"; python3 -c 'import json;print(len(json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" "20024"
+check "daily history -> 200" "$(code GET "$GW/v1/dashboard/daily?days=14" "$A")" 200
+check "top products have catalog names" "$(code GET $GW/v1/dashboard/top-products "$A" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(all(p["product_name"] for p in r))' 2>/dev/null)" True
+check "low stock as logistics -> 200 with names" "$(code GET $GW/v1/dashboard/low-stock "$LOG" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r) > 0 and all(l["product_name"] and l["warehouse"] for l in r))' 2>/dev/null)" True
+check "warehouses: Marseille near saturation" "$(code GET $GW/v1/dashboard/warehouses "$LOG" > /dev/null; python3 -c 'import json;print(",".join(w["warehouse"] for w in json.load(open("/tmp/smoke_body")) if w["near_saturation"]))' 2>/dev/null)" "Marseille Vitrolles"
+check "services health as analyst -> 403" "$(code GET $GW/v1/dashboard/services-health "$A")" 403
+
 # ---------------------------------------------------------------- 3. obs
 run "3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki" $DC up -d
 wait_for "Prometheus" 120 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/-/ready) == 200 ]"
@@ -186,6 +211,9 @@ for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"]:
 EOF
 DOWN=$(python3 -c 'import json;print(sum(1 for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"] if t["labels"]["job"]=="services" and t["health"]!="up"))' 2>/dev/null || echo error)
 check "all service targets up" "$DOWN" 0
+# tab 5 reads the same Prometheus through the Dashboard API (admin only)
+ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
+check "services health as admin: 6 services, none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "6 [True]"
 
 # ---------------------------------------------------------------- summary
 run "containers" $DC ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
