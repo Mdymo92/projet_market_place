@@ -6,6 +6,9 @@
 - services health: Prometheus
 """
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -16,13 +19,23 @@ from app.clients.prometheus_client import PrometheusClient
 from app.clients.resilience import CircuitOpen
 from app.clients.stock_client import StockClient
 from app.core.config import get_settings
-from app.exceptions import DependencyUnavailable, NotImplementedYet
+from app.exceptions import DependencyUnavailable
 from app.repositories.lake_repository import LakeRepository
-from app.schemas.dashboard import HourPoint, LowStockLine, ServiceHealth, Summary, TopProduct, WarehouseLine
+from app.schemas.dashboard import (
+    Alert,
+    HourPoint,
+    LowStockLine,
+    MinuteKpis,
+    ServiceHealth,
+    Summary,
+    TopProduct,
+    WarehouseLine,
+)
 
 DOWN_ERRORS = (CircuitOpen, httpx.HTTPError)
 DEGRADED_ERROR_RATE = 0.05  # more than 5 % of answers in 5xx
 DEGRADED_P95_MS = 1000.0
+KEEP_ALIVE_S = 15.0
 
 
 def wall_clock(ts: datetime) -> datetime:
@@ -180,10 +193,41 @@ class DashboardService:
             )
         return out
 
-    # ------------------------------------------------------------ alerts (streaming step)
+    # ------------------------------------------------------------ streaming (spark-alerts)
 
-    def alerts(self, limit: int):
-        raise NotImplementedYet("alerts are written by the streaming job (next step)")
+    def alerts(self, limit: int, alert_type: str | None = None) -> list[Alert]:
+        return [Alert(**{k: r.get(k) for k in Alert.model_fields}) for r in self.lake.alerts(limit, alert_type)]
 
-    def alerts_stream(self):
-        raise NotImplementedYet("Server-Sent Events fed by a Kafka consumer on topic alerts")
+    def realtime(self, minutes: int) -> list[MinuteKpis]:
+        rows = self.lake.realtime_since_minutes(self.now(), minutes)
+        return [MinuteKpis(**{k: r.get(k) for k in MinuteKpis.model_fields}) for r in rows]
+
+    @staticmethod
+    async def sse(alerts: AsyncIterator[dict], keep_alive_s: float = KEEP_ALIVE_S) -> AsyncIterator[str]:
+        """Alerts -> Server-Sent Events. Same alert_id twice is sent once; a comment keeps idle proxies open."""
+        seen: set[str] = set()
+        iterator = alerts.__aiter__()
+        yield "retry: 3000\n\n"
+        pending = None
+        try:
+            while True:
+                # wait for the next alert without cancelling it (a cancelled Kafka read would close the consumer)
+                pending = pending or asyncio.ensure_future(iterator.__anext__())
+                done, _ = await asyncio.wait({pending}, timeout=keep_alive_s)
+                if not done:
+                    yield ": keep-alive\n\n"
+                    continue
+                task, pending = pending, None
+                try:
+                    alert = task.result()
+                except StopAsyncIteration:
+                    return
+                if alert["alert_id"] in seen:
+                    continue
+                seen.add(alert["alert_id"])
+                yield f"event: alert\ndata: {json.dumps(alert)}\n\n"
+        finally:  # the browser left: stop waiting and close the Kafka consumer
+            if pending is not None:
+                pending.cancel()
+            if hasattr(iterator, "aclose"):
+                await iterator.aclose()

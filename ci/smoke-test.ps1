@@ -170,6 +170,12 @@ Check 'hourly orders: 24 points' (@((Http GET 'http://localhost:8000/v1/dashboar
 $wh = Http GET 'http://localhost:8000/v1/dashboard/warehouses' $LOG
 Check 'warehouses: Marseille near saturation' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
 
+Log "`n### Real time: Spark streaming KPIs and alerts (spark-alerts)"
+WaitFor 'spark-alerts started' { [bool]((docker compose --profile data logs spark-alerts 2>$null) -match 'streaming_alerts started') } 420
+$wa = Http GET 'http://localhost:8000/v1/dashboard/alerts?type=warehouse_saturation' $LOG
+Check 'warehouse saturation alert at start (Marseille 93 %)' ([bool]($wa.body -match 'Marseille Vitrolles is 93 % full')) $true
+WaitFor 'KPIs per minute in the lake' { @((Http GET 'http://localhost:8000/v1/dashboard/realtime?minutes=10' $A).body | ConvertFrom-Json | Where-Object { $_.events -gt 0 }).Count -gt 0 } 240
+
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
 WaitFor 'Prometheus' { (Http GET 'http://localhost:9090/-/ready').code -eq 200 } 120 | Out-Null

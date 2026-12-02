@@ -56,7 +56,27 @@ class Alert(BaseModel):
     type: Literal["low_stock", "payment_failure", "order_spike", "abandoned_cart", "warehouse_saturation"]
     severity: Literal["info", "warning", "critical"]
     message: str
-    at: datetime
+    at: datetime  # event time of what triggered it
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    context: dict | None = None
+    detected_at: datetime | None = None
+    latency_ms: float | None = None
+
+
+class MinuteKpis(BaseModel):
+    window_start: datetime
+    window_end: datetime
+    product_views: int
+    add_to_cart: int
+    checkouts: int
+    orders: int
+    revenue_cents: int
+    payments: int
+    payments_failed: int
+    events: int
+    avg_ingest_latency_ms: float | None = None
+    max_ingest_latency_ms: float | None = None
 
 
 class ServiceHealth(BaseModel):

@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake test smoke lint fmt backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -47,6 +47,10 @@ lake-consumption: ## Spark batch: curated -> consumption (KPI tables read by the
 	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption
 
 lake: lake-extract lake-staging lake-curated lake-consumption ## Whole lake batch chain, in order
+
+black-friday: ## Demo: 90 s of black friday traffic (x10), the streaming job raises order_spike alerts
+	$(COMPOSE) --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator
+	sleep 90; docker stop market-black-friday
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh
