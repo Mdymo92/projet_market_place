@@ -141,6 +141,15 @@ Check 'batch job extracted every table' ([regex]::Match($batch, '\d+/\d+ tables 
 Check 'raw has the 60 orders' ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) '60'
 Check 'raw has the 594 stock lines' ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) '594'
 
+Log "`n### Lake staging: raw -> staging + quarantine (make lake-staging)"
+$stage = (Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }) -join "`n"
+function Staged([string]$name) { [regex]::Match($stage, "staged $([regex]::Escape($name)): (read \d+, valid \d+, quarantined \d+)").Groups[1].Value }
+Check 'staging job finished (6 topics + 8 tables)' ([regex]::Match($stage, '\d+ datasets staged').Value) '14 datasets staged'
+Check '60 orders staged, none quarantined' (Staged 'postgres/orders/orders') 'read 60, valid 60, quarantined 0'
+Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, valid 594, quarantined 0'
+Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
+Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'events/clicks'), 'quarantined \d+').Value) 'quarantined 0'
+
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
 WaitFor 'Prometheus' { (Http GET 'http://localhost:9090/-/ready').code -eq 200 } 120 | Out-Null

@@ -278,7 +278,7 @@ services:
       - ivy-cache:/root/.ivy2
     networks: [market]
 
-  # one-shot batch job, not started by `up`: make lake-extract (profile batch)
+  # one-shot batch jobs, not started by `up` (profile batch): make lake-extract, make lake-staging
   spark-batch:
     image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
     profiles: [batch]
@@ -296,11 +296,12 @@ services:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
       PYTHONPATH: /app
+      CONTRACTS_DIR: /app/contracts/events
     user: root
-    command: ["/opt/spark/bin/spark-submit", "--properties-file", "/app/spark/spark-defaults.conf",
-              "--conf", "spark.ui.enabled=false", "/app/spark/jobs/batch_postgres_to_raw.py"]
+    command: ["sh", "/app/spark/submit.sh", "batch_postgres_to_raw"]
     volumes:
       - ./data/spark:/app/spark:ro
+      - ./contracts:/app/contracts:ro       # raw_to_staging reads the event schemas from the contracts
       - ivy-cache:/root/.ivy2
     networks: [market]
 
