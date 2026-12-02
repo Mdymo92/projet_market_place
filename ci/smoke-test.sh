@@ -157,6 +157,20 @@ check "clicks staged" "$(staged events/clicks | grep -qE 'valid [1-9]' && echo t
 STG=$(docker compose --profile data run --rm --no-deps minio-init ls staging 2>&1)
 check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do echo "$STG" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
+log ""; log "### Lake curated and consumption (make lake-curated, make lake-consumption)"
+CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1)
+echo "$CUR" | grep -E "^curated|tables built|Error|Exception" >> "$REPORT"
+check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "5/5 curated tables built"
+check "curated orders: the 60 orders" "$(echo "$CUR" | grep -oE '^curated orders: [0-9]+ rows')" "curated orders: 60 rows"
+CON=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption 2>&1)
+echo "$CON" | grep -E "^consumption|totals|tables built|Error|Exception" >> "$REPORT"
+check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "4/4 consumption tables built"
+PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
+  "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders" | tr -d '\r')
+check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
+CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
+check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+
 # ---------------------------------------------------------------- 3. obs
 run "3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki" $DC up -d
 wait_for "Prometheus" 120 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/-/ready) == 200 ]"
