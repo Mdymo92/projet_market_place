@@ -194,7 +194,6 @@ check "daily history -> 200" "$(code GET "$GW/v1/dashboard/daily?days=14" "$A")"
 check "top products have catalog names" "$(code GET $GW/v1/dashboard/top-products "$A" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(all(p["product_name"] for p in r))' 2>/dev/null)" True
 check "low stock as logistics -> 200 with names" "$(code GET $GW/v1/dashboard/low-stock "$LOG" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r) > 0 and all(l["product_name"] and l["warehouse"] for l in r))' 2>/dev/null)" True
 check "warehouses: Marseille near saturation" "$(code GET $GW/v1/dashboard/warehouses "$LOG" > /dev/null; python3 -c 'import json;print(",".join(w["warehouse"] for w in json.load(open("/tmp/smoke_body")) if w["near_saturation"]))' 2>/dev/null)" "Marseille Vitrolles"
-check "services health as admin: every service up" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "6 [True]"
 check "services health as analyst -> 403" "$(code GET $GW/v1/dashboard/services-health "$A")" 403
 
 # ---------------------------------------------------------------- 3. obs
@@ -212,6 +211,9 @@ for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"]:
 EOF
 DOWN=$(python3 -c 'import json;print(sum(1 for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"] if t["labels"]["job"]=="services" and t["health"]!="up"))' 2>/dev/null || echo error)
 check "all service targets up" "$DOWN" 0
+# tab 5 reads the same Prometheus through the Dashboard API (admin only)
+ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
+check "services health as admin: 6 services, none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "6 [True]"
 
 # ---------------------------------------------------------------- summary
 run "containers" $DC ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'

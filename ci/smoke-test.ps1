@@ -169,7 +169,6 @@ Check "today's orders on the dashboard = PostgreSQL ($pgToday)" "$(($sum.body | 
 Check 'hourly orders: 24 points' (@((Http GET 'http://localhost:8000/v1/dashboard/hourly-orders' $A).body | ConvertFrom-Json).Count) 24
 $wh = Http GET 'http://localhost:8000/v1/dashboard/warehouses' $LOG
 Check 'warehouses: Marseille near saturation' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
-Check 'services health as admin -> 200' (Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM).code 200
 
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
@@ -183,6 +182,9 @@ try {
     $t.data.activeTargets | ForEach-Object { Log ("{0,-16} {1,-28} {2} {3}" -f $_.labels.job, $_.labels.instance, $_.health, $_.lastError) }
     Check 'all service targets up' (@($t.data.activeTargets | Where-Object { $_.labels.job -eq 'services' -and $_.health -ne 'up' }).Count) 0
 } catch { Log "Prometheus targets: $($_.Exception.Message)" }
+$ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
+$health = Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM
+Check 'services health as admin: 6 services, none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '6 0'
 
 # ---------------------------------------------------------------- summary
 Run 'containers' { docker compose --profile data --profile obs ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' } | Out-Null
