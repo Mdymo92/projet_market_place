@@ -172,7 +172,11 @@ CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumptio
 check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
-login() { code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}" > /dev/null; echo "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"; }
+login() { # email password -> "Authorization: Bearer <token>"; a failed login is printed with its answer
+  local st; st=$(code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}")
+  [ "$st" == 200 ] || echo "login $1 -> $st $(head -c 300 /tmp/smoke_body)" | tee -a "$REPORT" >&2
+  echo "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
+}
 # fresh tokens: the Spark jobs above take longer than the 15 minutes a token lives
 A=$(login analyst@market.local "$SEED_ANALYST_PASSWORD"); LOG=$(login logistics@market.local "$SEED_LOGISTICS_PASSWORD"); ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 PG_TODAY=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
