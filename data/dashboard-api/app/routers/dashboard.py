@@ -4,12 +4,23 @@ from datetime import date
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 
+from app.clients.alert_stream import AlertStream
 from app.clients.catalog_client import CatalogClient
 from app.clients.prometheus_client import PrometheusClient
 from app.clients.stock_client import StockClient
 from app.repositories.lake_repository import LakeRepository
-from app.schemas.dashboard import Alert, HourPoint, LowStockLine, ServiceHealth, Summary, TopProduct, WarehouseLine
+from app.schemas.dashboard import (
+    Alert,
+    HourPoint,
+    LowStockLine,
+    MinuteKpis,
+    ServiceHealth,
+    Summary,
+    TopProduct,
+    WarehouseLine,
+)
 from app.security import Principal, require
 from app.services.dashboard_service import DashboardService
 
@@ -84,20 +95,44 @@ async def warehouses(
     return await service.warehouses(principal.token)
 
 
+AlertType = Query(
+    None, alias="type", pattern="^(low_stock|payment_failure|order_spike|abandoned_cart|warehouse_saturation)$"
+)
+
+
 @router.get("/alerts", response_model=list[Alert])
 def alerts(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=200),
+    alert_type: str | None = AlertType,
     _: Principal = Depends(require("dashboard:ops")),
     service: DashboardService = Depends(get_dashboard_service),
 ):
-    return service.alerts(limit)
+    return service.alerts(limit, alert_type)
+
+
+def get_alert_stream() -> AlertStream:
+    return AlertStream()
 
 
 @router.get("/alerts/stream")
-def alerts_stream(
-    _: Principal = Depends(require("dashboard:ops")), service: DashboardService = Depends(get_dashboard_service)
+async def alerts_stream(
+    _: Principal = Depends(require("dashboard:ops")),
+    stream: AlertStream = Depends(get_alert_stream),
 ):
-    return service.alerts_stream()
+    return StreamingResponse(
+        DashboardService.sse(stream.alerts()),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/realtime", response_model=list[MinuteKpis])
+def realtime(
+    minutes: int = Query(30, ge=1, le=240),
+    _: Principal = Depends(require("dashboard:read")),
+    service: DashboardService = Depends(get_dashboard_service),
+):
+    return service.realtime(minutes)
 
 
 @router.get("/services-health", response_model=list[ServiceHealth])

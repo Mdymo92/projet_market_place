@@ -92,11 +92,59 @@ def write_consumption(root: Path) -> None:
             "units_shipped": pa.array([12, 7], pa.int64()),
         }
     )
+    # written by spark-alerts (streaming): alerts and KPIs per minute
+    alerts = pa.table(
+        {
+            "alert_id": pa.array(
+                ["warehouse_saturation:3:2026-12-02", "abandoned_cart:s1", "order_spike:2026-12-02T10:41"]
+            ),
+            "type": pa.array(["warehouse_saturation", "abandoned_cart", "order_spike"]),
+            "severity": pa.array(["warning", "info", "critical"]),
+            "message": pa.array(
+                [
+                    "Marseille Vitrolles is 93 % full",
+                    "Customer 36 left 2 product(s) in the cart",
+                    "750 checkouts and orders in one minute (threshold 200)",
+                ]
+            ),
+            "at": pa.array([datetime(2026, 12, 2, h, m, tzinfo=utc) for h, m in ((9, 0), (10, 30), (10, 42))], ts),
+            "window_start": pa.array([None, None, datetime(2026, 12, 2, 10, 41, tzinfo=utc)], ts),
+            "window_end": pa.array([None, None, datetime(2026, 12, 2, 10, 42, tzinfo=utc)], ts),
+            "context": pa.array(['{"warehouse_id":3,"fill_rate":0.93}', '{"customer_id":36}', None]),
+            "detected_at": pa.array([datetime(2026, 12, 2, 9, 0, 1, tzinfo=utc)] * 3, ts),
+            "latency_ms": pa.array([1000.0, 2500.0, 800.0]),
+            "day": pa.array([d1, d1, d1]),
+        }
+    )
+    counters = (
+        "product_views",
+        "add_to_cart",
+        "checkouts",
+        "orders",
+        "revenue_cents",
+        "payments",
+        "payments_failed",
+        "events",
+    )
+    minutes = pa.table(
+        {
+            "window_start": pa.array([datetime(2026, 12, 2, 10, m, tzinfo=utc) for m in (20, 50, 59)], ts),
+            "window_end": pa.array(
+                [datetime(2026, 12, 2, h, m, tzinfo=utc) for h, m in ((10, 21), (10, 51), (11, 0))], ts
+            ),
+            **{c: pa.array([1, 2, 3], pa.int64()) for c in counters},
+            "avg_ingest_latency_ms": pa.array([12.0, 15.0, 9.0]),
+            "max_ingest_latency_ms": pa.array([40.0, 51.0, 30.0]),
+            "day": pa.array([d1, d1, d1]),
+        }
+    )
     for name, table in {
         "kpis_daily": kpis,
         "orders_hourly": hourly,
         "top_products_daily": top,
         "warehouse_fill_daily": fill,
+        "alerts": alerts,
+        "realtime_kpis": minutes,
     }.items():
         write_deltalake(str(root / name), table, partition_by=["day"])
 

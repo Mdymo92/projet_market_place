@@ -1,0 +1,133 @@
+"""The streaming logic on static DataFrames (same functions the streaming queries run), on a local Spark."""
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from conftest import load_job
+
+job = load_job("streaming_alerts")
+T = datetime(2026, 12, 2, 10, 0, 0)
+ALERT_SCHEMA = json.loads((Path(__file__).resolve().parents[3] / "contracts/events/alert.json").read_text())
+FLAT = "topic string, event_type string, occurred_at timestamp, kafka_ts timestamp, " + ", ".join(
+    f"{c} {t}" for c, t in job.COLUMNS.items()
+)
+
+
+def ev(topic, event_type, at, **cols):
+    row = {c: None for c in job.COLUMNS} | cols
+    return (topic, event_type, at, at + timedelta(milliseconds=40), *row.values())
+
+
+@pytest.fixture
+def events(spark):
+    def make(rows):
+        return spark.createDataFrame(rows, FLAT)
+
+    return make
+
+
+def test_flatten_reads_kafka_rows_with_the_contract(spark):
+    value = json.dumps(
+        {
+            "event_id": "e1",
+            "event_type": "add_to_cart",
+            "occurred_at": "2026-12-02T10:00:00Z",
+            "producer": "g",
+            "payload": {"session_id": "s1", "customer_id": 36, "product_id": 7, "page": "/p/7", "device": "mobile"},
+        }
+    )
+    kafka = spark.createDataFrame(
+        [("clicks", bytearray(value.encode()), T), ("clicks", bytearray(b"{broken"), T)],
+        "topic string, value binary, timestamp timestamp",
+    )
+    rows = job.flatten(kafka, "clicks", job.load_contract("click")).collect()
+    assert len(rows) == 1  # the broken message is skipped, not a crash of the stream
+    assert (rows[0].session_id, rows[0].customer_id, rows[0].product_id) == ("s1", 36, 7)
+    assert rows[0].warehouse_id is None
+
+
+def test_kpis_per_minute(events):
+    rows = [
+        ev("clicks", "product_view", T),
+        ev("clicks", "add_to_cart", T + timedelta(seconds=5)),
+        ev("clicks", "checkout_started", T + timedelta(seconds=10)),
+        ev("orders", "order_paid", T + timedelta(seconds=20), total_cents=5999),
+        ev("payments", "payment_failed", T + timedelta(seconds=30)),
+        ev("clicks", "product_view", T + timedelta(minutes=1, seconds=1)),
+    ]
+    k = {r.window_start: r for r in job.kpis_per_minute(events(rows)).collect()}
+    first = k[T]
+    assert (first.product_views, first.add_to_cart, first.checkouts, first.revenue_cents) == (1, 1, 1, 5999)
+    assert (first.payments, first.payments_failed, first.events) == (1, 1, 5)
+    assert first.avg_ingest_latency_ms == 40.0
+    assert k[T + timedelta(minutes=1)].product_views == 1
+
+
+def test_order_spike_and_payment_failure_alerts(spark, events):
+    rows = [ev("clicks", "checkout_started", T + timedelta(seconds=i)) for i in range(4)]
+    rows += [ev("payments", "payment_failed", T)] * 3 + [ev("payments", "payment_succeeded", T)] * 2
+    alerts = {a.type: a for a in job.window_alerts(job.kpis_per_minute(events(rows)), spike_per_min=3).collect()}
+    assert alerts["order_spike"].alert_id == "order_spike:2026-12-02T10:00"
+    assert alerts["order_spike"].severity == "warning"  # 4 > 3 but not > 6
+    assert alerts["payment_failure"].message.startswith("60 % of payments failed")
+    calm = job.window_alerts(job.kpis_per_minute(events(rows[:3])), spike_per_min=3).collect()
+    assert calm == []  # 3 checkouts is not above 3, and no payment at all
+
+
+def test_abandoned_cart_only_for_identified_customers(events):
+    rows = [
+        ev("clicks", "add_to_cart", T, session_id="known", customer_id=36),
+        ev("clicks", "add_to_cart", T, session_id="anonymous"),
+        ev("clicks", "add_to_cart", T, session_id="bought", customer_id=7),
+        ev("clicks", "checkout_started", T + timedelta(seconds=30), session_id="bought", customer_id=7),
+        ev("clicks", "product_view", T, session_id="window_shopping", customer_id=9),
+    ]
+    alerts = job.abandoned_cart_alerts(job.sessions(events(rows))).collect()
+    assert [a.alert_id for a in alerts] == ["abandoned_cart:known"]
+    assert json.loads(alerts[0].context) == {"customer_id": 36, "session_id": "known", "items": 1}
+
+
+def test_low_stock_alerts_and_hourly_dedup_id(events):
+    rows = [
+        ev("inventory", "stock_reserved", T, product_id=5, warehouse_id=3, delta=-1, quantity_after=0),
+        ev("inventory", "stock_reserved", T, product_id=6, warehouse_id=1, delta=-1, quantity_after=4),
+        ev("inventory", "stock_reserved", T, product_id=7, warehouse_id=1, delta=-1, quantity_after=40),
+    ]
+    alerts = {a.alert_id: a for a in job.low_stock_alerts(events(rows), threshold=5).collect()}
+    assert set(alerts) == {"low_stock:5:3:2026-12-02T10", "low_stock:6:1:2026-12-02T10"}
+    assert alerts["low_stock:5:3:2026-12-02T10"].severity == "critical"
+
+
+def test_warehouse_saturation_follows_the_running_stock(spark, events):
+    from pyspark.sql import functions as F
+
+    base = spark.createDataFrame(
+        [(1, "Paris", 1000, 850), (3, "Marseille", 100, 93)],
+        "warehouse_id long, name string, capacity_units long, stored_units long",
+    )
+    start = {a.alert_id for a in job.warehouse_alerts(base, F.lit(T)).collect()}
+    assert start == {"warehouse_saturation:3:2026-12-02"}  # 93 % at start
+    moves = events([ev("inventory", "stock_adjusted", T, warehouse_id=1, delta=60, product_id=1, quantity_after=70)])
+    after = job.apply_deltas(base, moves)
+    assert {r.warehouse_id: r.stored_units for r in after.collect()} == {1: 910, 3: 93}
+    assert "warehouse_saturation:1:2026-12-02" in {a.alert_id for a in job.warehouse_alerts(after, F.lit(T)).collect()}
+
+
+def test_alert_messages_follow_the_contract(spark, events):
+    import jsonschema
+    from pyspark.sql import functions as F
+
+    base = spark.createDataFrame(
+        [(3, "Marseille", 100, 99)], "warehouse_id long, name string, capacity_units long, stored_units long"
+    )
+    rows = [ev("clicks", "add_to_cart", T, session_id="s", customer_id=1)]
+    alerts = job.warehouse_alerts(base, F.lit(T)).unionByName(job.abandoned_cart_alerts(job.sessions(events(rows))))
+    records = job.to_alert_event(alerts).collect()
+    assert len(records) == 2
+    for r in records:
+        message = json.loads(r.value)
+        jsonschema.validate(message, ALERT_SCHEMA)
+        assert r.key == message["payload"]["alert_id"]

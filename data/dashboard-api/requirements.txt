@@ -12,3 +12,4 @@ tenacity==9.0.0
 pybreaker==1.2.0
 deltalake==0.22.3
 pyarrow==18.1.0
+aiokafka==0.11.0

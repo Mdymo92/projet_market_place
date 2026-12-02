@@ -282,6 +282,36 @@ services:
       - ivy-cache:/root/.ivy2
     networks: [market]
 
+  # KPIs per minute and alerts, straight from Kafka (data/spark/jobs/streaming_alerts.py)
+  spark-alerts:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    profiles: [data]
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_HOST: postgres
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      CONTRACTS_DIR: /app/contracts/events
+      PYTHONPATH: /app
+    user: root
+    command: ["sh", "/app/spark/submit.sh", "streaming_alerts"]
+    volumes:
+      - ./data/spark:/app/spark:ro
+      - ./contracts:/app/contracts:ro
+      - ivy-cache-alerts:/root/.ivy2   # own cache: two Spark apps downloading into one Ivy cache can corrupt it
+    networks: [market]
+
   # one-shot batch jobs, not started by `up` (profile batch): make lake-extract, make lake-staging
   spark-batch:
     image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
@@ -402,3 +432,4 @@ volumes:
   minio-data:
   kong-config:
   ivy-cache:
+  ivy-cache-alerts:
