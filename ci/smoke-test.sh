@@ -196,6 +196,38 @@ check "low stock as logistics -> 200 with names" "$(code GET $GW/v1/dashboard/lo
 check "warehouses: Marseille near saturation" "$(code GET $GW/v1/dashboard/warehouses "$LOG" > /dev/null; python3 -c 'import json;print(",".join(w["warehouse"] for w in json.load(open("/tmp/smoke_body")) if w["near_saturation"]))' 2>/dev/null)" "Marseille Vitrolles"
 check "services health as analyst -> 403" "$(code GET $GW/v1/dashboard/services-health "$A")" 403
 
+log ""; log "### Real time: Spark streaming KPIs and alerts (spark-alerts)"
+SA="docker compose --profile data logs spark-alerts"
+wait_for "spark-alerts started" 420 bash -c "$SA 2>/dev/null | grep -q 'streaming_alerts started'"
+run "spark-alerts" bash -c "$SA 2>&1 | grep -E 'startup|snapshot|started|Error|Exception' | tail -8"
+alerts_of() { code GET "$GW/v1/dashboard/alerts?type=$1&limit=50" "$LOG" > /dev/null; python3 -c 'import json;print(" | ".join(a["message"] for a in json.load(open("/tmp/smoke_body"))))' 2>/dev/null; }
+check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles is 93 % full')" "Marseille Vitrolles is 93 % full"
+wait_for "KPIs per minute in the lake" 240 bash -c "curl -s -H '$A' $GW/v1/dashboard/realtime?minutes=10 | python3 -c 'import json,sys;sys.exit(0 if any(m[\"events\"] for m in json.load(sys.stdin)) else 1)'"
+check "realtime KPIs per minute -> 200 with events" "$(code GET "$GW/v1/dashboard/realtime?minutes=10" "$A"; python3 -c 'import json;print(any(m["events"] > 0 for m in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 200True
+python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print("ingest latency (event to Kafka): avg %.0f ms, max %.0f ms over %d minutes" % (sum(m["avg_ingest_latency_ms"] for m in r)/len(r), max(m["max_ingest_latency_ms"] for m in r), len(r)))' 2>/dev/null | tee -a "$REPORT"
+# live alerts: an SSE client listens while the generator runs a black friday for 90 s
+curl -sN --max-time 240 -H "$LOG" "$GW/v1/dashboard/alerts/stream" > /tmp/smoke_sse 2>&1 &
+SSE_PID=$!
+docker compose --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator > /dev/null
+sleep 90
+docker stop market-black-friday > /dev/null 2>&1 || true
+wait_for "order spike alert" 180 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=order_spike' | grep -q order_spike"
+check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'checkouts and orders in one minute' | head -1)" "checkouts and orders in one minute"
+check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Customer [0-9]+ left' && echo true || echo false)" true
+kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
+check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
+head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"
+code GET "$GW/v1/dashboard/alerts?limit=200" "$LOG" > /dev/null
+python3 - <<'EOF' 2>/dev/null | tee -a "$REPORT"
+import json, statistics
+by_type = {}
+for a in json.load(open("/tmp/smoke_body")):
+    if a.get("latency_ms") is not None:
+        by_type.setdefault(a["type"], []).append(a["latency_ms"] / 1000)
+for t, v in sorted(by_type.items()):
+    print(f"alert latency {t:<22} median {statistics.median(v):6.1f} s over {len(v)} alerts (event time to alert)")
+EOF
+
 # ---------------------------------------------------------------- 3. obs
 run "3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki" $DC up -d
 wait_for "Prometheus" 120 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/-/ready) == 200 ]"

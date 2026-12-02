@@ -129,6 +129,7 @@ services:
       - name: dashboard
         paths: ["/v1/dashboard"]
         strip_path: false
+        response_buffering: false   # /v1/dashboard/alerts/stream is Server-Sent Events: pass each event at once
     plugins:
       - name: jwt
         config:

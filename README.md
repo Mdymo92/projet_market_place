@@ -94,8 +94,9 @@ Inside each Python service:
 | Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
-| Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health | done, tested; alerts with the streaming step |
-| Data catalog, quality report, streaming KPIs and alerts | TODO |
+| Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
+| Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
+| Data catalog, quality report | TODO |
 | UI | TODO |
 
 ## Tests

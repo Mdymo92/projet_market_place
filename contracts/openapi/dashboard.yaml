@@ -141,10 +141,13 @@ paths:
 
   /v1/dashboard/alerts:
     get:
-      summary: Latest alerts from the streaming pipeline
+      summary: Latest alerts from the streaming pipeline (consumption/alerts, written by spark-alerts)
       description: "Roles: admin, analyst, logistics"
       parameters:
-        - { name: limit, in: query, schema: { type: integer, default: 20 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, minimum: 1, maximum: 200 } }
+        - name: type
+          in: query
+          schema: { type: string, enum: [low_stock, payment_failure, order_spike, abandoned_cart, warehouse_saturation] }
       responses:
         "200":
           description: Alerts, newest first
@@ -158,7 +161,10 @@ paths:
   /v1/dashboard/alerts/stream:
     get:
       summary: Live alerts (Server-Sent Events)
-      description: "Roles: admin, analyst, logistics. One `data:` line per Alert as JSON."
+      description: |
+        Roles: admin, analyst, logistics. Fed by a Kafka consumer on topic `alerts` (from the latest offset).
+        One `event: alert` with a `data:` line per Alert as JSON; a `: keep-alive` comment every 15 s.
+        Duplicates (same alert_id) are dropped.
       responses:
         "200":
           description: Event stream
@@ -166,6 +172,37 @@ paths:
             text/event-stream:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dashboard/realtime:
+    get:
+      summary: KPIs per minute from the streaming job, oldest first (live chart of tab 1)
+      description: "Roles: admin, analyst, logistics, catalog_manager. The current minute is still open and keeps changing."
+      parameters:
+        - { name: minutes, in: query, schema: { type: integer, default: 30, minimum: 1, maximum: 240 } }
+      responses:
+        "200":
+          description: One line per minute that had events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    window_start: { type: string, format: date-time }
+                    window_end: { type: string, format: date-time }
+                    product_views: { type: integer }
+                    add_to_cart: { type: integer }
+                    checkouts: { type: integer }
+                    orders: { type: integer }
+                    revenue_cents: { type: integer }
+                    payments: { type: integer }
+                    payments_failed: { type: integer }
+                    events: { type: integer }
+                    avg_ingest_latency_ms: { type: number, description: Event time to Kafka, average }
+                    max_ingest_latency_ms: { type: number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/dashboard/services-health:
     get:
@@ -230,7 +267,12 @@ components:
         type: { type: string, enum: [low_stock, payment_failure, order_spike, abandoned_cart, warehouse_saturation] }
         severity: { type: string, enum: [info, warning, critical] }
         message: { type: string }
-        at: { type: string, format: date-time }
+        at: { type: string, format: date-time, description: Event time of what triggered the alert }
+        window_start: { type: [string, "null"], format: date-time }
+        window_end: { type: [string, "null"], format: date-time }
+        context: { type: [object, "null"], description: "Figures behind the alert, e.g. { warehouse_id, fill_rate }" }
+        detected_at: { type: [string, "null"], format: date-time, description: When Spark raised it }
+        latency_ms: { type: [number, "null"], description: detected_at - at }
     Error:
       type: object
       required: [detail]
