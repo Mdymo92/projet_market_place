@@ -226,8 +226,9 @@ class DashboardService:
                     continue
                 seen.add(alert["alert_id"])
                 yield f"event: alert\ndata: {json.dumps(alert)}\n\n"
-        finally:  # the browser left: stop waiting and close the Kafka consumer
+        finally:  # the browser left: stop the pending read first, then close the Kafka consumer
             if pending is not None:
                 pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
             if hasattr(iterator, "aclose"):
                 await iterator.aclose()
