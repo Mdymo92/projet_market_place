@@ -1,7 +1,7 @@
 COMPOSE := docker compose
-ALL := --profile data --profile obs
+ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt ui ui-test backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -11,7 +11,7 @@ env: ## Create .env from the example (first run only)
 
 up: env ## Start everything (core + data + obs)
 	$(COMPOSE) $(ALL) up -d --build
-	@echo "Gateway http://localhost:8000 | Kafka UI :8080 | MinIO :9001 | Grafana :3000 | Jaeger :16686"
+	@echo "App http://localhost:5173 | Gateway http://localhost:8000 | Kafka UI :8080 | MinIO :9001 | Grafana :3000 | Jaeger :16686"
 
 up-core: env ## Start databases, Kafka, gateway and services only
 	$(COMPOSE) up -d --build
@@ -63,6 +63,12 @@ lint: ## Lint Python code
 
 fmt: ## Format Python code
 	ruff format .
+
+ui: ## Run the web app in dev mode on :5173 (needs Node 22 and the stack up)
+	cd ui && npm install && npm run dev
+
+ui-test: ## Web app: lint, type check, unit tests, build
+	cd ui && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 
 backup: ## Dump PostgreSQL and MongoDB into ./backups
 	./scripts/backup.sh

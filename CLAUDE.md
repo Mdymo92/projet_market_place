@@ -28,7 +28,7 @@ Python 3.12, FastAPI, Ariadne (GraphQL, schema first), SQLAlchemy 2.0 + Alembic 
 - Data track: `data/` (dashboard-api, generator, kafka, spark, lake, sources). See `data/README.md` and `data/lake/README.md`.
 - Spark jobs (`data/spark/jobs/`): pure transform functions (DataFrame in, DataFrame out) tested on a local Spark in `data/spark/tests`; reading and writing Delta/Kafka only in `main()`. They run in the `apache/spark` image, so **Python 3.10** (no `datetime.UTC`; `ci/tests/test_lake_jobs.py` checks). Batch jobs run with `sh /app/spark/submit.sh <job>` in the `spark-batch` container.
 - The Dashboard API reads the lake with `deltalake` (no Spark), live stock only through the Stock API with the caller's token, product names from the catalog.
-- UI (`ui/`, not started yet): React + Vite + TypeScript on port 5173, talks only to Kong (`http://localhost:8000`, CORS allowed for 5173), keeps the token in memory, shows the tabs the role may open (`docs/rbac.md`).
+- UI (`ui/`, see `ui/README.md`): React + Vite + TypeScript on port 5173, talks only to Kong (`http://localhost:8000`, CORS allowed for 5173) through `src/api.ts`, keeps the token in memory, shows the tabs the role may open (`src/lib/rbac.ts`, from `docs/rbac.md`). Live alerts: SSE read with `fetch()` (EventSource cannot send the JWT header). No chart library: plain SVG.
 
 ## Commands
 
@@ -40,6 +40,7 @@ make black-friday    # 90 s of x10 traffic: the streaming job raises order_spike
 make test            # each service, data/spark/tests, then ci/tests, no Docker needed
 make smoke           # full stack end-to-end checks (ci/smoke-test.sh), also run by GitHub Actions
 make lint / make fmt
+make ui / make ui-test # web app dev server on :5173 / lint, type check, tests, build
 make catalog         # rebuild the 198 gaming mice and the seeds from data/sources
 ```
 
