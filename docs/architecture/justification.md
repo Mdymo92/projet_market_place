@@ -70,6 +70,8 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
 - **Pourquoi :** le sujet impose l'approche « contrat d'abord » ; avec Ariadne, le fichier `schema.graphql` est le contrat et le code s'y conforme. GraphQL convient au catalogue car les attributs varient selon la catégorie : l'interface demande seulement les champs qu'elle affiche.
 - **CRUD complet :** créer, lire, modifier, archiver, supprimer. Le `product_id` est attribué par le service (compteur MongoDB). À la création, Catalog crée les lignes de stock via l'API du service Stock. Un produit déjà commandé n'est jamais supprimé mais archivé (`status: inactive`), ce que Catalog vérifie auprès du service Commandes.
 - **Écarté :** Strawberry, où le schéma est déduit du code (l'inverse de ce qui est demandé).
+- **Appels sortants du catalogue :** le tableau du sujet dit que le catalogue n'appelle personne, mais la consigne de l'onglet 3 (« créer le stock, archiver un produit commandé ») oblige Catalog à appeler Stock à la création et Orders avant une suppression. Ce sont deux appels ponctuels, liés à une écriture du personnel, faits par le client résilient avec le token de l'appelant. Ils ne créent pas de chaîne d'appels sur le chemin d'une commande : Orders reste le seul orchestrateur.
+- **Problème N+1 et profondeur des requêtes :** en GraphQL, c'est le client qui choisit la forme de la requête. Un résolveur naïf qui appelle un autre service pour chaque élément d'une liste ferait 1 + N appels. Notre schéma est plat (`products > items > champs`, profondeur 3) et le seul champ qui viendrait d'ailleurs, `stock`, sera chargé en un seul appel par page (tous les `product_id` de la page en une requête au service Stock, le principe du DataLoader). Une règle de validation refuse en plus toute requête de profondeur supérieure à 5, avant l'exécution du moindre résolveur (`app/routers/depth_limit.py`, erreur `BAD_USER_INPUT`).
 
 ### Saga orchestrée par le service Orders
 
@@ -88,6 +90,22 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
 - **Circuit breaker** : après 5 échecs consécutifs, les appels échouent immédiatement pendant 30 s ; l'API répond 503 au lieu de faire attendre l'utilisateur.
 - **Bulkhead** : nombre maximal d'appels simultanés vers une dépendance, pour qu'un service lent n'épuise pas les ressources de l'appelant.
 - **Outils :** httpx, tenacity, pybreaker, regroupés dans `ResilientClient`.
+
+### Communication entre services
+
+- **Synchrone (REST) quand l'appelant a besoin de la réponse pour continuer :** Orders doit savoir si le stock est réservé et si le paiement est accepté avant de répondre au client.
+- **Asynchrone (Kafka, publication/abonnement) quand plusieurs consommateurs réagissent au même fait :** un événement de commande est lu par la copie vers le lake et par la détection d'alertes, sans que le producteur les connaisse. Ajouter un consommateur ne demande aucune modification du producteur.
+- **Pas de gRPC :** gRPC se justifie pour des échanges internes à très fort débit avec un contrat binaire strict. Nos appels synchrones sont peu nombreux (quelques appels par commande), et le gros volume (clics, événements) passe déjà par Kafka. REST reste lisible dans les logs, testable avec curl et consommable par le navigateur à travers Kong.
+- **Pas de HATEOAS :** nos seuls clients sont notre propre interface et nos services, livrés ensemble avec les mêmes contrats. Les transitions d'état d'une commande sont décidées par le serveur (la Saga), pas par des boutons du client. Des liens `_links` seraient utiles pour des partenaires externes dont on ne maîtrise pas le code ; c'est une évolution possible.
+- **Versionnement :** une seule stratégie, la version dans l'URL (`/v1`). Aucun changement cassant n'a encore eu lieu, donc pas d'en-têtes `Deprecation` ni `Sunset` pour l'instant ; un changement cassant passerait par `/v2` publié en parallèle.
+
+### Découverte des services et contrôles de santé
+
+- **Découverte côté serveur, par le DNS de Docker :** chaque conteneur est joignable par son nom (`http://stock-service:8000`) sur le réseau `market`. Kong et les services n'utilisent jamais d'adresse IP. C'est le même principe que le nom DNS d'un Service Kubernetes, sans le cluster.
+- **Adresse qui change :** un conteneur recréé reçoit une nouvelle IP. Kong garde par défaut une réponse DNS 600 s ; nous la limitons à 5 s (`KONG_DNS_VALID_TTL`) et interdisons une adresse périmée (`KONG_DNS_STALE_TTL: 0`), ce qui évite les 502 après un redémarrage.
+- **Contrôles de santé :** chaque image de service déclare un `HEALTHCHECK` sur `/health` (Dockerfile), et PostgreSQL, MongoDB et Kafka ont le leur dans `docker-compose.yml`. Les services ne démarrent qu'une fois leurs bases saines (`depends_on: condition: service_healthy`), et Docker redémarre un conteneur arrêté (`restart: unless-stopped`). Prometheus surveille `up` et le taux d'erreur de chaque service et lève une alerte quand l'un d'eux tombe ou se dégrade.
+- **Écarté :** Kubernetes (registre, sondes liveness et readiness, répartition entre plusieurs Pods) ; voir la partie Déploiement. Un registre comme Consul ou Eureka n'apporterait rien avec une seule instance par service.
+- **Limite :** `/health` répond que le processus est vivant (liveness), pas qu'il est prêt (readiness : base joignable). Avec une seule instance par service, il n'y a pas d'autre instance vers laquelle basculer ; une sonde readiness serait utile dès qu'on en lance plusieurs.
 
 ## 4. Données
 
@@ -118,6 +136,7 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
   - le mode KRaft supprime Zookeeper, soit un conteneur de moins.
 - **Clés de partition :** `warehouse_id` pour le stock et les expéditions, `order_id` pour les commandes, ce qui garantit l'ordre des événements d'un même entrepôt ou d'une même commande.
 - **Écarté :** RabbitMQ, où un message lu est consommé et ne peut pas être relu.
+- **Un seul broker, et le théorème CAP :** les topics ont un facteur de réplication de 1. Si le broker s'arrête, rien n'est perdu (les messages sont sur disque) mais plus rien n'est écrit ni lu jusqu'à son retour : le flux s'arrête, les services restent disponibles et Spark reprend au dernier offset de son checkpoint. Les producteurs écrivent avec `acks=all` (valeur par défaut des clients Kafka 3.x ; le générateur active aussi l'idempotence, qui évite les doublons lors d'un retry). En production, on passerait à 3 brokers, un facteur de réplication de 3 et `min.insync.replicas=2` : une écriture n'est confirmée que si deux copies l'ont reçue, donc la perte d'un broker ne coûte rien, et la perte de deux bloque les écritures plutôt que de risquer une incohérence. C'est le choix de la cohérence (CP) pour des événements de commande et de paiement, qu'on ne veut ni perdre ni compter deux fois.
 
 ### Spark Structured Streaming
 
@@ -134,13 +153,26 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
   - **staging :** typage, dédoublonnage sur `event_id`, contrôles qualité, lignes rejetées mises en quarantaine, email client haché ;
   - **curated :** tables métier jointes (commandes avec lignes et produits, historique de stock) ;
   - **consumption :** agrégats prêts pour le tableau de bord.
-- **Catalogue de données :** chaque jeu de données décrit sa source, son propriétaire et sa dernière mise à jour.
+- **Catalogue de données (prévu) :** chaque jeu de données décrira sa source, son propriétaire et sa dernière mise à jour (`data/lake/README.md`).
 - **Écarté :** Parquet seul (pas de transactions, risque de fichiers partiels) ; Apache Iceberg, équivalent fonctionnel mais moins intégré à Spark dans notre configuration.
 
 ### Spark batch
 
 - **Rôle :** extraction périodique de PostgreSQL vers la zone raw (JDBC, rôle en lecture seule), puis promotion de zone en zone.
 - **Pourquoi :** même moteur et même code que le streaming.
+- **Lecture directe des tables (ADR-003) :** c'est une exception assumée au principe « un service ne lit jamais les tables d'un autre ». Le rôle `analytics_reader` n'a que `SELECT` sur `orders`, `inventory` et `payments`, jamais sur `auth`, et n'est utilisé que par deux traitements de la plateforme data : l'extraction batch vers raw et la photo de départ du stock par entrepôt dans `spark-alerts`. Aucun service applicatif ne l'utilise. Passer par les API ferait transiter des millions de lignes en JSON pour une copie de nuit. Le risque, c'est qu'un changement de table casse l'extraction : les contrôles de la zone staging le détectent (lignes en quarantaine, job en échec), sans jamais corrompre le lake.
+- **Cible :** une capture de changements (CDC, par exemple Debezium) lirait le journal de PostgreSQL et publierait chaque modification dans Kafka. Le lake n'aurait plus qu'un seul chemin d'entrée (Kafka vers raw), sans dépendre du format des tables. Non retenue pour le prototype : un composant de plus à faire tourner et à expliquer, pour un gain qui ne se voit pas sur les volumes de la démonstration.
+
+### Lambda plutôt que Kappa
+
+- **Ce que nous avons :** une architecture Lambda. La couche batch (`make lake`) recalcule l'historique complet de zone en zone ; la couche rapide (`spark-alerts`) calcule les indicateurs de la minute et les alertes ; la couche de service (Dashboard API) combine les deux : chiffres du jour depuis `consumption`, minute en cours depuis `realtime_kpis`, alertes en direct.
+- **Pourquoi pas Kappa :** Kappa ferait tout passer par le flux et recalculerait en rejouant Kafka. Or une partie de nos sources n'est pas dans Kafka : l'état des tables PostgreSQL (commandes, stock, capacités des entrepôts) arrive par extraction batch, et le sujet demande explicitement une ingestion batch. Rejouer tout l'historique supposerait aussi une rétention Kafka illimitée, alors que le lake est déjà ce journal durable et moins cher.
+- **Le coût de Lambda, et comment on le limite :** deux chemins peuvent donner deux chiffres différents. Les règles métier ne sont écrites qu'une fois par chemin et testées (`data/spark/tests`), le batch reste la référence pour les chiffres du jour, et le test de bout en bout vérifie que les totaux du lake égalent ceux de PostgreSQL.
+
+### Pourquoi pas un data mesh
+
+- Le data mesh répond à un problème d'organisation : plusieurs équipes de domaine, chacune propriétaire de ses données. Nous sommes deux, avec un seul lake et une seule équipe data : découper le lake par domaine ajouterait de la gouvernance sans personne pour la porter.
+- Nous en gardons les idées utiles : chaque service est propriétaire de ses données opérationnelles (un schéma et un rôle par service), les événements suivent des contrats versionnés (`contracts/events/`, notre équivalent des data contracts), et la Dashboard API expose les données du lake comme un produit, documenté par son contrat OpenAPI. Le lake est rangé par domaine source (`raw/events/<topic>`, `raw/postgres/<schéma>`), ce qui permettrait de le découper plus tard.
 
 ## 5. Où le temps réel est vraiment utile
 
@@ -148,13 +180,19 @@ Le streaming coûte plus cher qu'un traitement par lot (plus de ressources, de r
 
 | Rôle | Besoin | Choix | Indicateurs suivis |
 | --- | --- | --- | --- |
-| service_account (paiement) | Détecter un échec de paiement avant la fin de la commande | Streaming, événements traités au fil de l'eau, exactly-once | Latence p99 < 2 s, aucun doublon ni perte, reprise < 30 s |
-| logistics | Voir une rupture proche ou un entrepôt au-dessus de 90 % | Streaming, fenêtres glissantes d'une minute, Kafka partitionné par `warehouse_id` | Latence p95 < 5 s, débit en messages par seconde |
+| service_account (paiement) | Détecter un taux anormal d'échecs de paiement | Streaming, taux d'échec par minute calculé sur la fenêtre encore ouverte, exactly-once vers Delta | Latence mesurée (`latency_ms` de chaque alerte), aucun doublon ni perte, reprise depuis le checkpoint |
+| logistics | Voir une rupture proche ou un entrepôt au-dessus de 90 % | Streaming, contrôle à chaque mouvement de stock (état par produit et par entrepôt), Kafka partitionné par `warehouse_id` | Latence événement vers alerte (mesurée), débit en messages par seconde |
 | admin | Savoir en quelques secondes qu'un service ou Kafka se dégrade | Métriques collectées toutes les 5 s, alerte sur le lag | Lag < 1 000 messages, délai panne vers alerte < 10 s |
-| analyst | Ventes du jour, panier abandonné, pic de commandes | Micro-batch de 30 s à 1 min, agrégats pré-calculés, fenêtre de session de 30 min pour les paniers | Fraîcheur < 60 s, API p95 < 500 ms |
+| analyst | Ventes du jour, panier abandonné, pic de commandes | Micro-batch toutes les 10 s, fenêtres d'une minute, agrégats pré-calculés, fenêtre de session de 2 min pour les paniers (voir plus bas) | Fraîcheur < 60 s, API p95 < 500 ms |
 | catalog_manager | Voir un changement de prix pris en compte | Pas de streaming : une API classique suffit, un événement `product_updated` met à jour le lake | Prise en compte < 1 min |
 
 La démonstration temps réel porte sur la logistique (rupture de stock proche) et le paiement, là où le besoin est le plus fort. Pour l'analyste et le catalogue, ne pas faire de streaming est un choix assumé, pas un oubli.
+
+**Écarts assumés avec les valeurs indicatives du sujet et de la maquette :**
+
+- **Paiement, latence p99 < 2 s :** non visée. Spark Structured Streaming travaille en micro-batch : un déclenchement toutes les 10 s, donc une alerte de taux d'échec arrive en une dizaine de secondes au mieux. Un taux « par minute » demande de toute façon d'accumuler plusieurs paiements. Pour descendre sous 2 s, il faudrait le mode continu de Spark ou Flink, au prix d'un second moteur (écarté plus haut). La latence réelle est mesurée, pas supposée : chaque alerte porte son `latency_ms`, que le test de bout en bout affiche.
+- **Panier abandonné, session de 2 min au lieu de 30 :** une session se ferme après 30 min sans activité dans le sujet, plus le délai du watermark. Sur scène, l'alerte arriverait 32 min après le dernier clic. Avec 2 min, elle arrive en 4 min environ, ce qui reste démontrable. La valeur est une constante (`SESSION_GAP` dans `streaming_alerts.py`) à remonter à 30 min en production ; seul le délai change, pas la logique.
+- **Fenêtres d'une minute au lieu de 30 s (maquette) :** la fenêtre reste ouverte et est mise à jour toutes les 10 s, donc l'écran n'attend pas la fin de la minute. Une minute donne des volumes assez grands pour que le seuil de pic de commandes (`ORDER_SPIKE_PER_MIN`) ne se déclenche pas sur un simple hasard, et l'unité « commandes par minute » se lit directement.
 
 ## 6. Observabilité
 
@@ -166,12 +204,12 @@ La démonstration temps réel porte sur la logistique (rupture de stock proche) 
 
 ## 7. Déploiement : Docker Compose
 
-- **Pourquoi :** le sujet exige un démarrage en une commande. Trois profils (core, data, obs) permettent de lancer une partie seulement sur un ordinateur limité en mémoire.
-- **Écarté :** Kubernetes, adapté à la production mais disproportionné pour une démonstration sur un ordinateur portable.
+- **Pourquoi :** le sujet exige un démarrage en une commande. Des profils (core par défaut, `data`, `batch`, `obs`) permettent de lancer une partie seulement sur un ordinateur limité en mémoire.
+- **Écarté :** Kubernetes, adapté à la production mais disproportionné pour une démonstration sur un ordinateur portable. Il apporterait le registre de services, les sondes et la montée en charge en ajoutant des Pods ; avec une instance par service, Docker Compose et son DNS couvrent le besoin (voir « Découverte des services »).
 
 ## 8. Limites assumées
 
-- **Un seul nœud** pour chaque composant (PostgreSQL, Kafka, MinIO) : pas de haute disponibilité, acceptable pour une démonstration et mentionné comme évolution.
+- **Un seul nœud** pour chaque composant (PostgreSQL, Kafka, MinIO) : pas de haute disponibilité, acceptable pour une démonstration. Pour Kafka, l'évolution (3 brokers, `min.insync.replicas=2`) est décrite dans la partie Kafka.
 - **Paiement simulé** : la règle des 200 € remplace un vrai prestataire.
 - **Lecture directe des tables par le rôle analytique** au lieu d'une capture de changements (CDC, par exemple Debezium) : plus simple, au prix d'une dépendance au format des tables (ADR-003).
 - **Clé JWT partagée (HS256)** : simple à mettre en place ; une version suivante utiliserait une paire de clés (RS256) pour que seul le service Auth puisse signer.
