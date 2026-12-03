@@ -16,7 +16,8 @@ Python 3.12, FastAPI, Ariadne (GraphQL, schema first), SQLAlchemy 2.0 + Alembic 
 - **Outbound HTTP** only through `app.clients.resilience.ResilientClient`.
 - **Events** carry `event_id`, `event_type`, `occurred_at`, `producer`, `payload`, and are validated against `contracts/events/`.
 - **No secrets** in code or config: environment variables from `.env`.
-- **Lake.** Never modify the raw zone. Everything else in Delta format, partitioned by date.
+- **Lake.** Never modify the raw zone. Everything else in Delta format, partitioned by date. Rejected rows go to `quarantine/` with their reasons, never silently dropped. Personal data (customer email, name) stays in raw: staging keeps only a salted hash (`LAKE_HASH_SALT`).
+- **Time.** Timestamps are stored in UTC; days and hours shown to people are French ones (`LAKE_TZ=Europe/Paris`).
 
 ## Layout (ADR-007)
 
@@ -24,17 +25,36 @@ Python 3.12, FastAPI, Ariadne (GraphQL, schema first), SQLAlchemy 2.0 + Alembic 
 - Layers: a router only calls a service; a service holds the business rules and calls repositories and clients; only repositories touch the database.
 - The kit (`core/logging.py`, `core/observability.py`, `security/`, `exceptions/`, `clients/resilience.py`) is copied in each service. Edit it in `services/orders-service`, then `python scripts/sync_service_kit.py`; `ci/tests/test_service_kit.py` fails if the copies differ.
 - SQL schema changes: a new Alembic revision in the service (`alembic revision -m "..."`), never an edit of `db/postgres/init` (roles and schemas only).
-- Data track: `data/` (generator, kafka, spark, lake, sources).
+- Data track: `data/` (dashboard-api, generator, kafka, spark, lake, sources). See `data/README.md` and `data/lake/README.md`.
+- Spark jobs (`data/spark/jobs/`): pure transform functions (DataFrame in, DataFrame out) tested on a local Spark in `data/spark/tests`; reading and writing Delta/Kafka only in `main()`. They run in the `apache/spark` image, so **Python 3.10** (no `datetime.UTC`; `ci/tests/test_lake_jobs.py` checks). Batch jobs run with `sh /app/spark/submit.sh <job>` in the `spark-batch` container.
+- The Dashboard API reads the lake with `deltalake` (no Spark), live stock only through the Stock API with the caller's token, product names from the catalog.
+- UI (`ui/`, not started yet): React + Vite + TypeScript on port 5173, talks only to Kong (`http://localhost:8000`, CORS allowed for 5173), keeps the token in memory, shows the tabs the role may open (`docs/rbac.md`).
 
 ## Commands
 
 ```bash
 make up / make up-core / make down / make clean
-make seed            # test users
-make test            # each service, then ci/tests, no Docker needed
-make smoke           # full stack end-to-end checks (ci/smoke-test.sh)
+make seed            # test users (one per role + customer client36@example.com), passwords in .env
+make lake            # batch chain: lake-extract, lake-staging, lake-curated, lake-consumption
+make black-friday    # 90 s of x10 traffic: the streaming job raises order_spike alerts
+make test            # each service, data/spark/tests, then ci/tests, no Docker needed
+make smoke           # full stack end-to-end checks (ci/smoke-test.sh), also run by GitHub Actions
 make lint / make fmt
+make catalog         # rebuild the 198 gaming mice and the seeds from data/sources
 ```
+
+Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+; without them they are skipped locally (CI job `lake-jobs` runs them).
+
+## Gotchas
+
+- Tokens live 15 minutes: long scripts log in again (see `login()` in `ci/smoke-test.sh`).
+- Kong re-resolves service names every 5 s (`KONG_DNS_VALID_TTL`): a recreated container gets a new IP.
+- `minio/minio` images left Docker Hub: MinIO is `cgr.dev/chainguard/minio`, buckets are made by `data/lake/tools` (ADR-004).
+- The generator only sends clicks and shipments; order, payment and stock events will come from the services once the Saga is written.
+
+## Status
+
+`README.md` (table "Status") says what is done; the team tracker is the shared sheet "Market : suivi des étapes".
 
 ## Working with AI
 
@@ -48,3 +68,4 @@ make lint / make fmt
 
 - Branches from `develop`, PR into `develop`, reviewed by the other person. `main` = what we present.
 - Commit messages in English, imperative: `Add stock reservation endpoint`.
+- Commits are authored by the person (Ilyes: GitHub `Mdymo92`), without an AI co-author line.
