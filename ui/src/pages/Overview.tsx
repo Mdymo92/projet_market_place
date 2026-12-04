@@ -1,7 +1,7 @@
 // Tab 1, Vue d'ensemble: KPIs of the day (lake), orders per hour, KPIs per minute (streaming),
 // top products, and for the roles allowed (dashboard:ops) low stock and live alerts.
 import { useState } from 'react'
-import { AlertList, StreamBadge } from '../components/AlertList'
+import { AlertCountLine, AlertList, StreamBadge } from '../components/AlertList'
 import { BarChart } from '../components/BarChart'
 import { Kpi } from '../components/Kpi'
 import { LineChart } from '../components/LineChart'
@@ -11,7 +11,11 @@ import { useAlerts } from '../hooks/useAlerts'
 import { useApi } from '../hooks/useApi'
 import { formatCents, formatDateTime, formatDay, formatHour, formatInt, formatRate, todayInParis } from '../lib/format'
 import { can } from '../lib/rbac'
-import type { HourPoint, LowStockLine, MinuteKpis, Role, Summary, TopProduct } from '../lib/types'
+import type { AlertType, HourPoint, LowStockLine, MinuteKpis, Role, Summary, TopProduct } from '../lib/types'
+
+// listed one by one; abandoned carts (a hundred a day) are counted on one line instead
+const LISTED_ALERTS: AlertType[] = ['order_spike', 'payment_failure', 'warehouse_saturation', 'low_stock']
+const COUNTED_ALERTS: AlertType[] = ['abandoned_cart']
 
 export function Overview({ roles }: { roles: Role[] }) {
   const ops = can(roles, 'dashboard:ops')
@@ -49,7 +53,7 @@ export function Overview({ roles }: { roles: Role[] }) {
             <Kpi label="Panier moyen" value={formatCents(s.average_basket_cents)} />
             <Kpi label="Paiements échoués" value={formatInt(s.failed_payments)} />
             <Kpi label="Sessions" value={formatInt(s.sessions)} />
-            <Kpi label="Taux de conversion" value={formatRate(s.conversion_rate)} />
+            <Kpi label="Passage en caisse" value={formatRate(s.conversion_rate)} hint="sessions qui commencent un paiement" />
             <Kpi label="Paniers abandonnés" value={formatInt(s.abandoned_carts)} />
             <Kpi label="Taux de rupture" value={formatRate(s.stockout_rate)} />
           </div>
@@ -140,10 +144,19 @@ export function Overview({ roles }: { roles: Role[] }) {
 /** Only mounted for admin, analyst and logistics: the API answers 403 to the others. */
 function OpsPanels() {
   const lowStock = useApi<LowStockLine[]>('/v1/dashboard/low-stock?threshold=10', 30_000)
-  const { alerts, status, error, liveIds } = useAlerts(undefined, 20)
+  const { alerts, status, error, liveIds, counts } = useAlerts(LISTED_ALERTS, 20, COUNTED_ALERTS)
+  const carts = counts.abandoned_cart
   return (
     <div className="grid-2">
-      <Panel title="Alertes" actions={<StreamBadge status={status} />} error={error} empty={alerts.length === 0} emptyText="Aucune alerte.">
+      <Panel
+        title="Alertes"
+        subtitle="Les plus graves en premier"
+        actions={<StreamBadge status={status} />}
+        error={error}
+        empty={alerts.length === 0 && !carts?.last}
+        emptyText="Aucune alerte."
+      >
+        <AlertCountLine label="Paniers abandonnés" count={carts} />
         <AlertList alerts={alerts} liveIds={liveIds} />
       </Panel>
       <Panel title="Stock bas" subtitle="10 unités ou moins, stock en direct" error={lowStock.error} loading={lowStock.loading} empty={!lowStock.data?.length}>

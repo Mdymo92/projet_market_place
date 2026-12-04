@@ -201,7 +201,7 @@ SA="docker compose --profile data logs spark-alerts"
 wait_for "spark-alerts started" 420 bash -c "$SA 2>/dev/null | grep -q 'streaming_alerts started'"
 run "spark-alerts" bash -c "$SA 2>&1 | grep -E 'startup|snapshot|started|Error|Exception' | tail -8"
 alerts_of() { code GET "$GW/v1/dashboard/alerts?type=$1&limit=50" "$LOG" > /dev/null; python3 -c 'import json;print(" | ".join(a["message"] for a in json.load(open("/tmp/smoke_body"))))' 2>/dev/null; }
-check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles is 93 % full')" "Marseille Vitrolles is 93 % full"
+check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles est plein à 93 %')" "Marseille Vitrolles est plein à 93 %"
 wait_for "KPIs per minute in the lake" 240 bash -c "curl -s -H '$A' $GW/v1/dashboard/realtime?minutes=10 | python3 -c 'import json,sys;sys.exit(0 if any(m[\"events\"] for m in json.load(sys.stdin)) else 1)'"
 check "realtime KPIs per minute -> 200 with events" "$(code GET "$GW/v1/dashboard/realtime?minutes=10" "$A"; python3 -c 'import json;print(any(m["events"] > 0 for m in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 200True
 python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print("ingest latency (event to Kafka): avg %.0f ms, max %.0f ms over %d minutes" % (sum(m["avg_ingest_latency_ms"] for m in r)/len(r), max(m["max_ingest_latency_ms"] for m in r), len(r)))' 2>/dev/null | tee -a "$REPORT"
@@ -212,8 +212,8 @@ docker compose --profile data run -d --rm --no-deps --name market-black-friday -
 sleep 90
 docker stop market-black-friday > /dev/null 2>&1 || true
 wait_for "order spike alert" 180 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=order_spike' | grep -q order_spike"
-check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'checkouts and orders in one minute' | head -1)" "checkouts and orders in one minute"
-check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Customer [0-9]+ left' && echo true || echo false)" true
+check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'passages en caisse et commandes en une minute' | head -1)" "passages en caisse et commandes en une minute"
+check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Le client [0-9]+ a laissé' && echo true || echo false)" true
 kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
 check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
 head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"

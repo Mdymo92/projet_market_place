@@ -27,6 +27,29 @@ export function parseAlert(data: string, types?: readonly AlertType[]): Alert | 
   }
 }
 
+const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warning: 1, info: 2 }
+
+/** For display: critical first, then warning, then info; newest first inside each level. */
+export function bySeverity(alerts: readonly Alert[]): Alert[] {
+  return [...alerts].sort(
+    (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || Date.parse(b.at) - Date.parse(a.at),
+  )
+}
+
+/** Alerts that are counted instead of listed (one line for many): how many arrived live, and the newest. */
+export interface AlertCount {
+  live: number
+  last?: Alert
+}
+
+/** Count one alert: `live` only grows for alerts received on the stream, `last` keeps the newest. */
+export function countAlert(current: AlertCount | undefined, alert: Alert, live: boolean): AlertCount {
+  const count = current ?? { live: 0 }
+  const newer = !count.last || Date.parse(alert.at) >= Date.parse(count.last.at)
+  if (count.last?.alert_id === alert.alert_id) return count
+  return { live: count.live + (live ? 1 : 0), last: newer ? alert : count.last }
+}
+
 export const ALERT_LABELS: Record<AlertType, string> = {
   low_stock: 'Stock bas',
   payment_failure: 'Échecs de paiement',

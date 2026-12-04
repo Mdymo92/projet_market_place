@@ -473,6 +473,17 @@ button.link {
 .alert-info {
   border-left-color: var(--series-1);
 }
+.alert-count {
+  margin: 0 0 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.alert-count strong {
+  color: var(--text);
+}
 .alert-new {
   animation: flash 1.5s ease-out;
 }

@@ -72,7 +72,8 @@ def test_order_spike_and_payment_failure_alerts(spark, events):
     alerts = {a.type: a for a in job.window_alerts(job.kpis_per_minute(events(rows)), spike_per_min=3).collect()}
     assert alerts["order_spike"].alert_id == "order_spike:2026-12-02T10:00"
     assert alerts["order_spike"].severity == "warning"  # 4 > 3 but not > 6
-    assert alerts["payment_failure"].message.startswith("60 % of payments failed")
+    assert alerts["payment_failure"].message == "60 % des paiements ont échoué en une minute (3 sur 5)"
+    assert alerts["order_spike"].message == "4 passages en caisse et commandes en une minute (seuil 3)"
     calm = job.window_alerts(job.kpis_per_minute(events(rows[:3])), spike_per_min=3).collect()
     assert calm == []  # 3 checkouts is not above 3, and no payment at all
 
@@ -88,6 +89,7 @@ def test_abandoned_cart_only_for_identified_customers(events):
     alerts = job.abandoned_cart_alerts(job.sessions(events(rows))).collect()
     assert [a.alert_id for a in alerts] == ["abandoned_cart:known"]
     assert json.loads(alerts[0].context) == {"customer_id": 36, "session_id": "known", "items": 1}
+    assert alerts[0].message == "Le client 36 a laissé 1 produit(s) dans son panier"
 
 
 def test_low_stock_alerts_and_hourly_dedup_id(events):
@@ -99,6 +101,7 @@ def test_low_stock_alerts_and_hourly_dedup_id(events):
     alerts = {a.alert_id: a for a in job.low_stock_alerts(events(rows), threshold=5).collect()}
     assert set(alerts) == {"low_stock:5:3:2026-12-02T10", "low_stock:6:1:2026-12-02T10"}
     assert alerts["low_stock:5:3:2026-12-02T10"].severity == "critical"
+    assert alerts["low_stock:5:3:2026-12-02T10"].message == "Produit 5 : plus que 0 en stock dans l'entrepôt 3"
 
 
 def test_warehouse_saturation_follows_the_running_stock(spark, events):
@@ -110,6 +113,7 @@ def test_warehouse_saturation_follows_the_running_stock(spark, events):
     )
     start = {a.alert_id for a in job.warehouse_alerts(base, F.lit(T)).collect()}
     assert start == {"warehouse_saturation:3:2026-12-02"}  # 93 % at start
+    assert job.warehouse_alerts(base, F.lit(T)).first().message == "Marseille est plein à 93 %"
     moves = events([ev("inventory", "stock_adjusted", T, warehouse_id=1, delta=60, product_id=1, quantity_after=70)])
     after = job.apply_deltas(base, moves)
     assert {r.warehouse_id: r.stored_units for r in after.collect()} == {1: 910, 3: 93}
