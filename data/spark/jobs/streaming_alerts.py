@@ -151,7 +151,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
         "order_spike",
         F.concat(F.lit("order_spike:"), ws),
         F.when(buying > 2 * spike_per_min, F.lit("critical")).otherwise(F.lit("warning")),
-        F.format_string("%d checkouts and orders in one minute (threshold %d)", buying, F.lit(spike_per_min)),
+        F.format_string("%d passages en caisse et commandes en une minute (seuil %d)", buying, F.lit(spike_per_min)),
         F.col("window_start"),  # latency of a window alert counts from the start of its minute
         F.col("window_start"),
         F.col("window_end"),
@@ -164,7 +164,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
         F.concat(F.lit("payment_failure:"), ws),
         F.when(rate > 0.5, F.lit("critical")).otherwise(F.lit("warning")),
         F.format_string(
-            "%.0f %% of payments failed in one minute (%d of %d)", rate * 100, "payments_failed", "payments"
+            "%.0f %% des paiements ont échoué en une minute (%d sur %d)", rate * 100, "payments_failed", "payments"
         ),
         F.col("window_start"),
         F.col("window_start"),
@@ -205,7 +205,7 @@ def abandoned_cart_alerts(session_rows):
         "abandoned_cart",
         F.concat(F.lit("abandoned_cart:"), F.col("session_id")),
         F.lit("info"),
-        F.format_string("Customer %d left %d product(s) in the cart", "customer_id", "add_to_cart"),
+        F.format_string("Le client %d a laissé %d produit(s) dans son panier", "customer_id", "add_to_cart"),
         F.col("last_event_at"),
         F.col("session_window.start"),
         F.col("session_window.end"),
@@ -227,7 +227,9 @@ def low_stock_alerts(stock_events, threshold: int = LOW_STOCK_THRESHOLD):
         "low_stock",
         F.concat_ws(":", F.lit("low_stock"), "product_id", "warehouse_id", hour),
         F.when(F.col("quantity_after") <= 0, F.lit("critical")).otherwise(F.lit("warning")),
-        F.format_string("Product %d: %d left in warehouse %d", "product_id", "quantity_after", "warehouse_id"),
+        F.format_string(
+            "Produit %d : plus que %d en stock dans l'entrepôt %d", "product_id", "quantity_after", "warehouse_id"
+        ),
         F.col("occurred_at"),
         context=F.struct("product_id", "warehouse_id", "quantity_after"),
     )
@@ -244,7 +246,7 @@ def warehouse_alerts(levels, at):
         "warehouse_saturation",
         F.concat_ws(":", F.lit("warehouse_saturation"), "warehouse_id", F.date_format(at, "yyyy-MM-dd")),
         F.when(F.col("fill_rate") > 0.98, F.lit("critical")).otherwise(F.lit("warning")),
-        F.format_string("%s is %.0f %% full", "name", F.col("fill_rate") * 100),
+        F.format_string("%s est plein à %.0f %%", "name", F.col("fill_rate") * 100),
         at,
         context=F.struct("warehouse_id", "stored_units", "capacity_units", F.round("fill_rate", 4).alias("fill_rate")),
     )
