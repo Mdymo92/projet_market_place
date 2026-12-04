@@ -42,6 +42,7 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 - **curated :** commandes, lignes de commande, stock par jour, sessions des visiteurs, expéditions.
 - **consumption :** KPI par jour, commandes par heure, remplissage des entrepôts, top produits.
 - Les totaux du lake sont comparés à ceux de PostgreSQL à chaque test complet : ils sont identiques.
+- **Catalogue de données :** une fiche par table du lake (50 tables, 5 zones) dans `data/lake/catalogue/` : contenu, grain, source, job, partition, colonnes, contrôles, données personnelles, qui la lit. Un test vérifie que chaque table écrite par un job a sa fiche.
 
 ### Volet 4 : temps réel
 
@@ -80,7 +81,7 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 | Événements Kafka publiés par les services (commandes, paiements, stock) | Philip | 8 déc. |
 | Catalogue : créer, modifier, archiver, supprimer un produit | Philip | 8 déc. |
 | Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) | Ilyes | 8 déc. |
-| Catalogue de données : une fiche par table du lake | Ilyes | 11 déc. |
+| Relire le catalogue de données (`data/lake/catalogue/`) | Philip | 11 déc. |
 | Présenter la mesure de latence | Ilyes | 11 déc. |
 | Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
 | Onglet 5 Observabilité | Les deux | 14 déc. |
