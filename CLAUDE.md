@@ -50,6 +50,7 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 
 - Tokens live 15 minutes: long scripts log in again (see `login()` in `ci/smoke-test.sh`).
 - Kong re-resolves service names every 5 s (`KONG_DNS_VALID_TTL`): a recreated container gets a new IP.
+- Kong runs 2 workers (`KONG_NGINX_WORKER_PROCESSES`): one per CPU did not fit in its 384 MB on a many-core laptop (workers killed by signal 9, empty replies).
 - `minio/minio` images left Docker Hub: MinIO is `cgr.dev/chainguard/minio`, buckets are made by `data/lake/tools` (ADR-004).
 - The generator only sends clicks and shipments; order, payment and stock events will come from the services once the Saga is written.
 
