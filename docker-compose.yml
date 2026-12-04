@@ -150,6 +150,9 @@ services:
       # Docker DNS answers with a 600 s TTL: a recreated service gets a new IP that Kong would not see
       # for 10 minutes (502). Re-resolve every 5 s and never serve a stale address.
       KONG_DNS_VALID_TTL: "5"
+      # one worker per CPU by default: on a 16+ core laptop they no longer fit in mem_limit and are
+      # killed in a loop (signal 9), every request is cut. Two workers are plenty for a demo.
+      KONG_NGINX_WORKER_PROCESSES: "2"
       KONG_DNS_STALE_TTL: "0"
     ports:
       - "8000:8000"
