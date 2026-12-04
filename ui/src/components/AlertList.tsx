@@ -1,4 +1,4 @@
-import { ALERT_LABELS } from '../lib/alerts'
+import { ALERT_LABELS, type AlertCount, bySeverity } from '../lib/alerts'
 import { formatDateTime, formatTime } from '../lib/format'
 import type { Alert } from '../lib/types'
 import type { StreamStatus } from '../hooks/useAlerts'
@@ -24,10 +24,25 @@ export function StreamBadge({ status }: { status: StreamStatus }) {
   )
 }
 
+/** One line for alerts that come by the dozen (abandoned carts): how many arrived live, and the last one. */
+export function AlertCountLine({ label, count }: { label: string; count: AlertCount | undefined }) {
+  if (!count?.last) return null
+  return (
+    <p className="alert-count">
+      <strong>{label}</strong> : {count.live.toLocaleString('fr-FR')} en direct depuis l'ouverture de la page. Dernier à{' '}
+      <time dateTime={count.last.at} title={formatDateTime(count.last.at)}>
+        {formatTime(count.last.at)}
+      </time>{' '}
+      : {count.last.message}
+    </p>
+  )
+}
+
+/** Critical alerts first, then warnings, then info; newest first inside each level. */
 export function AlertList({ alerts, liveIds }: { alerts: Alert[]; liveIds: ReadonlySet<string> }) {
   return (
     <ul className="alerts">
-      {alerts.map((alert) => (
+      {bySeverity(alerts).map((alert) => (
         <li key={alert.alert_id} className={`alert alert-${alert.severity} ${liveIds.has(alert.alert_id) ? 'alert-new' : ''}`}>
           <span className="alert-icon" title={SEVERITY[alert.severity].label} aria-label={SEVERITY[alert.severity].label}>
             {SEVERITY[alert.severity].icon}
