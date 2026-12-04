@@ -1,19 +1,52 @@
 # Market web app
 
-React + Vite + TypeScript, rebuilt from the maquette. Not started yet (owner: Philip for the shell and tabs 2-3, Ilyes for tabs 1 and 4, tab 5 shared).
+React + Vite + TypeScript, rebuilt from the maquette. Owners: Philip for tabs 2-3, Ilyes for tabs 1 and 4, tab 5 shared. The shell (login, tabs per role, API client) is done; tabs 1 and 4 are done; tabs 2, 3 and 5 show a placeholder.
 
-Rules:
-- Every number comes from the APIs behind Kong (`http://localhost:8000`), nothing hard coded.
-- One `src/api.ts` client adds the JWT to every call and sends back to login on 401.
-- The UI hides what the role cannot do; a 403 shows a clear message.
+## Run
 
-| Tab | Reads from |
-| --- | --- |
-| Login | `POST /v1/auth/login` |
-| 1 Vue d'ensemble | `/v1/dashboard/summary`, `/hourly-orders`, `/low-stock`, `/alerts/stream` |
-| 2 Commandes | `GET/POST /v1/orders` |
-| 3 Catalogue | `POST /graphql` (liste + formulaire pour créer, modifier, archiver, supprimer un produit) |
-| 4 Logistique | `GET /v1/warehouses` |
-| 5 Observabilité | `/v1/dashboard/services-health` + link to Grafana |
+```bash
+make up && make seed     # the stack, with the ui profile: app on http://localhost:5173
+# or, while working on the code (Node 22):
+make ui                  # vite dev server on :5173, hot reload
+make ui-test             # lint, type check, unit tests, build (also the CI job "ui")
+```
 
-Start: `npm create vite@latest . -- --template react-ts`, then add a `ui` service to `docker-compose.yml`.
+Log in with a test account of `make seed` (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
+
+## Rules
+
+- Every number comes from the APIs behind Kong (`http://localhost:8000`), nothing hard coded. Amounts arrive in integer cents and are turned into euros only on screen; hours and days are French ones (`Europe/Paris`).
+- One client, `src/api.ts`, adds the JWT to every call. On 401 it tries the refresh token once, then sends back to login.
+- The token stays in memory (`src/lib/session.ts`), never in `localStorage`: a reload asks to log in again.
+- The UI hides what the role cannot do (`src/lib/rbac.ts`, a copy of the actions of `docs/rbac.md`); a 403 still shows a clear message.
+
+## Tabs
+
+| Tab | Roles | Reads from |
+| --- | --- | --- |
+| Login | everyone | `POST /v1/auth/login` (refresh: `POST /v1/auth/refresh`) |
+| 1 Vue d'ensemble | admin, analyst, logistics, catalog_manager | `/v1/dashboard/summary`, `/hourly-orders`, `/daily`, `/top-products`, `/realtime`; for admin, analyst, logistics also `/low-stock`, `/alerts` + `/alerts/stream` |
+| 2 Commandes | admin, analyst, logistics, customer (own orders) | `GET/POST /v1/orders` (to do) |
+| 3 Catalogue | every logged-in role | `POST /graphql` (to do: list + form to create, edit, archive, delete a product) |
+| 4 Logistique | admin, analyst, logistics | `/v1/dashboard/warehouses` (live fill rate from the Stock API + units shipped today from the lake), `/low-stock?threshold=`, alerts `warehouse_saturation` and `low_stock` + `/alerts/stream` |
+| 5 Observabilité | admin | `/v1/dashboard/services-health` + link to Grafana (to do) |
+
+## Live alerts
+
+`GET /v1/dashboard/alerts/stream` is Server-Sent Events. The browser `EventSource` cannot send an `Authorization` header and Kong wants the JWT there, so `readSse()` in `src/api.ts` reads the stream with `fetch()` and `src/lib/sse.ts` parses it (`event: alert`, `data:` JSON, `: keep-alive` comments, `retry:`).
+
+`src/hooks/useAlerts.ts` first loads the history (`GET /v1/dashboard/alerts`), then listens to the stream. The stream starts at the latest Kafka offset, so after a cut it reconnects (backoff from the server's `retry:` up to 30 s) and reads the history again to fill the gap. Alerts are merged by `alert_id` (`src/lib/alerts.ts`): an alert seen in both, or twice on a Kafka replay, is shown once. The badge says "En direct", "Reconnexion…" or "Non autorisé".
+
+## Layout
+
+```
+src/
+  api.ts               the HTTP client (JWT, 401 -> refresh -> login, SSE over fetch)
+  App.tsx              login gate, tabs of the role, tab in the URL hash (#logistics)
+  lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats (+ *.test.ts)
+  hooks/               useApi (GET + refresh every n s), useAlerts (history + live stream)
+  components/          Panel (loading / error / 403 / empty), Kpi, BarChart, LineChart, AlertList, LowStockTable
+  pages/               Login, Overview (tab 1), Logistics (tab 4), Placeholder (tabs 2, 3, 5)
+```
+
+Charts are plain SVG (no chart library): one series per bar chart, a legend and direct labels on the line chart, a tooltip on hover.
