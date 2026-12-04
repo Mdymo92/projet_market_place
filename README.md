@@ -98,7 +98,8 @@ Inside each Python service:
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
 | Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
 | Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
-| Data catalog, quality report | TODO |
+| Data catalog: one sheet per lake table, in French (`data/lake/catalogue/`) | done, checked by `ci/tests/test_data_catalog.py` |
+| Quality report | TODO |
 | UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
 | UI tabs 2, 3, 5 | TODO |
 
