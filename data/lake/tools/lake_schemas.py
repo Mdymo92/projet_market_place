@@ -46,9 +46,9 @@ for path in TABLES:
     try:
         table = DeltaTable(f"s3://{path}", storage_options=options)
     except Exception:  # not written yet (empty topic, no rejected row, lake never run)
-        print(f"{path}: absente")
+        print(f"{path}: missing")
         continue
     found += 1
     columns = ", ".join(f"{f.name} {f.type.type if hasattr(f.type, 'type') else f.type}" for f in table.schema().fields)
     print(f"{path} [partition: {', '.join(table.metadata().partition_columns) or '-'}]: {columns}")
-print(f"{found}/{len(TABLES)} tables présentes")
+print(f"{found}/{len(TABLES)} tables found")
