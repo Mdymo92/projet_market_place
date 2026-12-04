@@ -62,7 +62,7 @@ Types des colonnes : ceux de Spark (`string`, `int`, `long`, `double`, `boolean`
 
 ## État actuel des sources
 
-Tant que le Saga de commande n'existe pas (Philip, prévu le 7 décembre), les services ne publient aucun événement : le générateur n'envoie que des clics et des expéditions. Les tables `staging/events/orders`, `payments`, `inventory` et `product_updated` restent donc vides, de même que les colonnes `orders`, `revenue_cents`, `payments` et `payments_failed` de `consumption/realtime_kpis`. Les commandes du batch viennent des tables PostgreSQL remplies par `make seed`.
+Tant que le Saga de commande n'existe pas (Philip, prévu le 7 décembre), les services ne publient aucun événement : le générateur n'envoie que des clics et des expéditions. Les tables `staging/events/orders`, `payments`, `inventory` et `product_updated` n'existent donc pas encore (une table n'est créée qu'avec sa première ligne), comme `staging/postgres/orders/saga_log`, `inventory/reservations` et `payments/payments` et leurs quarantaines, tant que leurs tables PostgreSQL sont vides. Restent aussi à 0 les colonnes `orders`, `revenue_cents`, `payments` et `payments_failed` de `consumption/realtime_kpis`. Les commandes du batch viennent des tables PostgreSQL remplies par `make seed`.
 
 ## Limites connues
 
