@@ -1,5 +1,7 @@
 # Market platform
 
+What is done, what is left and why: [`docs/projet.md`](docs/projet.md) (French).
+
 Data and e-commerce platform for Market (EFREI final project, Ilyes and Philip): PostgreSQL and MongoDB storage, a Delta Lake on MinIO, FastAPI and GraphQL microservices behind Kong, Kafka and Spark Structured Streaming, observability with Prometheus, Grafana, OpenTelemetry, Jaeger and Loki.
 
 ## Start

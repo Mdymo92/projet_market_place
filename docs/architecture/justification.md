@@ -151,7 +151,7 @@ Le streaming coûte plus cher qu'un traitement par lot (plus de ressources, de r
 | service_account (paiement) | Détecter un échec de paiement avant la fin de la commande | Streaming, événements traités au fil de l'eau, exactly-once | Latence p99 < 2 s, aucun doublon ni perte, reprise < 30 s |
 | logistics | Voir une rupture proche ou un entrepôt au-dessus de 90 % | Streaming, fenêtres glissantes d'une minute, Kafka partitionné par `warehouse_id` | Latence p95 < 5 s, débit en messages par seconde |
 | admin | Savoir en quelques secondes qu'un service ou Kafka se dégrade | Métriques collectées toutes les 5 s, alerte sur le lag | Lag < 1 000 messages, délai panne vers alerte < 10 s |
-| analyst | Ventes du jour, panier abandonné, pic de commandes | Micro-batch de 30 s à 1 min, agrégats pré-calculés, fenêtre de session de 30 min pour les paniers | Fraîcheur < 60 s, API p95 < 500 ms |
+| analyst | Ventes du jour, panier abandonné, pic de commandes | Micro-batch de 30 s à 1 min, agrégats pré-calculés, fenêtre de session pour les paniers (30 min en production, 2 min dans la démo pour que l'alerte soit visible) | Fraîcheur < 60 s, API p95 < 500 ms |
 | catalog_manager | Voir un changement de prix pris en compte | Pas de streaming : une API classique suffit, un événement `product_updated` met à jour le lake | Prise en compte < 1 min |
 
 La démonstration temps réel porte sur la logistique (rupture de stock proche) et le paiement, là où le besoin est le plus fort. Pour l'analyste et le catalogue, ne pas faire de streaming est un choix assumé, pas un oubli.
