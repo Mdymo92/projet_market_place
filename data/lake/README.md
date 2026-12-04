@@ -40,6 +40,6 @@ The batch extract reads 8 tables of the orders, inventory and payments schemas w
 - Days and hours are French ones (`LAKE_TZ=Europe/Paris`): an order at 23:30 UTC on the 30th counts on the 1st. Timestamps themselves stay in UTC.
 - Both zones are rebuilt on each run (small volumes), partitioned by day. The smoke test checks that the lake totals equal PostgreSQL's (orders, orders placed, revenue).
 
-Planned files:
-- `data/lake/quality/checks.py`: nulls, duplicates, ranges, referential checks; writes a quality report
-- `catalog.yaml`: one entry per dataset (source, owner, zone, last update), updated by each job
+Data catalog: `catalogue/` (in French), one sheet per table of every zone. `ci/tests/test_data_catalog.py` fails when a job writes a table without a sheet.
+
+Planned: a readable quality report built from `staging/_runs` and the quarantine tables.
