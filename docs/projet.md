@@ -12,7 +12,7 @@ Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce
 
 ## 2. Ce qui est fait
 
-Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, 73 vérifications sur la plateforme entière, à chaque push).
+Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, 73 vérifications sur la plateforme entière, à chaque push), sauf ce qui est marqué « en revue ».
 
 ### Socle
 
@@ -49,6 +49,19 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 - 5 alertes : pic de commandes, paiements échoués, panier abandonné, stock bas, entrepôt plein. Publiées dans Kafka, gardées dans le lake, poussées au navigateur en direct.
 - Latence mesurée au dernier test complet : moins de 1 ms de l'événement à Kafka ; alerte entrepôt immédiate, pic de commandes en environ 1 min, panier abandonné en environ 4 min (voulu, voir section 4).
 
+### Interface (en revue, PR #8)
+
+- Socle React + Vite + TypeScript sur le port 5173 : login par Kong, token en mémoire, onglets affichés selon le rôle.
+- Onglet 1 Vue d'ensemble : KPI du jour, commandes par heure, chiffre d'affaires sur 7 jours, top produits, KPI par minute, stock bas et alertes en direct.
+- Onglet 4 Logistique : remplissage des entrepôts, stock bas, alertes entrepôt et stock en direct.
+- Onglets 2, 3 et 5 : emplacements vides, affichés aux bons rôles.
+- Testé avec une fausse passerelle et 24 tests unitaires, **pas encore sur la vraie plateforme** : à vérifier avec `make up`, `make seed`, `make lake`, puis `make black-friday`.
+
+### Dossier (en revue, PR #9)
+
+- `justification.md` complété face au cours : communication entre services (REST ou Kafka, pourquoi pas gRPC), découverte des services, Kafka et le théorème CAP, Lambda plutôt que Kappa, pourquoi pas un data mesh. Le tableau du temps réel suit maintenant le code.
+- Le catalogue GraphQL refuse une requête de profondeur supérieure à 5.
+
 ### Observabilité
 
 - Prometheus, Grafana (1 tableau), Jaeger, Loki et 4 règles d'alerte démarrent avec `make up`. Tous les services sont suivis par Prometheus.
@@ -59,7 +72,8 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 
 | Étape | Qui | Pour le |
 | --- | --- | --- |
-| Socle de l'interface : React + Vite, login, navigation des 5 onglets selon le rôle | Les deux | 4 déc. |
+| Relire et merger la PR #8 (interface, onglets 1 et 4) après un essai sur la vraie plateforme | Ilyes, relu par Philip | 5 déc. |
+| Relire et merger la PR #9 (dossier, profondeur GraphQL) | Philip | 5 déc. |
 | Stock : modifier une ligne, réserver, libérer, confirmer | Philip | 5 déc. |
 | Paiement simulé : routes `/v1/payments` (la règle de décision existe) | Philip | 5 déc. |
 | Saga de commande : prix, réservation, paiement, confirmation ou compensation | Philip | 7 déc. |
@@ -68,17 +82,17 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 | Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) | Ilyes | 8 déc. |
 | Catalogue de données : une fiche par table du lake | Ilyes | 11 déc. |
 | Présenter la mesure de latence | Ilyes | 11 déc. |
-| Onglets 1 Vue d'ensemble et 4 Logistique | Ilyes | 13 déc. |
 | Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
 | Onglet 5 Observabilité | Les deux | 14 déc. |
 | Tableaux Grafana par volet, traces du Saga dans Jaeger | Les deux | 14 déc. |
-| Dossier final | Les deux | 16 déc. |
+| Dossier final (à partir de `justification.md` et de ce fichier) | Les deux | 16 déc. |
 | Slides et répétition de la démo | Les deux | 17 déc. |
 | Rendu | Les deux | 18 déc. |
 
 Deux points à garder en tête :
 
 - Les PR #1 à #7 ont été mergées sans relecture de Philip, qui doit quand même les relire.
+- Les onglets 1 et 4 sont écrits (PR #8) mais n'ont jamais tourné sur la vraie plateforme.
 - Tant que le Saga n'existe pas, aucune commande, aucun paiement et aucun mouvement de stock n'arrive dans Kafka : le générateur n'envoie que des clics et des expéditions. Les alertes de paiement et de stock bas sont prêtes mais ne se déclencheront qu'avec le Saga.
 
 ## 4. Les choix et leurs justifications
@@ -127,6 +141,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | Panier abandonné : 2 min sans activité, clients identifiés seulement | Ce sont les seuls que la boutique peut relancer ; 2 min pour que la démo soit visible (30 min en production) | Alerter pour tous les visiteurs | `data/README.md` |
 | Identifiant d'alerte fixe, publication dans Kafka avant l'écriture dans le lake | Une alerte rejouée n'apparaît pas deux fois ; une alerte n'est jamais gardée sans être publiée | Identifiant aléatoire | `data/README.md` |
 | Alertes poussées au navigateur en Server-Sent Events | Un sens suffit (serveur vers navigateur), passe par Kong, reconnexion automatique | WebSocket (deux sens, inutile ici), rafraîchir la page | `data/README.md` |
+| Flux lu avec `fetch()` dans l'interface, historique rechargé après une coupure | `EventSource` ne peut pas envoyer le token que Kong vérifie ; aucune alerte perdue pendant une coupure | Token dans l'URL (il finirait dans les logs) | PR #8, `ui/README.md` |
 | Seuil du pic de commandes à 200 par minute | Le trafic normal fait environ 70, le Black Friday environ 750 | | `data/README.md` |
 | Streaming seulement là où l'attente coûte | Le streaming coûte plus cher ; l'analyste et le catalogue n'en ont pas besoin | Tout en streaming | justification §5 |
 
