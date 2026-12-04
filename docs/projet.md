@@ -70,31 +70,78 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 
 - Prometheus, Grafana (1 tableau), Jaeger, Loki et 4 règles d'alerte démarrent avec `make up`. Tous les services sont suivis par Prometheus.
 
-## 3. Pour Philip : ce qui a changé et ce qui te concerne
+## 3. Pour Philip : prendre le projet en main
 
-### Ce qui a été mergé sans ta relecture
+Tout le code est nouveau pour toi : il a été écrit par Ilyes avec un assistant IA, y compris le début de ta partie. Cette section te donne l'ordre de lecture, comment lancer la plateforme, ce qui existe déjà dans tes services et ce qu'il te reste à écrire.
 
-Les PR #1 à #13 sont dans `develop` sans que tu les aies relues. Les plus récentes, dans l'ordre où les lire :
+### Lire, dans cet ordre (environ 1 h)
 
-| PR | Contenu | Ce qui te concerne |
+1. Ce fichier, sections 1 et 2 : ce que fait la plateforme.
+2. `docs/architecture/architecture.png` puis `docs/architecture/justification.md` : l'architecture et pourquoi.
+3. `CLAUDE.md` : les règles du dépôt (contrats d'abord, un rôle PostgreSQL par service, argent en centimes, idempotence, commits). Elles valent pour toi comme pour l'IA.
+4. `docs/rbac.md` : les 6 rôles et ce que chacun peut faire.
+5. `contracts/` : ce que chaque service promet (OpenAPI, GraphQL, événements Kafka). On écrit le contrat avant le code.
+6. `docs/adr/` : les 7 décisions d'architecture, une page chacune.
+
+### Lancer la plateforme
+
+Il faut Docker Desktop. Sous Windows sans `make`, chaque cible du `Makefile` a son équivalent `docker compose` (la commande est écrite sous la cible).
+
+| Étape | Avec make | Sans make (PowerShell) |
 | --- | --- | --- |
-| #10 | Ce fichier | Vérifie que ta partie (sections 2 et 5) est juste |
-| #11 | Kong avec 2 workers | `KONG_NGINX_WORKER_PROCESSES` dans le compose ; rien à faire |
-| #8 | Interface : socle, onglets 1 et 4 | Le socle que tes onglets 2 et 3 réutiliseront : `ui/src/api.ts` (appels par Kong), `ui/src/lib/rbac.ts` (onglets par rôle), `ui/README.md` |
-| #12 | Alertes en français, tri par gravité | Rien de ton côté |
-| #13 | Catalogue de données | Les fiches des tables qui viennent de tes services (voir plus bas) |
-| #9 | Dossier et profondeur GraphQL à 5 | **Encore ouverte**, à relire et merger (catalogue GraphQL, ta partie) |
+| Créer `.env` (une fois) | `make env` | `Copy-Item .env.example .env` |
+| Tout démarrer | `make up` | `docker compose --profile data --profile obs --profile ui up -d --build` |
+| Comptes de test | `make seed` | `docker compose exec auth-service python -m app.seed_users` |
+| Chaîne du lake | `make lake` | voir les 4 cibles `lake-*` du `Makefile` |
+| Démo temps réel | `make black-friday` | voir la cible du `Makefile` |
+| Tests sans Docker | `make test` | voir la cible du `Makefile` |
+
+Comptes de test : `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, et le client `client36@example.com`. Les mots de passe sont dans `.env` (`SEED_*_PASSWORD`).
+
+| Adresse | Quoi |
+| --- | --- |
+| http://localhost:5173 | L'interface |
+| http://localhost:8000 | Kong : toutes les API passent par là (`/v1/...`, avec le JWT) |
+| http://localhost:8080 | Kafka UI : voir les topics et les messages |
+| http://localhost:9001 | Console MinIO : voir le lake |
+| http://localhost:3000 | Grafana |
+| http://localhost:16686 | Jaeger (traces) |
+
+### Ta partie : ce qui existe et ce qui reste
+
+Chaque service est dans `services/<nom>-service/`, avec les mêmes couches : `routers` (les routes, rien d'autre) → `services` (les règles métier) → `repositories` (seuls à toucher la base). Les routes encore à écrire existent déjà avec leurs droits : elles répondent 501 (`NotImplementedYet`). Le commentaire en haut de chaque fichier `app/services/*.py` décrit ce qu'il faut faire.
+
+| Service | Déjà fait | À écrire | Fichier de départ |
+| --- | --- | --- | --- |
+| auth | Login, refresh, comptes de service, utilisateurs, inscription client | Rien | |
+| stock | Entrepôts, remplissage, lignes de stock | Modifier une ligne, réserver (tout ou rien, idempotent), libérer, confirmer ; événement `stock_changed` à chaque changement | `services/stock-service/app/services/stock_service.py` |
+| payment | La règle de refus (au-delà de 200 €) | Enregistrer le paiement (idempotent), lister les paiements d'une commande ; événement `payment_*` | `services/payment-service/app/services/payment_service.py` |
+| orders | Liste et détail, un client ne voit que ses commandes | Le Saga : prix → réservation → paiement → confirmation ou libération ; journal `saga_log` ; événements `order_*` | `services/orders-service/app/services/order_service.py` |
+| catalog | Lecture GraphQL (la limite de profondeur à 5 est dans la PR #9, encore ouverte) | Créer, modifier, archiver, supprimer un produit ; événement `product_updated` | `services/catalog-service/app/services/product_service.py` |
+| interface | Socle, onglets 1 et 4 | Onglets 2 Commandes et 3 Catalogue, sur le modèle de `ui/src/pages/Logistics.tsx` ; appels par `ui/src/api.ts` | `ui/README.md` |
+
+Aucun service ne publie encore dans Kafka : le producteur est à ajouter (topics et clés dans les commentaires des fichiers ci-dessus, format dans `contracts/events/`). Un appel d'un service à un autre passe toujours par `app.clients.resilience.ResilientClient`.
+
+### Comment on travaille
+
+- Une branche depuis `develop`, une PR vers `develop`, relue par l'autre. `main` est la version présentée.
+- Contrat d'abord : une nouvelle route ou un nouveau champ commence dans `contracts/`. Les tests de contrat vérifient que le code le suit.
+- Une nouvelle colonne : une révision Alembic dans le service (`alembic revision -m "..."`), jamais une modification de `db/postgres/init`.
+- Le kit commun (`core/`, `security/`, `exceptions/`, `clients/resilience.py`) se modifie dans `services/orders-service`, puis `python scripts/sync_service_kit.py` le recopie partout.
+- La CI lance le test complet de la plateforme (`ci/smoke-test.sh`) à chaque push : une PR n'est mergée que verte.
 
 ### Ce que le lake attend de tes services
 
-Le lake lit tes tables PostgreSQL et tes événements Kafka. Le catalogue de données (`data/lake/catalogue/`) décrit précisément ce qu'il en fait. Quatre règles à respecter :
+Le lake lit tes tables PostgreSQL et tes événements Kafka. Le catalogue de données (`data/lake/catalogue/`) décrit exactement ce qu'il en fait. Quatre règles :
 
 1. **Événements conformes aux contrats.** Le lake et les alertes lisent chaque topic avec le schéma de `contracts/events/`. Un événement non conforme (champ obligatoire absent, `event_type` hors liste, montant négatif) n'est pas perdu : il part en quarantaine (`quarantine/events/<topic>`) avec la raison, mais il ne compte nulle part. Les topics : `orders`, `payments`, `inventory`, `product_updated`.
-2. **Les champs dont les alertes ont besoin.** `order_created` et `order_paid` avec `total_cents` (KPI par minute et pic de commandes) ; `payment_failed` (alerte paiements échoués) ; `stock_reserved`, `stock_released`, `stock_committed`, `stock_adjusted` avec `warehouse_id`, `delta` et `quantity_after` (alertes stock bas et entrepôt plein). Détail : fiches `staging/events/*` dans `data/lake/catalogue/staging.md` et section « Real time » de `data/README.md`.
-3. **Préviens Ilyes avant de changer une des 8 tables lues par le lake** (`orders.customers`, `orders.orders`, `orders.order_items`, `orders.saga_log`, `inventory.warehouses`, `inventory.stock`, `inventory.reservations`, `payments.payments`). L'extraction ajoute chaque copie à la table raw existante : une colonne ajoutée ou renommée fait échouer l'extraction de cette table tant que le job n'est pas adapté. Une nouvelle table n'entre dans le lake que si on l'ajoute à `batch_postgres_to_raw.py`.
+2. **Les champs dont les alertes ont besoin.** `order_created` et `order_paid` avec `total_cents` (KPI par minute, pic de commandes) ; `payment_failed` (paiements échoués) ; `stock_reserved`, `stock_released`, `stock_committed`, `stock_adjusted` avec `warehouse_id`, `delta` et `quantity_after` (stock bas, entrepôt plein). Détail : fiches `staging/events/*` dans `data/lake/catalogue/staging.md`.
+3. **Préviens Ilyes avant de changer une des 8 tables lues par le lake** (`orders.customers`, `orders.orders`, `orders.order_items`, `orders.saga_log`, `inventory.warehouses`, `inventory.stock`, `inventory.reservations`, `payments.payments`). Une colonne ajoutée ou renommée fait échouer l'extraction de cette table tant que le job n'est pas adapté. Une nouvelle table n'entre dans le lake que si on l'ajoute à `data/spark/jobs/batch_postgres_to_raw.py`.
 4. **Statuts de commande.** Le chiffre d'affaires compte les commandes `paid`, `preparing` et `delivered`. Un nouveau statut ne compterait pas : préviens Ilyes.
 
-Pour voir le résultat sur ta machine : `make lake`, puis `Get-Content data/lake/tools/lake_schemas.py | docker compose exec -T dashboard-api python -` (ou `docker compose exec -T dashboard-api python - < data/lake/tools/lake_schemas.py`), qui affiche les colonnes de chaque table du lake.
+### Relire ce qui est déjà mergé
+
+Les PR #1 à #13 sont dans `develop` sans ta relecture. Plutôt que de relire PR par PR, relis par partie, en commençant par la tienne : les services ci-dessus, `db/postgres/`, `services/catalog-service/mongo/`, `gateway/` (configuration de Kong). La PR #9 (dossier et profondeur GraphQL) est encore ouverte : elle touche ton catalogue, relis-la et merge-la en premier.
 
 ## 4. Ce qui reste à faire
 
@@ -102,7 +149,7 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 
 | Étape | Qui | Pour le |
 | --- | --- | --- |
-| Relire les PR #8, #10 à #13 (voir section 3) | Philip | 8 déc. |
+| Prendre le projet en main et relire le code mergé (section 3) | Philip | 6 déc. |
 | Relire et merger la PR #9 (dossier, profondeur GraphQL) | Philip | 5 déc. |
 | Stock : modifier une ligne, réserver, libérer, confirmer | Philip | 5 déc. |
 | Paiement simulé : routes `/v1/payments` (la règle de décision existe) | Philip | 5 déc. |
@@ -120,7 +167,7 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 
 Deux points à garder en tête :
 
-- Les PR #1 à #13 ont été mergées sans relecture de Philip, qui doit quand même les relire (au moins les plus récentes, section 3).
+- Les PR #1 à #13 ont été mergées sans relecture de Philip, qui doit quand même les relire (section 3).
 - Tant que le Saga n'existe pas, aucune commande, aucun paiement et aucun mouvement de stock n'arrive dans Kafka : le générateur n'envoie que des clics et des expéditions. Les alertes de paiement et de stock bas sont prêtes mais ne se déclencheront qu'avec le Saga.
 
 ## 5. Les choix et leurs justifications
