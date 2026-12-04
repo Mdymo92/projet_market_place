@@ -356,6 +356,18 @@ services:
       MODE: normal   # normal | black_friday
     networks: [market]
 
+  # ---------------------------------------------------------------- ui profile: the web app (ui/)
+  # static build served by nginx; the browser calls Kong on localhost:8000 (CORS allowed for :5173)
+  ui:
+    build: ./ui
+    profiles: [ui]
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on: [kong]
+    ports:
+      - "5173:5173"
+    networks: [market]
+
   # ---------------------------------------------------------------- obs profile
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.111.0
