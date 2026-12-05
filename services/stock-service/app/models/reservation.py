@@ -21,6 +21,6 @@ class Reservation(Base):
     warehouse_id: Mapped[int] = mapped_column(ForeignKey("inventory.warehouses.id"), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="reserved")
-    idempotency_key: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String, nullable=False, index=True)  # one key per request (0002)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -5,6 +5,9 @@ info:
   description: |
     Orders and their Saga: reserve stock -> pay -> confirm, or release stock if payment fails.
     POST is idempotent through the `Idempotency-Key` header: the same key returns the same order.
+    Every step is kept in the order's `saga` trace; every status change publishes an order event (topic orders).
+    If a dependency is down after the order is written, the answer is 503 and the order stays `pending`:
+    the same POST again, or the service itself a few seconds later, resumes the Saga where it stopped.
     A customer (role customer) only sees and creates their own orders: the customer is taken from the token,
     never from the request.
 servers:
@@ -59,13 +62,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409":
-          description: Not enough stock
+          description: Not enough stock (the order is kept with status cancelled), or Idempotency-Key used by another customer
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { description: Invalid body }
         "503":
-          description: A dependency is down (circuit breaker open), retry later
+          description: |
+            A dependency is down (timeout, circuit breaker open). If the order was already written it stays
+            pending and is resumed later; retrying with the same Idempotency-Key is safe.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
