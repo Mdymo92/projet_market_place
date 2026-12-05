@@ -105,6 +105,15 @@ def test_reasons_count_every_failed_check_with_an_example():
     ]
 
 
+def test_the_example_is_the_row_that_fails_the_fewest_checks():
+    rows = [
+        {"value": "{cut", "reasons": ["invalid_json", "missing_warehouse_id", "missing_units"]},
+        {"value": '{"units": 2}', "reasons": ["missing_warehouse_id"]},
+    ]
+    found = {reason: ex for reason, _, ex in Q.reasons_of("events/shipments", rows)}
+    assert found == {"missing_warehouse_id": '{"units": 2}', "invalid_json": "{cut", "missing_units": "{cut"}
+
+
 def test_snapshot_reasons_only_count_the_newest_copy():
     rows = [
         {"id": 1, "total_cents": -5, "reasons": ["negative_total"], "snapshot_date": date(2026, 12, 4)},
