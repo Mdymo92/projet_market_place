@@ -17,6 +17,7 @@ from graphql import GraphQLError
 from app.core.mongo import get_database
 from app.exceptions import AppError
 from app.repositories.product_repository import ProductRepository
+from app.routers.depth_limit import depth_limit
 from app.security import Principal, current_principal
 from app.security.rbac import ANONYMOUS, CUSTOMER, allowed
 from app.services.product_service import ProductService
@@ -118,4 +119,5 @@ async def _context(request: Request, _data=None) -> dict:
     return {"request": request, "principal": principal}
 
 
-graphql_app = GraphQL(schema, context_value=_context, debug=False)
+# depth limit checked with the standard validation, before any resolver (N+1 guard, see depth_limit.py)
+graphql_app = GraphQL(schema, context_value=_context, debug=False, validation_rules=[depth_limit()])
