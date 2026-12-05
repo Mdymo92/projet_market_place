@@ -10,6 +10,13 @@ PostgreSQL extracts (raw/postgres, written by batch_postgres_to_raw):
   - latest snapshot of each day only, checks on keys, amounts and quantities
   - customer email replaced by email_hash = SHA-256(salt + normalised email), name dropped (RGPD)
   - staging/postgres/<schema>/<table>, partitioned by snapshot_date
+MongoDB catalog (raw/mongo/catalog, written by batch_mongo_to_raw):
+  - latest snapshot of each day; each document parsed with the fields of the collection validator
+    (services/catalog-service/mongo/01_catalog.js); the free `attributes` stay as JSON text and the
+    ones the analyses need become typed columns (brand, connection, weight, DPI, ...)
+  - checks from the validator (product_id, name, category, price, status, unique product_id)
+    plus the typed attributes (a weight or a DPI, when present, is a positive number)
+  - staging/mongo/catalog, partitioned by snapshot_date
 Rows that fail a check go to quarantine/... with the list of failed checks, nothing is silently dropped.
 Every run writes its counts (read, valid, quarantined, duplicates) to staging/_runs.
 
@@ -64,6 +71,28 @@ TABLE_RULES = {
     ("payments", "payments"): {"key": ["id"], "checks": {"negative_amount": "amount_cents >= 0"}},
 }
 PII_COLUMNS = {("orders", "customers"): {"hash": "email", "drop": ["email", "name"]}}
+
+# MongoDB catalog: the fields of the collection validator ($jsonSchema in 01_catalog.js). `attributes` is
+# read as its JSON text: its keys change from one product to the other (semi-structured).
+CATALOG_SCHEMA = (
+    "product_id long, name string, category string, price_cents long, status string, "
+    "tags array<string>, description string, attributes string, indexed_at string"
+)
+CATALOG_STATUSES = ["active", "inactive"]
+# attribute key in MongoDB (French, as in the shop) -> typed column of staging (name, Spark type)
+CATALOG_ATTRIBUTES = {
+    "marque": ("brand", "string"),
+    "connexion": ("connection", "string"),
+    "poids_g": ("weight_g", "double"),  # integer or decimal depending on the product
+    "dpi_max": ("dpi_max", "long"),
+    "polling_rate_hz": ("polling_rate_hz", "long"),
+    "boutons": ("buttons", "long"),
+    "capteur": ("sensor", "string"),
+    "type_capteur": ("sensor_type", "string"),
+    "prise_en_main": ("grips", "array<string>"),
+}
+# attributes that must be a positive number when the product has them
+CATALOG_POSITIVE = ["weight_g", "dpi_max", "polling_rate_hz", "buttons"]
 
 
 # ---------------------------------------------------------------- contracts
@@ -262,6 +291,68 @@ def stage_table(raw_df, schema: str, table: str, salt: str | None = None):
     return valid, rejected.withColumnRenamed("_reasons", "reasons").withColumnRenamed("ingest_date", "snapshot_date")
 
 
+def parse_catalog(raw_df):
+    """raw/mongo/catalog rows -> one column per validator field, typed attributes, lineage kept."""
+    from pyspark.sql import functions as F
+
+    doc = F.from_json("document", CATALOG_SCHEMA)
+    parsed = raw_df.withColumn("_doc", doc)
+    cols = [F.col(f"_doc.{c.split()[0]}").alias(c.split()[0]) for c in CATALOG_SCHEMA.split(", ")]
+    parsed = parsed.select(
+        *cols,
+        "mongo_id",
+        "document",
+        "_batch_id",
+        "_extracted_at",
+        "_source",
+        "ingest_date",
+    )
+    for key, (column, spark_type) in CATALOG_ATTRIBUTES.items():
+        raw_value = F.get_json_object("attributes", f"$.{key}")
+        if spark_type.startswith("array"):
+            value = F.from_json(raw_value, spark_type)
+        else:
+            value = raw_value.cast(spark_type)  # NULL when absent; also NULL when not a number (checked below)
+        parsed = parsed.withColumn(column, value).withColumn(f"_has_{column}", raw_value.isNotNull())
+    keys = F.map_keys(F.from_json("attributes", "map<string,string>"))
+    return parsed.withColumn("attribute_keys", F.coalesce(F.array_sort(keys), F.array().cast("array<string>")))
+
+
+def catalog_checks() -> dict[str, str]:
+    checks = {
+        "invalid_json": "from_json(document, 'map<string,string>') IS NOT NULL",
+        "missing_product_id": "product_id IS NOT NULL",
+        "product_id_below_1": "product_id >= 1",
+        "missing_name": "name IS NOT NULL AND trim(name) <> ''",
+        "missing_category": "category IS NOT NULL",
+        "missing_price_cents": "price_cents IS NOT NULL",
+        "negative_price": "price_cents >= 0",
+        "bad_status": f"status IN ({sql_list(CATALOG_STATUSES)})",
+    }
+    for column in CATALOG_POSITIVE:
+        checks[f"bad_{column}"] = f"NOT _has_{column} OR {column} > 0"
+    checks["duplicate_key"] = "_key_count = 1"
+    return checks
+
+
+def stage_catalog(raw_df):
+    """-> (staging rows, quarantine rows). Same rules as a PostgreSQL table: last snapshot of the day,
+    a product_id found twice in one snapshot sends both copies to quarantine."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
+
+    snapshot = parse_catalog(latest_snapshot_per_day(raw_df))
+    key_count = F.count(F.lit(1)).over(Window.partitionBy("ingest_date", "product_id"))
+    checked = with_reasons(snapshot.withColumn("_key_count", key_count), catalog_checks())
+    helpers = ["_key_count", *[f"_has_{c}" for c, _ in CATALOG_ATTRIBUTES.values()]]
+    valid, rejected = split_valid(checked.drop(*helpers))
+    valid = valid.drop("document").withColumnRenamed("ingest_date", "snapshot_date")
+    quarantine = rejected.select(
+        "mongo_id", "product_id", "document", "_batch_id", "_extracted_at", "ingest_date", "_reasons"
+    )
+    return valid, quarantine.withColumnRenamed("_reasons", "reasons").withColumnRenamed("ingest_date", "snapshot_date")
+
+
 # ---------------------------------------------------------------- IO (Delta on MinIO)
 
 
@@ -349,6 +440,22 @@ def main() -> None:
         replace_days(quarantined, f"{QUARANTINE}/postgres/{schema}/{table}", "snapshot_date", days)
         runs.append((run_id, run_at, f"postgres/{schema}/{table}", read, valid, bad, 0))
         print(f"staged postgres/{schema}/{table}: read {read}, valid {valid}, quarantined {bad}", flush=True)
+
+    catalog_path = f"{RAW}/mongo/catalog"
+    if DeltaTable.isDeltaTable(spark, catalog_path):
+        raw_df = spark.read.format("delta").load(catalog_path).where(F.col("ingest_date") >= F.lit(since))
+        staged, quarantined = stage_catalog(raw_df)
+        staged, quarantined = staged.cache(), quarantined.cache()
+        dates = staged.select("snapshot_date").union(quarantined.select("snapshot_date")).distinct()
+        days = [r[0] for r in dates.collect()]
+        read = latest_snapshot_per_day(raw_df).count()
+        valid, bad = staged.count(), quarantined.count()
+        replace_days(staged, f"{STAGING}/mongo/catalog", "snapshot_date", days)
+        replace_days(quarantined, f"{QUARANTINE}/mongo/catalog", "snapshot_date", days)
+        runs.append((run_id, run_at, "mongo/catalog", read, valid, bad, 0))
+        print(f"staged mongo/catalog: read {read}, valid {valid}, quarantined {bad}", flush=True)
+    else:
+        print("skipped mongo/catalog: not extracted yet (make lake-extract-catalog)", flush=True)
 
     spark.createDataFrame(
         runs,

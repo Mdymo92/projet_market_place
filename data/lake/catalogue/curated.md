@@ -7,7 +7,7 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | Écrites par | `staging_to_curated.py` (`make lake-curated`, troisième job de `make lake`) |
 | Mode | Réécriture complète de chaque table à chaque lancement, à partir de staging (petits volumes) |
 | Responsable | Ilyes |
-| Si une source manque | Sans les copies PostgreSQL en staging, le job s'arrête en erreur. Sans clics ou sans expéditions, `sessions` ou `shipments` ne sont simplement pas construites |
+| Si une source manque | Sans les copies PostgreSQL en staging, le job s'arrête en erreur. Sans clics, sans expéditions ou sans catalogue MongoDB, `sessions`, `shipments` ou `products` ne sont simplement pas construites |
 
 ## `curated/orders`
 
@@ -134,3 +134,33 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | `units` | long | Unités |
 | `occurred_at` | timestamp | Heure de l'étape (UTC) |
 | `shipment_date` | date | Jour de Paris de l'étape |
+
+## `curated/products`
+
+| | |
+| --- | --- |
+| Contenu | Le catalogue produits dans son état actuel : la dimension produit du lake, venue de MongoDB |
+| Une ligne = | Un produit |
+| Sources | Dernière copie de `staging/mongo/catalog` |
+| Partition | `snapshot_date` (une seule partition : la dernière copie) |
+| Clé | `product_id` |
+| Lue par | `curated_to_consumption.py` → `consumption/sales_by_category_daily` et les noms de `consumption/top_products_daily` |
+| Historique | Une seule version. L'historique des prix et des caractéristiques reste en staging (une copie par jour) et en raw (une copie par lancement) |
+| Données personnelles | Aucune |
+| Règles | `is_active` est vrai pour un produit `active` ; un produit archivé (`inactive`) reste dans la table pour que les ventes passées gardent leur catégorie |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `product_id` | long | Identifiant produit, le lien avec `curated/order_lines` et `curated/stock_daily` |
+| `name`, `category`, `brand`, `connection` | string | Nom, catégorie, marque, filaire ou sans fil |
+| `price_cents` | long | Prix actuel en centimes |
+| `status` | string | `active` ou `inactive` |
+| `is_active` | boolean | Vrai si le produit est en vente |
+| `weight_g` | double | Poids en grammes (vide si inconnu) |
+| `dpi_max`, `polling_rate_hz`, `buttons` | long | Caractéristiques techniques (vides si inconnues) |
+| `sensor`, `sensor_type` | string | Capteur et type de capteur |
+| `grips` | array&lt;string&gt; | Prises en main |
+| `tags` | array&lt;string&gt; | Mots-clés |
+| `attributes` | string | Toutes les caractéristiques en JSON |
+| `attribute_keys` | array&lt;string&gt; | Les clés présentes dans `attributes` |
+| `snapshot_date` | date | Jour UTC de la copie utilisée |

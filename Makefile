@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt ui ui-test backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt ui ui-test backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -37,6 +37,9 @@ catalog: ## Rebuild the gaming mouse catalog and seed data from data/sources
 lake-extract: ## Spark batch: copy the PostgreSQL business tables into the lake raw zone
 	$(COMPOSE) --profile data --profile batch run --rm spark-batch
 
+lake-extract-catalog: ## Spark batch: copy the MongoDB product catalog into the lake raw zone (user analytics_reader)
+	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw
+
 lake-staging: ## Spark batch: raw -> staging (typed, deduplicated, email hashed), bad rows -> quarantine
 	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging $(args)
 
@@ -46,7 +49,7 @@ lake-curated: ## Spark batch: staging -> curated (orders, lines, stock per day, 
 lake-consumption: ## Spark batch: curated -> consumption (KPI tables read by the Dashboard API)
 	$(COMPOSE) --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption
 
-lake: lake-extract lake-staging lake-curated lake-consumption ## Whole lake batch chain, in order
+lake: lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption ## Whole lake batch chain, in order
 
 black-friday: ## Demo: 90 s of black friday traffic (x10), the streaming job raises order_spike alerts
 	$(COMPOSE) --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator
