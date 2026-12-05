@@ -135,6 +135,21 @@ Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]'))
 $raw = Run 'files in lake raw zone' { docker compose --profile data run --rm --no-deps minio-init ls raw }
 Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
 
+Log "`n### Data quality: bad messages sent to Kafka on purpose (docs/qualite-donnees.md)"
+# 3 messages that break the shipment contract, and one real message delivered twice (Kafka is at least once):
+# raw_to_staging must put the 3 in quarantine with their reasons and drop the copy, without losing a row
+$kt = '/opt/kafka/bin'
+$nowIso = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$real = ((docker compose exec -T kafka "$kt/kafka-console-consumer.sh" --bootstrap-server localhost:9092 --topic shipments --from-beginning --max-messages 1 --timeout-ms 30000 2>$null) | Select-Object -First 1)
+$bad = @(
+    '{"event_id": "smoke-broken-json", "event_type": ',
+    ('{"event_id": "' + [guid]::NewGuid() + '", "event_type": "shipment_lost", "occurred_at": "' + $nowIso + '", "producer": "smoke-test", "payload": {"shipment_id": "smoke-1", "order_id": 1, "warehouse_id": 1, "units": 0}}'),
+    ('{"event_id": "' + [guid]::NewGuid() + '", "event_type": "shipment_shipped", "occurred_at": "' + $nowIso + '", "producer": "smoke-test", "payload": {"shipment_id": "smoke-2", "order_id": 1, "units": 2}}'),
+    $real
+)
+$bad | docker compose exec -T kafka "$kt/kafka-console-producer.sh" --bootstrap-server localhost:9092 --topic shipments 2>&1 | Out-Null
+Check 'a real shipment message read back to send it twice' ([bool]("$real" -match '"event_id"')) $true
+
 $jobs = [ordered]@{}
 Log "`n### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
 $sw = [Diagnostics.Stopwatch]::StartNew(); $batch = (Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }) -join "`n"; $jobs['batch_postgres_to_raw'] = [int]$sw.Elapsed.TotalSeconds
@@ -158,6 +173,7 @@ Check '60 orders staged, none quarantined' (Staged 'postgres/orders/orders') 're
 Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, valid 594, quarantined 0'
 Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
 Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'events/clicks'), 'quarantined \d+').Value) 'quarantined 0'
+Check 'the 3 bad shipments in quarantine, the copy dropped' ([regex]::Match($stage, 'staged events/shipments: .*?(quarantined \d+, duplicates \d+)').Groups[1].Value) 'quarantined 3, duplicates 1'
 
 Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
 $sw = [Diagnostics.Stopwatch]::StartNew(); $cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"; $jobs['staging_to_curated'] = [int]$sw.Elapsed.TotalSeconds
@@ -169,6 +185,16 @@ Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consump
 Check 'every product sold is in the MongoDB catalog' ([regex]::Match($con, 'order lines vs catalog: (\d+)').Groups[1].Value) '0'
 $pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
 Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
+
+Log "`n### Data quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)"
+# the report has accents: send and read UTF-8 (Windows PowerShell defaults to ASCII for native pipes)
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$quality = (Get-Content -Raw -Encoding UTF8 data/lake/tools/lake_quality.py | docker compose exec -T dashboard-api python - --check 2>&1 | Out-String)
+$qualityRc = $LASTEXITCODE
+Log $quality
+Check 'quality report: every objective met' ("$qualityRc " + [regex]::Match($quality, 'Objectifs atteints : \d+/\d+').Value) '0 Objectifs atteints : 5/5'
+$missing = @('invalid_json', 'unknown_event_type', 'units_below_1', 'missing_warehouse_id') | Where-Object { $quality -notmatch [regex]::Escape("events/shipments`` | ``$_``") }
+Check 'quality report lists the reasons of the bad shipments' ("$missing" -eq '') $true
 
 Log "`n### Dashboard API on the lake (tabs 1 and 4)"
 function Login([string]$mail, [string]$pw) { $r = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""$mail"",""password"":""$pw""}"); @{ Authorization = 'Bearer ' + ($r.body | ConvertFrom-Json).access_token } }

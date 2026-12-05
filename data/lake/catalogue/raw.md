@@ -195,7 +195,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | Écrite par | `batch_postgres_to_raw.py`, ajout à la fin de chaque lancement, même si une table a échoué |
 | Partition | Aucune |
 | Clé | (`batch_id`, `schema`, `table`) |
-| Lue par | `data/lake/tools/lake_perf.py` (débit de chaque extraction, voir `docs/performance.md`) ; le rapport qualité s'en servira |
+| Lue par | `data/lake/tools/lake_perf.py` (débit de chaque extraction, voir `docs/performance.md`) |
 | Historique | Tout est gardé |
 | Données personnelles | Aucune |
 
@@ -245,7 +245,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | Écrite par | `batch_mongo_to_raw.py`, ajout à la fin de chaque lancement, même en cas d'échec |
 | Partition | Aucune |
 | Clé | (`batch_id`, `collection`) |
-| Lue par | `data/lake/tools/lake_perf.py` (débit de l'extraction, voir `docs/performance.md`) ; le rapport qualité s'en servira |
+| Lue par | `data/lake/tools/lake_perf.py` (débit de l'extraction, voir `docs/performance.md`) |
 | Historique | Tout est gardé |
 | Données personnelles | Aucune |
 
