@@ -18,8 +18,9 @@ MongoDB catalog (raw/mongo/catalog, written by batch_mongo_to_raw):
     plus the typed attributes (a weight or a DPI, when present, is a positive number)
   - staging/mongo/catalog, partitioned by snapshot_date
 Rows that fail a check go to quarantine/... with the list of failed checks, nothing is silently dropped.
-Every run writes its counts (read, valid, quarantined, duplicates) and the time each dataset took
-to staging/_runs (the throughput indicator of docs/performance.md).
+Every run writes its counts (read, valid, quarantined, duplicates, written) and the time each dataset took
+to staging/_runs: the base of the quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)
+and of the throughput indicator of docs/performance.md.
 
 Run: make lake-staging   (optional: --since YYYY-MM-DD, default: the last 2 days of raw)
 The transform functions take and return DataFrames: data/spark/tests runs them on a local Spark.
@@ -355,6 +356,13 @@ def stage_catalog(raw_df):
     return valid, quarantine.withColumnRenamed("_reasons", "reasons").withColumnRenamed("ingest_date", "snapshot_date")
 
 
+def counts(read: int, valid: int, quarantined: int, duplicates: int, written: int) -> str:
+    """One dataset line of the job log; the smoke test reads 'read N, valid N, quarantined N' at its start.
+    read = valid + quarantined + duplicates; written = rows actually added to staging (an event read again by the
+    next run is valid again but not written twice; a snapshot replaces the copy of its day, so written = valid)."""
+    return f"read {read}, valid {valid}, quarantined {quarantined}, duplicates {duplicates}, written {written}"
+
+
 def timing(seconds: float, rows: int) -> str:
     """' in 1.2s (500 rows/s)': appended to each dataset line, read by the smoke test and docs/performance.md."""
     rate = rows / seconds if seconds > 0 else 0.0
@@ -370,15 +378,18 @@ def since_date(argv: list[str], today: date) -> date:
     return today - timedelta(days=int(os.getenv("LAKE_SINCE_DAYS", "2")) - 1)
 
 
-def merge_new(spark, df, path: str, keys: list[str], partition: str) -> None:
-    """Insert rows whose key is not in the table yet: a rerun adds nothing twice."""
+def merge_new(spark, df, path: str, keys: list[str], partition: str) -> int:
+    """Insert rows whose key is not in the table yet: a rerun adds nothing twice. Returns the rows inserted."""
     from delta.tables import DeltaTable
 
     if not DeltaTable.isDeltaTable(spark, path):
         df.write.format("delta").partitionBy(partition).save(path)
-        return
+        return df.count()
     cond = " AND ".join(f"t.`{k}` = s.`{k}`" for k in keys)
-    DeltaTable.forPath(spark, path).alias("t").merge(df.alias("s"), cond).whenNotMatchedInsertAll().execute()
+    table = DeltaTable.forPath(spark, path)
+    table.alias("t").merge(df.alias("s"), cond).whenNotMatchedInsertAll().execute()
+    metrics = table.history(1).collect()[0]["operationMetrics"] or {}
+    return int(metrics.get("numTargetRowsInserted", 0))
 
 
 def replace_days(df, path: str, partition: str, days: list) -> None:
@@ -418,8 +429,7 @@ def main() -> None:
             staged, quarantined = stage_events(raw_df, load_contract(contract_name), topic)
             staged, quarantined = staged.cache(), quarantined.cache()
             valid, bad = staged.count(), quarantined.count()
-            if valid:
-                merge_new(spark, staged, f"{STAGING}/events/{topic}", ["event_id"], "event_date")
+            written = merge_new(spark, staged, f"{STAGING}/events/{topic}", ["event_id"], "event_date") if valid else 0
             if bad:
                 merge_new(
                     spark,
@@ -429,11 +439,10 @@ def main() -> None:
                     "ingest_date",
                 )
             seconds = time.monotonic() - start
-            runs.append((run_id, run_at, f"events/{topic}", read, valid, bad, read - valid - bad, round(seconds, 2)))
-            print(
-                f"staged events/{topic}: read {read}, valid {valid}, quarantined {bad}" + timing(seconds, read),
-                flush=True,
-            )
+            dupes = read - valid - bad
+            runs.append((run_id, run_at, f"events/{topic}", read, valid, bad, dupes, written, round(seconds, 2)))
+            line = f"staged events/{topic}: " + counts(read, valid, bad, dupes, written)
+            print(line + timing(seconds, read), flush=True)
             raw_df.unpersist()
 
     salt = os.getenv("LAKE_HASH_SALT")
@@ -453,8 +462,8 @@ def main() -> None:
         replace_days(staged, f"{STAGING}/postgres/{schema}/{table}", "snapshot_date", days)
         replace_days(quarantined, f"{QUARANTINE}/postgres/{schema}/{table}", "snapshot_date", days)
         seconds = time.monotonic() - start
-        runs.append((run_id, run_at, f"postgres/{schema}/{table}", read, valid, bad, 0, round(seconds, 2)))
-        line = f"staged postgres/{schema}/{table}: read {read}, valid {valid}, quarantined {bad}"
+        runs.append((run_id, run_at, f"postgres/{schema}/{table}", read, valid, bad, 0, valid, round(seconds, 2)))
+        line = f"staged postgres/{schema}/{table}: " + counts(read, valid, bad, 0, valid)
         print(line + timing(seconds, read), flush=True)
 
     catalog_path = f"{RAW}/mongo/catalog"
@@ -470,18 +479,18 @@ def main() -> None:
         replace_days(staged, f"{STAGING}/mongo/catalog", "snapshot_date", days)
         replace_days(quarantined, f"{QUARANTINE}/mongo/catalog", "snapshot_date", days)
         seconds = time.monotonic() - start
-        runs.append((run_id, run_at, "mongo/catalog", read, valid, bad, 0, round(seconds, 2)))
-        print(
-            f"staged mongo/catalog: read {read}, valid {valid}, quarantined {bad}" + timing(seconds, read), flush=True
-        )
+        runs.append((run_id, run_at, "mongo/catalog", read, valid, bad, 0, valid, round(seconds, 2)))
+        print("staged mongo/catalog: " + counts(read, valid, bad, 0, valid) + timing(seconds, read), flush=True)
     else:
         print("skipped mongo/catalog: not extracted yet (make lake-extract-catalog)", flush=True)
 
     spark.createDataFrame(
         runs,
         "run_id string, run_at timestamp, dataset string, rows_read long, rows_valid long, "
-        "rows_quarantined long, duplicates_dropped long, seconds double",
-    ).write.format("delta").mode("append").option("mergeSchema", "true").save(RUNS_PATH)  # seconds: added 2026-12-05
+        "rows_quarantined long, duplicates_dropped long, rows_written long, seconds double",
+    ).write.format("delta").mode("append").option("mergeSchema", "true").save(
+        RUNS_PATH
+    )  # 2026-12-05: +seconds, rows_written
     print(f"run {run_id}: {len(runs)} datasets staged since {since}", flush=True)
     spark.stop()
 
