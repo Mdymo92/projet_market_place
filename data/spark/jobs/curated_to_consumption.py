@@ -12,6 +12,8 @@ Every amount stays in integer cents; rates are between 0 and 1. Rebuilt on every
 Run: make lake-consumption   (after make lake-curated)
 """
 
+import time
+
 CURATED = "s3a://curated"
 CONSUMPTION = "s3a://consumption"
 NEAR_SATURATION = 0.9  # same rule as the stock service (GET /v1/warehouses)
@@ -180,12 +182,13 @@ def main() -> None:
         return spark.read.format("delta").load(path) if DeltaTable.isDeltaTable(spark, path) else None
 
     def save(df, name):
+        start = time.monotonic()
         df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy(TABLES[name]).save(
             f"{CONSUMPTION}/{name}"
         )
-        print(
-            f"consumption {name}: {spark.read.format('delta').load(f'{CONSUMPTION}/{name}').count()} rows", flush=True
-        )
+        seconds = time.monotonic() - start
+        rows = spark.read.format("delta").load(f"{CONSUMPTION}/{name}").count()
+        print(f"consumption {name}: {rows} rows in {seconds:.1f}s", flush=True)
 
     orders, lines, stock = curated("orders"), curated("order_lines"), curated("stock_daily")
     if orders is None or lines is None or stock is None:
