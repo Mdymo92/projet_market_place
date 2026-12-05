@@ -69,3 +69,23 @@ Une table par table PostgreSQL, avec les colonnes de la table de staging corresp
 | `snapshot_date` | date | Jour UTC de la copie |
 
 Les contraintes de PostgreSQL (clés primaires, `CHECK`) empêchent déjà la plupart de ces erreurs à la source : avec les données actuelles, ces tables restent vides. Les contrôles sont là pour le jour où une source change sans prévenir.
+
+## MongoDB : `quarantine/mongo/catalog`
+
+| | |
+| --- | --- |
+| Contenu | Les documents produits refusés de la dernière copie de chaque jour, avec leur texte JSON complet pour les rejouer une fois corrigés |
+| Une ligne = | Un document refusé, dans la copie d'un jour |
+| Mode | Les jours traités sont réécrits (`replaceWhere` sur `snapshot_date`), comme en staging |
+| Partition | `snapshot_date` |
+| Contrôles possibles | Ceux de [`staging/mongo/catalog`](staging.md) : `invalid_json`, `missing_product_id`, `product_id_below_1`, `missing_name`, `missing_category`, `missing_price_cents`, `negative_price`, `bad_status`, `bad_weight_g`, `bad_dpi_max`, `bad_polling_rate_hz`, `bad_buttons`, `duplicate_key` |
+| Données personnelles | Aucune |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `mongo_id` | string | `_id` MongoDB |
+| `product_id` | long | Identifiant produit (vide s'il manque) |
+| `document` | string | Le document entier en JSON, tel qu'en raw |
+| `_batch_id`, `_extracted_at` | | Traçabilité de l'extraction |
+| `reasons` | array&lt;string&gt; | Les contrôles ratés |
+| `snapshot_date` | date | Jour UTC de la copie |

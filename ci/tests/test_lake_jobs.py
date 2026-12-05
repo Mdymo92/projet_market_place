@@ -67,3 +67,25 @@ def test_jobs_run_on_the_python_of_the_spark_image(job):
     source = job.read_text(encoding="utf-8")
     assert not re.search(r"from datetime import .*\bUTC\b|datetime\.UTC", source)
     assert not re.search(r"^type \w+ =", source, re.MULTILINE)
+
+
+mongo = load("batch_mongo_to_raw")
+MONGO_READER = (ROOT / "services/catalog-service/mongo/02_analytics_reader.js").read_text(encoding="utf-8")
+
+
+def test_mongo_extract_uses_a_read_only_user():
+    assert 'roles: [{ role: "read", db: "market" }]' in MONGO_READER
+    assert "readWrite" not in MONGO_READER
+    assert "process.env.ANALYTICS_DB_PASSWORD" in MONGO_READER  # no password in the script
+    assert "analytics_reader:" in mongo.mongo_uri({"ANALYTICS_DB_PASSWORD": "x"})
+
+
+def test_mongo_extract_lands_in_the_raw_zone_and_skips_technical_collections():
+    assert mongo.raw_path("catalog") == "s3a://raw/mongo/catalog"
+    assert mongo.RUNS_PATH.startswith("s3a://raw/")
+    assert "counters" not in mongo.COLLECTIONS
+
+
+def test_spark_has_the_mongodb_connector():
+    conf = (ROOT / "data/spark/spark-defaults.conf").read_text(encoding="utf-8")
+    assert "org.mongodb.spark:mongo-spark-connector_2.12:" in conf

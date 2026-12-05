@@ -21,15 +21,26 @@ PG = [
     "payments/payments",
 ]
 TOPICS = ["clicks", "orders", "payments", "inventory", "shipments", "product_updated"]
-CONSUMPTION = ["kpis_daily", "orders_hourly", "warehouse_fill_daily", "top_products_daily", "realtime_kpis", "alerts"]
+CONSUMPTION = [
+    "kpis_daily",
+    "orders_hourly",
+    "warehouse_fill_daily",
+    "top_products_daily",
+    "sales_by_category_daily",
+    "realtime_kpis",
+    "alerts",
+]
 TABLES = [
     "raw/events",
     *[f"raw/postgres/{t}" for t in PG],
     "raw/postgres/_runs",
+    "raw/mongo/catalog",
+    "raw/mongo/_runs",
     *[f"{zone}/events/{t}" for zone in ("staging", "quarantine") for t in TOPICS],
     *[f"{zone}/postgres/{t}" for zone in ("staging", "quarantine") for t in PG],
+    *[f"{zone}/mongo/catalog" for zone in ("staging", "quarantine")],
     "staging/_runs",
-    *[f"curated/{t}" for t in ("orders", "order_lines", "stock_daily", "sessions", "shipments")],
+    *[f"curated/{t}" for t in ("orders", "order_lines", "stock_daily", "sessions", "shipments", "products")],
     *[f"consumption/{t}" for t in CONSUMPTION],
 ]
 

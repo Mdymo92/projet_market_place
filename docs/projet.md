@@ -42,7 +42,7 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 - **curated :** commandes, lignes de commande, stock par jour, sessions des visiteurs, expéditions.
 - **consumption :** KPI par jour, commandes par heure, remplissage des entrepôts, top produits.
 - Les totaux du lake sont comparés à ceux de PostgreSQL à chaque test complet : ils sont identiques.
-- **Catalogue de données :** une fiche par table du lake (50 tables, 5 zones) dans `data/lake/catalogue/` : contenu, grain, source, job, partition, colonnes, contrôles, données personnelles, qui la lit. Un test vérifie que chaque table écrite par un job a sa fiche.
+- **Catalogue de données :** une fiche par table du lake (56 tables, 5 zones) dans `data/lake/catalogue/` : contenu, grain, source, job, partition, colonnes, contrôles, données personnelles, qui la lit. Un test vérifie que chaque table écrite par un job a sa fiche.
 
 ### Volet 4 : temps réel
 

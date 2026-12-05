@@ -208,3 +208,53 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | `rows` | long | Lignes écrites dans le lake pour ce lancement, comptées dans le lake lui-même |
 | `seconds` | double | Durée de l'extraction de la table |
 | `status` | string | `ok`, ou `failed: <erreur>` (le job finit alors en erreur, sans arrêter les autres tables) |
+
+## `raw/mongo/catalog`
+
+| | |
+| --- | --- |
+| Contenu | Le catalogue produits de MongoDB (collection `market.catalog`), document par document, tel qu'il a été lu |
+| Une ligne = | Un document produit, dans une copie |
+| Source | `market.catalog` (Philip), validateur `$jsonSchema` de `services/catalog-service/mongo/01_catalog.js` |
+| Écrite par | `batch_mongo_to_raw.py`, `make lake-extract-catalog` (deuxième job de `make lake`). Lecture par le connecteur MongoDB Spark (10.4) avec l'utilisateur en lecture seule `analytics_reader` (rôle `read` sur la base `market`, `services/catalog-service/mongo/02_analytics_reader.js`) |
+| Mode | Ajout : chaque lancement ajoute une copie complète de la collection, marquée par son `_batch_id` |
+| Partition | `ingest_date` |
+| Clé | (`product_id`, `_batch_id`) |
+| Lue par | `raw_to_staging.py`, qui garde la dernière copie de chaque jour |
+| Historique | Toutes les copies sont gardées : on peut retrouver le prix ou les caractéristiques d'un produit à n'importe quelle date d'extraction |
+| Pas copiée, exprès | La collection `counters` (compteur technique des `product_id`) |
+| Données personnelles | Aucune |
+| Pourquoi du JSON | Les caractéristiques (`attributes`) changent d'une souris à l'autre : pas de câble sur une souris sans fil, un poids entier ou décimal, des clés absentes. Garder le document entier en texte JSON veut dire que le schéma de la table raw ne change jamais quand un produit reçoit une nouvelle caractéristique, et que rien n'est perdu. La structure n'est lue qu'en staging |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `mongo_id` | string | `_id` MongoDB (ObjectId en hexadécimal) |
+| `product_id` | long | Identifiant produit, le lien avec PostgreSQL (`order_items`, `stock`) |
+| `document` | string | Le document entier en JSON (sans `_id`) : `name`, `category`, `price_cents`, `status`, `tags`, `description`, `attributes` imbriqués, `indexed_at` |
+| `_batch_id` | string | Identifiant (UUID) du lancement d'extraction |
+| `_extracted_at` | timestamp | Heure UTC de l'extraction |
+| `_source` | string | `mongo:market.catalog` |
+| `ingest_date` | date | Jour UTC de `_extracted_at` |
+
+## `raw/mongo/_runs`
+
+| | |
+| --- | --- |
+| Contenu | Le journal des extractions MongoDB : combien de documents, en combien de temps, et si l'extraction a échoué |
+| Une ligne = | Une collection extraite lors d'un lancement |
+| Écrite par | `batch_mongo_to_raw.py`, ajout à la fin de chaque lancement, même en cas d'échec |
+| Partition | Aucune |
+| Clé | (`batch_id`, `collection`) |
+| Lue par | Personne pour l'instant ; le rapport qualité et la mesure des performances s'en serviront |
+| Historique | Tout est gardé |
+| Données personnelles | Aucune |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `batch_id` | string | Lancement, le même que `_batch_id` dans `raw/mongo/catalog` |
+| `extracted_at` | timestamp | Heure UTC du lancement |
+| `database` | string | Base MongoDB (`market`) |
+| `collection` | string | Collection (`catalog`) |
+| `rows` | long | Documents écrits dans le lake pour ce lancement, comptés dans le lake lui-même |
+| `seconds` | double | Durée de l'extraction |
+| `status` | string | `ok`, ou `failed: <erreur>` (le job finit alors en erreur) |
