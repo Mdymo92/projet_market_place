@@ -40,6 +40,7 @@ const outOfStock = new Counter('orders_out_of_stock');
 const replays = new Counter('orders_replayed');
 const unexpected = new Counter('unexpected_responses');
 const quota429 = new Counter('gateway_429');
+const quotaLeft = new Trend('gateway_quota_remaining');  // X-RateLimit-Remaining-Minute sent by Kong
 
 export const options = {
   scenarios: {
@@ -111,6 +112,7 @@ export function order(data) {
     replays.add(1);
     if (!check(again, { 'same key -> same order (200)': (a) => a.status === 200 && a.json('id') === res.json('id') })) {
       unexpected.add(1, { reason: 'replay' });
+      console.error(`replay of ${key} -> ${again.status} ${again.body} (first answer: order ${res.json('id')})`);
     }
   }
 }
@@ -126,8 +128,13 @@ export function read(data) {
 
 export function quota(data) {
   const res = http.get(`${GW}/v1/orders?limit=1`, headers(data.token));
+  const left = res.headers['X-Ratelimit-Remaining-Minute'];
+  if (left !== undefined) quotaLeft.add(parseInt(left, 10));
   if (res.status === 429) quota429.add(1);
-  else if (res.status !== 200) unexpected.add(1, { reason: `gateway ${res.status}` });
+  else if (res.status !== 200) {
+    unexpected.add(1, { reason: `gateway ${res.status}` });
+    console.error(`GET /v1/orders through Kong -> ${res.status} ${res.body}`);
+  }
 }
 
 export function handleSummary(data) {
@@ -142,7 +149,8 @@ export function handleSummary(data) {
       `max ${m('saga_duration', 'max').toFixed(0)} ms`,
     `throughput: ${(m('orders_paid', 'count') + m('orders_payment_failed', 'count') + m('orders_out_of_stock', 'count')) /
       (parseInt(DURATION, 10) || 60)} orders/s`,
-    `gateway quota: ${m('gateway_429', 'count')} answers 429 out of 700 calls`,
+    `gateway quota: ${m('gateway_429', 'count')} answers 429 out of 700 calls ` +
+      `(lowest X-RateLimit-Remaining-Minute seen: ${data.metrics.gateway_quota_remaining ? m('gateway_quota_remaining', 'min') : 'no header'})`,
     `thresholds: ${Object.entries(data.metrics).filter(([, v]) => v.thresholds)
       .map(([k, v]) => `${k} ${Object.values(v.thresholds).every((t) => t.ok) ? 'ok' : 'FAILED'}`).join(', ')}`,
   ];
