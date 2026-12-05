@@ -134,6 +134,19 @@ RAW=$($LAKE_LS 2>&1)
 echo "$RAW" | head -8 >> "$REPORT"
 check "Spark wrote Delta files in raw" "$(echo "$RAW" | grep -q _delta_log && echo true || echo false)" true
 
+log ""; log "### Data quality: bad messages sent to Kafka on purpose (docs/qualite-donnees.md)"
+# 3 messages that break the shipment contract, and one real message delivered twice (Kafka is at least once):
+# raw_to_staging must put the 3 in quarantine with their reasons and drop the copy, without losing a row
+KT="docker compose exec -T kafka /opt/kafka/bin"
+NOW_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+REAL=$($KT/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic shipments --from-beginning --max-messages 1 --timeout-ms 30000 2>/dev/null | head -1)
+printf '%s\n' \
+  '{"event_id": "smoke-broken-json", "event_type": ' \
+  "{\"event_id\": \"$(python3 -c 'import uuid;print(uuid.uuid4())')\", \"event_type\": \"shipment_lost\", \"occurred_at\": \"$NOW_ISO\", \"producer\": \"smoke-test\", \"payload\": {\"shipment_id\": \"smoke-1\", \"order_id\": 1, \"warehouse_id\": 1, \"units\": 0}}" \
+  "{\"event_id\": \"$(python3 -c 'import uuid;print(uuid.uuid4())')\", \"event_type\": \"shipment_shipped\", \"occurred_at\": \"$NOW_ISO\", \"producer\": \"smoke-test\", \"payload\": {\"shipment_id\": \"smoke-2\", \"order_id\": 1, \"units\": 2}}" \
+  "$REAL" | $KT/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic shipments >> "$REPORT" 2>&1
+check "a real shipment message read back to send it twice" "$(echo "$REAL" | grep -q '"event_id"' && echo true || echo false)" true
+
 log ""; log "### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
 T=$SECONDS; BATCH=$(docker compose --profile data --profile batch run --rm spark-batch 2>&1); JOB_S+=("batch_postgres_to_raw $((SECONDS - T))")
 echo "$BATCH" | grep -E "extracted|failed|tables extracted|Error" >> "$REPORT"
@@ -160,6 +173,7 @@ check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "r
 check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, valid 594, quarantined 0"
 check "50 customers staged (email hashed)" "$(staged postgres/orders/customers)" "read 50, valid 50, quarantined 0"
 check "generator clicks pass every contract check" "$(staged events/clicks | grep -oE 'quarantined [0-9]+')" "quarantined 0"
+check "the 3 bad shipments in quarantine, the copy dropped" "$(echo "$STAGE" | grep -oE '^staged events/shipments: .*' | grep -oE 'quarantined [0-9]+, duplicates [0-9]+')" "quarantined 3, duplicates 1"
 check "clicks staged" "$(staged events/clicks | grep -qE 'valid [1-9]' && echo true || echo false)" true
 STG=$(docker compose --profile data run --rm --no-deps minio-init ls staging 2>&1)
 check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do echo "$STG" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
@@ -179,6 +193,12 @@ PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -
 check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
 check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+
+log ""; log "### Data quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)"
+QUALITY=$(docker compose exec -T dashboard-api python - --check < data/lake/tools/lake_quality.py 2>&1); QUALITY_RC=$?
+echo "$QUALITY" | tee -a "$REPORT"
+check "quality report: every objective met" "$QUALITY_RC $(echo "$QUALITY" | grep -oE 'Objectifs atteints : [0-9]+/[0-9]+')" "0 Objectifs atteints : 5/5"
+check "quality report lists the reasons of the bad shipments" "$(for r in invalid_json unknown_event_type units_below_1 missing_warehouse_id; do echo "$QUALITY" | grep -q "events/shipments\` | \`$r\`" || echo "missing $r"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
 # the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)

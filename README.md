@@ -101,7 +101,7 @@ Inside each Python service:
 | Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
 | Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
 | Data catalog: one sheet per lake table, in French (`data/lake/catalogue/`) | done, checked by `ci/tests/test_data_catalog.py` |
-| Quality report | TODO |
+| Data quality: rules per table, objectives, report built from the lake (`docs/qualite-donnees.md`, `data/lake/tools/lake_quality.py`, smoke test sends bad messages on purpose) | done, checked by the smoke test |
 | UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
 | UI tabs 2, 3, 5 | TODO |
 
