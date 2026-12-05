@@ -100,7 +100,6 @@ check "GET /v1/orders as customer -> 200" "$(code GET $GW/v1/orders?customer_id=
 check "customer only gets their own 3 orders" "$(python3 -c 'import json;o=json.load(open("/tmp/smoke_body"));print(len(o), sorted({x["customer_id"] for x in o}))' 2>/dev/null)" "3 [36]"
 check "GET another customer's order as customer -> 403" "$(code GET $GW/v1/orders/$OTHER "$CUS")" 403
 check "POST /v1/orders for another customer -> 403" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0002" -- '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}')" 403
-check "POST /v1/orders as customer passes RBAC (501 = Saga not written yet)" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0003" -- '{"items":[{"product_id":1,"quantity":1}]}')" 501
 check "GET /v1/warehouses as customer -> 403" "$(code GET $GW/v1/warehouses "$CUS")" 403
 check "GET /v1/dashboard/summary as customer -> 403" "$(code GET $GW/v1/dashboard/summary "$CUS")" 403
 
@@ -307,6 +306,82 @@ check "all service targets up" "$DOWN" 0
 # tab 5 reads the same Prometheus through the Dashboard API (admin only)
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 check "services health as admin: 6 services, none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "6 [True]"
+
+# ---------------------------------------------------------------- 4. Saga, load, failures
+# After the lake checks on purpose: they count the 60 seed orders.
+log ""; log "### Order Saga (reserve stock -> pay -> confirm, or compensate)"
+ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD"); LOG=$(login logistics@market.local "$SEED_LOGISTICS_PASSWORD")
+CUS=$(login client36@example.com "$SEED_CUSTOMER_PASSWORD"); A=$(login analyst@market.local "$SEED_ANALYST_PASSWORD")
+PSQL="docker compose exec -T postgres psql -U $POSTGRES_USER -d market -tA"
+stock_of() { $PSQL -c "SELECT sum(quantity) FROM inventory.stock WHERE product_id = $1" | tr -d '\r '; }
+field() { python3 -c "import json;print(json.load(open('/tmp/smoke_body')).get('$1'))" 2>/dev/null; }
+saga_of() { code GET "$GW/v1/orders/$1" "$ADM" > /dev/null; python3 -c 'import json;print(" ".join(s["step"] + ":" + s["outcome"] for s in json.load(open("/tmp/smoke_body"))["saga"]))' 2>/dev/null; }
+S1=$(stock_of 1)
+check "customer places their own order -> 201" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0003" -- '{"items":[{"product_id":1,"quantity":2}]}')" 201
+O1=$(field id)
+check "the order is paid, for customer 36, at the catalog price" "$(field status) $(field customer_id) $(field total_cents)" "paid 36 7998"
+check "Saga trace: reserve, pay, confirm" "$(saga_of "$O1")" "reserve_stock:ok pay:ok confirm:ok"
+check "stock of product 1 went down by 2" "$(( S1 - $(stock_of 1) ))" 2
+check "same Idempotency-Key again -> 200, same order" "$(code POST $GW/v1/orders "$CUS" "Idempotency-Key: smoke-0003" -- '{"items":[{"product_id":1,"quantity":2}]}') $(field id)" "200 $O1"
+check "stock not taken twice" "$(( S1 - $(stock_of 1) ))" 2
+S11=$(stock_of 11)
+check "order above 200 EUR -> 201 payment_failed" "$(code POST $GW/v1/orders "$ADM" "Idempotency-Key: smoke-0004" -- '{"customer_id":5,"items":[{"product_id":11,"quantity":2}]}') $(field status)" "201 payment_failed"
+O2=$(field id)
+check "Saga trace: reserve, payment refused, stock released (compensation)" "$(saga_of "$O2")" "reserve_stock:ok pay:failed release_stock:compensated"
+check "stock of product 11 back to where it was" "$(stock_of 11)" "$S11"
+check "more than the stock -> 409, order cancelled" "$(code POST $GW/v1/orders "$ADM" "Idempotency-Key: smoke-0005" -- '{"customer_id":5,"items":[{"product_id":2,"quantity":20},{"product_id":2,"quantity":20},{"product_id":2,"quantity":20},{"product_id":2,"quantity":20}]}')" 409
+check "payments of the refused order, as analyst -> 1 failed payment" "$(code GET "$GW/v1/payments?order_id=$O2" "$A" > /dev/null; python3 -c 'import json;print(",".join(p["status"] + ":" + str(p["failure_reason"]) for p in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" "failed:amount_above_limit"
+sleep 5
+OFFS() { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic "$1" 2>/dev/null | awk -F: '{s += $3} END {print s + 0}'; }
+check "order, payment and stock events are in Kafka" "$([ "$(OFFS orders)" -ge 5 ] && [ "$(OFFS payments)" -ge 2 ] && [ "$(OFFS inventory)" -ge 3 ] && echo true || echo "false (orders $(OFFS orders), payments $(OFFS payments), inventory $(OFFS inventory))")" true
+TR=$(curl -s --max-time 15 "http://localhost:16686/api/traces?service=orders-service&limit=200&lookback=1h")
+check "Jaeger has the Saga spans (orders -> stock, payment)" "$(echo "$TR" | python3 -c 'import json,sys;ops={s["operationName"] for t in json.load(sys.stdin)["data"] for s in t["spans"]};print(all(o in ops for o in ("saga reserve_stock","saga pay","saga confirm","saga release_stock")))' 2>/dev/null)" True
+
+log ""; log "### Load test (k6): Saga and databases under load, then integrity checks (ci/load)"
+T=$SECONDS; LOAD=$(bash ci/load/run.sh 2>&1); LOAD_RC=$?
+echo "$LOAD" | grep -vE '^\s*$' | tail -45 | tee -a "$REPORT"
+log "load test took $((SECONDS - T)) s"
+check "k6 thresholds met (p95, errors, sold out, gateway quota)" "$(echo "$LOAD" | grep -oE 'k6 exit code: [0-9]+')" "k6 exit code: 0"
+check "integrity after the load test: 0 violations" "$(echo "$LOAD" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
+check "load test passed" "$LOAD_RC" 0
+wait_for "payment_failure alert" 120 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure"
+check "refused payments under load raise a payment_failure alert" "$(alerts_of payment_failure | grep -qE 'paiements ont échoué' && echo true || echo false)" true
+check "the hot product selling out raises a low_stock alert" "$(alerts_of low_stock | grep -q . && echo true || echo false)" true
+
+log ""; log "### Failure test 1: payment service down during an order"
+docker compose stop payment-service >> "$REPORT" 2>&1
+T0=$(date +%s%N)
+check "order while payment is down -> 503 (no hanging)" "$(code POST $GW/v1/orders "$ADM" "Idempotency-Key: smoke-0006" -- '{"customer_id":6,"items":[{"product_id":12,"quantity":1}]}')" 503
+log "answered in $(( ($(date +%s%N) - T0) / 1000000 )) ms: $(head -c 200 /tmp/smoke_body)"
+O3=$($PSQL -c "SELECT order_id FROM orders.idempotency_keys WHERE key = 'smoke-0006'" | tr -d '\r ')
+check "the order is kept pending, stock reserved, failed step in its trace" "$(code GET "$GW/v1/orders/$O3" "$ADM" > /dev/null; field status) $(saga_of "$O3")" "pending reserve_stock:ok pay:failed"
+docker compose start payment-service >> "$REPORT" 2>&1
+T0=$SECONDS
+wait_for "Saga resumed by the recovery task" 180 bash -c "curl -s -H '$ADM' $GW/v1/orders/$O3 | grep -q '\"status\":\"paid\"'"
+log "order $O3 paid $((SECONDS - T0)) s after the payment service was started again"
+check "after the restart the order ends paid, without a client retry" "$(code GET "$GW/v1/orders/$O3" "$ADM" > /dev/null; field status)" paid
+check "one payment only" "$($PSQL -c "SELECT count(*) FROM payments.payments WHERE order_id = $O3" | tr -d '\r ')" 1
+
+log ""; log "### Service events in the lake: staging checks them against the contracts"
+sleep 15  # kafka_to_raw writes raw every 10 s
+STAGE2=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
+echo "$STAGE2" | grep -E "^staged events" >> "$REPORT"
+for t in orders payments inventory; do
+  check "events/$t staged, none quarantined" "$(echo "$STAGE2" | grep -oE "^staged events/$t: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | awk '{print ($6 + 0 > 0 && $NF == 0)}')" 1
+done
+
+log ""; log "### Failure test 2: Kafka down (outbox)"
+docker compose stop kafka >> "$REPORT" 2>&1
+ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
+check "order while Kafka is down -> 201 paid (Kafka is not on the request path)" "$(code POST $GW/v1/orders "$ADM" "Idempotency-Key: smoke-0007" -- '{"customer_id":7,"items":[{"product_id":13,"quantity":1}]}') $(field status)" "201 paid"
+sleep 3
+WAITING=$($PSQL -c "SELECT count(*) FROM orders.outbox WHERE published_at IS NULL" | tr -d '\r ')
+check "its events wait in the outbox" "$([ "${WAITING:-0}" -ge 2 ] && echo true || echo "false ($WAITING)")" true
+docker compose start kafka >> "$REPORT" 2>&1
+T0=$SECONDS
+wait_for "outbox emptied after Kafka is back" 180 bash -c "[ \$($PSQL -c 'SELECT (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)' | tr -d '\r ') = 0 ]"
+log "outbox empty $((SECONDS - T0)) s after Kafka was started again"
+check "every event published once Kafka is back" "$($PSQL -c 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL' | tr -d '\r ')" 0
 
 # ---------------------------------------------------------------- summary
 run "containers" $DC ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'

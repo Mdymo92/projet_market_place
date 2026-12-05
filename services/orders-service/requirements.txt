@@ -13,3 +13,4 @@ pybreaker==1.2.0
 SQLAlchemy==2.0.35
 alembic==1.13.3
 psycopg[binary,pool]==3.2.3
+aiokafka==0.11.0

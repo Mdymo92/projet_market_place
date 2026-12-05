@@ -16,6 +16,7 @@ KIT = [
     "app/exceptions/errors.py",
     "app/exceptions/handlers.py",
     "app/clients/resilience.py",
+    "app/core/events.py",
 ]
 REFERENCE = ROOT / "services" / "orders-service"
 
