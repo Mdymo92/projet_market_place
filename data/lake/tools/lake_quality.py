@@ -43,6 +43,11 @@ EXAMPLE_CHARS = 90
 # ---------------------------------------------------------------- pure functions (tested in ci/tests)
 
 
+def naive_utc(t: datetime) -> datetime:
+    """deltalake gives Delta `timestamp` columns with their UTC zone: drop it to compare with naive UTC times."""
+    return t.astimezone(UTC).replace(tzinfo=None) if t.tzinfo else t
+
+
 def latest_run(runs: list[dict]) -> list[dict]:
     """Rows of the newest run of staging/_runs, in the order of DATASETS."""
     if not runs:
@@ -166,6 +171,7 @@ def render(runs: list[dict], quarantine: dict[str, list], pii_columns: dict, now
     def local(t: datetime) -> str:
         return t.replace(tzinfo=UTC).astimezone(tz).strftime("%d/%m/%Y %H:%M")
 
+    runs = [{**r, "run_at": naive_utc(r["run_at"])} for r in runs]
     last = latest_run(runs)
     goals = objectives(last, now, pii_columns)
     met = sum(1 for g in goals if g[2])

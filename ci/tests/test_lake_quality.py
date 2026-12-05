@@ -81,6 +81,13 @@ def test_an_email_in_staging_or_quarantine_misses_q5():
     assert not goals(run(), {"staging/postgres/orders/customers": None})["Q5"]  # nothing checked
 
 
+def test_run_times_read_with_their_utc_zone():
+    aware = [{**r, "run_at": r["run_at"].replace(tzinfo=ZoneInfo("UTC"))} for r in run()]
+    report, ok = Q.render(aware, {}, PII_OK, NOW, PARIS)
+    assert ok
+    assert "Dernier passage en staging : 05/12/2026 12:00" in report
+
+
 def test_no_run_meets_nothing():
     _, ok = Q.render([], {}, PII_OK, NOW, PARIS)
     assert not ok
