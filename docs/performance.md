@@ -8,12 +8,12 @@ Critères de la grille couverts : 25 (techniques d'intégration et de staging qu
 
 | # | Indicateur | Définition | Où il est mesuré | Objectif | Dernière mesure |
 | --- | --- | --- | --- | --- | --- |
-| I1 | Durée de la chaîne batch | Temps de `make lake` (5 jobs), démarrage des conteneurs et de Spark compris | Smoke test, section « Performance of the pipelines » | < 15 min | voir §4 |
-| I2 | Débit par table | Lignes traitées par seconde, pour chaque extraction et chaque table de staging | `raw/postgres/_runs`, `raw/mongo/_runs`, `staging/_runs` (colonne `seconds`), journal de chaque job (`… in 1.2s (250 rows/s)`) | Suivi, pas de seuil : il sert à repérer une régression d'un lancement à l'autre | voir §4 |
-| I3 | Latence événement → Kafka | `kafka_ts - occurred_at`, moyenne et maximum par minute | `consumption/realtime_kpis` (`avg_ingest_latency_ms`, `max_ingest_latency_ms`) | < 1 s | max 2 ms |
-| I4 | Latence événement → alerte | `detected_at - at` pour chaque alerte | `consumption/alerts` (`latency_ms`) | saturation < 10 s ; pic de commandes ≈ 1 min ; panier abandonné ≈ 4 min | 0 s ; 61,5 s ; 278 s (médianes) |
-| I5 | Temps de réponse de l'API | Médiane et 95e centile de 20 appels à travers Kong | Smoke test ; en continu : Prometheus `http_request_duration_seconds` (Grafana, tableau « platform health », p95 par service) | médiane < 300 ms pour `/v1/dashboard/summary` | voir §4 |
-| I6 | Fraîcheur | Âge de la donnée affichée : `data_as_of` / `computed_at` pour le batch, fenêtre de la minute pour le temps réel | Réponse de `/v1/dashboard/summary` ; `data/lake/tools/lake_perf.py` | batch : le dernier `make lake` ; temps réel : ≤ 10 s (déclencheur Spark) | voir §4 |
+| I1 | Durée de la chaîne batch | Temps de `make lake` (5 jobs), démarrage des conteneurs et de Spark compris | Smoke test, section « Performance of the pipelines » | < 15 min | 6 min 2 s |
+| I2 | Débit par table | Lignes traitées par seconde, pour chaque extraction et chaque table de staging | `raw/postgres/_runs`, `raw/mongo/_runs`, `staging/_runs` (colonne `seconds`), journal de chaque job (`… in 1.2s (250 rows/s)`) | Suivi, pas de seuil : il sert à repérer une régression d'un lancement à l'autre | 213 lignes/s pour les clics (3 361 lignes en 15,8 s) |
+| I3 | Latence événement → Kafka | `kafka_ts - occurred_at`, moyenne et maximum par minute | `consumption/realtime_kpis` (`avg_ingest_latency_ms`, `max_ingest_latency_ms`) | < 1 s | max 0 à 2 ms |
+| I4 | Latence événement → alerte | `detected_at - at` pour chaque alerte | `consumption/alerts` (`latency_ms`) | saturation < 10 s ; pic de commandes ≈ 1 min ; panier abandonné ≈ 4 min | 0 s ; 37 à 62 s ; 262 à 278 s (médianes) |
+| I5 | Temps de réponse de l'API | Médiane et 95e centile de 20 appels à travers Kong | Smoke test ; en continu : Prometheus `http_request_duration_seconds` (Grafana, tableau « platform health », p95 par service) | médiane < 300 ms pour `/v1/dashboard/summary` | 2 ms |
+| I6 | Fraîcheur | Âge de la donnée affichée : `data_as_of` / `computed_at` pour le batch, fenêtre de la minute pour le temps réel | Réponse de `/v1/dashboard/summary` ; `data/lake/tools/lake_perf.py` | batch : le dernier `make lake` ; temps réel : ≤ 10 s (déclencheur Spark) | `data_as_of` renvoyé par l'API à chaque appel |
 | I7 | Débit Kafka et retard des consommateurs | Messages par seconde par topic, retard (`lag`) par groupe | Prometheus via kafka-exporter (Grafana) | lag qui revient à 0 après un pic | suivi en direct |
 
 **Pourquoi ces objectifs.** Le batch tourne une fois par jour pour l'analyste : 15 minutes laissent une large marge sur un poste de développement. Les alertes de saturation sont actionnables tout de suite, d'où 10 s. Un pic de commandes ne peut être vu qu'une fois la minute remplie (fenêtre d'une minute), et un panier n'est « abandonné » qu'après 2 minutes sans activité plus 2 minutes de watermark : ces latences sont voulues, pas subies (voir `data/README.md`). 300 ms est le seuil sous lequel un tableau de bord paraît immédiat.
@@ -46,18 +46,43 @@ Critères de la grille couverts : 25 (techniques d'intégration et de staging qu
 
 ## 4. Dernière mesure
 
-Mesuré par le smoke test sur GitHub Actions (machine standard `ubuntu-latest`), sur une base neuve : 60 commandes, 594 lignes de stock, 50 clients, 198 produits, quelques milliers de clics du générateur.
+Mesuré par le smoke test sur GitHub Actions (machine standard `ubuntu-latest`), le 5 décembre 2026 (PR 16), sur une base neuve : 60 commandes, 87 lignes de commande, 594 lignes de stock, 50 clients, 198 produits, 3 361 clics et 221 expéditions du générateur. Les valeurs du temps réel sont celles de deux passages (PR 15 et PR 16). **81/81 contrôles réussis.**
 
 | Mesure | Valeur | Objectif | Respecté |
 | --- | --- | --- | --- |
-| Chaîne batch complète (I1) | *à compléter après le prochain passage du smoke test* | < 15 min | |
-| Latence événement → Kafka (I3) | moyenne −1 ms, max 2 ms sur 10 minutes | < 1 s | oui |
-| Alerte de saturation (I4) | 0 s (médiane, 1 alerte) | < 10 s | oui |
-| Alerte de pic de commandes (I4) | 61,5 s (médiane, 2 alertes) | ≈ 1 min | oui |
-| Alerte de panier abandonné (I4) | 278 s (médiane, 90 alertes) | ≈ 4 min | oui |
-| `/v1/dashboard/summary` (I5) | *à compléter* | médiane < 300 ms | |
+| Chaîne batch complète (I1) | 362 s (6 min 2 s) | < 15 min | oui |
+| Latence événement → Kafka (I3) | max 0 à 2 ms (moyenne −1 ms, voir la note) | < 1 s | oui |
+| Alerte de saturation (I4) | 0 s (médiane) | < 10 s | oui |
+| Alerte de pic de commandes (I4) | 37 à 62 s (médiane) | ≈ 1 min | oui |
+| Alerte de panier abandonné (I4) | 262 à 278 s (médiane, 40 à 90 alertes) | ≈ 4 min | oui |
+| `GET /v1/dashboard/summary` (I5, lake) | médiane 2 ms, p95 3 ms | médiane < 300 ms | oui |
 
-Le détail par job et par table (I2) est imprimé dans la section « Performance of the pipelines » du journal du smoke test.
+**Durée de chaque job (I1)**, démarrage du conteneur et de Spark compris :
+
+| Job | Durée | Dont traitement des tables |
+| --- | --- | --- |
+| `batch_postgres_to_raw` | 71 s | 50 s pour 8 tables (dont 21 s pour la première : ouverture de la connexion JDBC) |
+| `batch_mongo_to_raw` | 38 s | 22 s pour 198 documents (inférence du schéma par le connecteur comprise) |
+| `raw_to_staging` | 99 s | 77 s pour 15 jeux de données |
+| `staging_to_curated` | 74 s | 21 s pour 6 tables |
+| `curated_to_consumption` | 80 s | 35 s pour 5 tables |
+| **Total** | **362 s** | |
+
+À ces volumes, **le démarrage coûte plus que le traitement** : chaque job lance un conteneur, une JVM et une session Spark (environ 20 à 50 s), et la première table de chaque job paie aussi le démarrage des exécuteurs. C'est pour cela que le débit par table reste faible (11 à 213 lignes/s) : il mesure surtout le coût fixe d'une écriture Delta (journal, fichiers Parquet, commit), qui ne grandit presque pas avec le volume. Les clics, la plus grosse table, montrent le débit le plus élevé.
+
+**Temps de réponse à travers Kong (I5)**, 20 appels chacun :
+
+| Route | Source | Médiane | p95 |
+| --- | --- | --- | --- |
+| `GET /v1/dashboard/summary` | lake (consumption) | 2 ms | 3 ms |
+| `GET /v1/dashboard/top-products` | lake | 3 ms | 8 ms |
+| `GET /v1/dashboard/hourly-orders` | lake | 3 ms | 3 ms |
+| `GET /v1/dashboard/warehouses` | API Stock, en direct (PostgreSQL) | 8 ms | 10 ms |
+| `POST /graphql` (20 produits) | MongoDB | 5 ms | 8 ms |
+
+Ces temps incluent le cache de l'API (30 s pour une table batch) : sur 20 appels rapprochés, seul le premier lit les fichiers Delta sur MinIO. C'est le cas normal d'un tableau de bord que plusieurs personnes regardent, et le p95 montre que même ce premier appel reste rapide.
+
+Le détail par table (I2) est imprimé dans la section « Performance of the pipelines » du journal du smoke test.
 
 ## 5. Reproduire la mesure
 
