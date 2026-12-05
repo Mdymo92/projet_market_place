@@ -60,6 +60,8 @@ Contract: `contracts/openapi/dashboard.yaml`. Days are French days (`?day=YYYY-M
 
 Alerts have a deterministic `alert_id` (type + what + when). Only alerts never seen are published on the Kafka topic `alerts` (contract `contracts/events/alert.json`), then MERGEd into `consumption/alerts`: Kafka first, so an alert is never stored without being published; a replay can publish one twice at worst, and consumers drop a known `alert_id`. The Dashboard API serves the history (`GET /v1/dashboard/alerts`) and pushes live alerts to the browser with Server-Sent Events (`GET /v1/dashboard/alerts/stream`, a Kafka consumer per client; Kong does not buffer this route).
 
+Every batch job prints how long each table took (`… in 1.2s (250 rows/s)`) and the run logs keep it; `data/lake/tools/lake_perf.py` and `docs/performance.md` turn that into indicators.
+
 Latency is measured, not guessed: each minute stores the average and max time from event to Kafka, each alert its `latency_ms` (event time to detection). The smoke test prints both. Last full run: event to Kafka under 1 ms; `warehouse_saturation` at once, `order_spike` about 1 min (the minute must fill), `abandoned_cart` about 4 min (2 min without activity + 2 min watermark, by design).
 
 ## Tests

@@ -18,7 +18,8 @@ MongoDB catalog (raw/mongo/catalog, written by batch_mongo_to_raw):
     plus the typed attributes (a weight or a DPI, when present, is a positive number)
   - staging/mongo/catalog, partitioned by snapshot_date
 Rows that fail a check go to quarantine/... with the list of failed checks, nothing is silently dropped.
-Every run writes its counts (read, valid, quarantined, duplicates) to staging/_runs.
+Every run writes its counts (read, valid, quarantined, duplicates) and the time each dataset took
+to staging/_runs (the throughput indicator of docs/performance.md).
 
 Run: make lake-staging   (optional: --since YYYY-MM-DD, default: the last 2 days of raw)
 The transform functions take and return DataFrames: data/spark/tests runs them on a local Spark.
@@ -27,6 +28,7 @@ The transform functions take and return DataFrames: data/spark/tests runs them o
 import json
 import os
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -353,6 +355,12 @@ def stage_catalog(raw_df):
     return valid, quarantine.withColumnRenamed("_reasons", "reasons").withColumnRenamed("ingest_date", "snapshot_date")
 
 
+def timing(seconds: float, rows: int) -> str:
+    """' in 1.2s (500 rows/s)': appended to each dataset line, read by the smoke test and docs/performance.md."""
+    rate = rows / seconds if seconds > 0 else 0.0
+    return f" in {seconds:.1f}s ({rate:.0f} rows/s)"
+
+
 # ---------------------------------------------------------------- IO (Delta on MinIO)
 
 
@@ -404,6 +412,7 @@ def main() -> None:
     if DeltaTable.isDeltaTable(spark, events_path):
         events = spark.read.format("delta").load(events_path).where(F.col("ingest_date") >= F.lit(since))
         for topic, contract_name in TOPIC_CONTRACTS.items():
+            start = time.monotonic()
             raw_df = events.where(F.col("topic") == topic).cache()
             read = raw_df.count()
             staged, quarantined = stage_events(raw_df, load_contract(contract_name), topic)
@@ -419,8 +428,12 @@ def main() -> None:
                     ["topic", "kafka_partition", "kafka_offset"],
                     "ingest_date",
                 )
-            runs.append((run_id, run_at, f"events/{topic}", read, valid, bad, read - valid - bad))
-            print(f"staged events/{topic}: read {read}, valid {valid}, quarantined {bad}", flush=True)
+            seconds = time.monotonic() - start
+            runs.append((run_id, run_at, f"events/{topic}", read, valid, bad, read - valid - bad, round(seconds, 2)))
+            print(
+                f"staged events/{topic}: read {read}, valid {valid}, quarantined {bad}" + timing(seconds, read),
+                flush=True,
+            )
             raw_df.unpersist()
 
     salt = os.getenv("LAKE_HASH_SALT")
@@ -429,6 +442,7 @@ def main() -> None:
         if not DeltaTable.isDeltaTable(spark, path):
             print(f"skipped postgres/{schema}/{table}: not extracted yet (make lake-extract)", flush=True)
             continue
+        start = time.monotonic()
         raw_df = spark.read.format("delta").load(path).where(F.col("ingest_date") >= F.lit(since))
         staged, quarantined = stage_table(raw_df, schema, table, salt)
         staged, quarantined = staged.cache(), quarantined.cache()
@@ -438,11 +452,14 @@ def main() -> None:
         valid, bad = staged.count(), quarantined.count()
         replace_days(staged, f"{STAGING}/postgres/{schema}/{table}", "snapshot_date", days)
         replace_days(quarantined, f"{QUARANTINE}/postgres/{schema}/{table}", "snapshot_date", days)
-        runs.append((run_id, run_at, f"postgres/{schema}/{table}", read, valid, bad, 0))
-        print(f"staged postgres/{schema}/{table}: read {read}, valid {valid}, quarantined {bad}", flush=True)
+        seconds = time.monotonic() - start
+        runs.append((run_id, run_at, f"postgres/{schema}/{table}", read, valid, bad, 0, round(seconds, 2)))
+        line = f"staged postgres/{schema}/{table}: read {read}, valid {valid}, quarantined {bad}"
+        print(line + timing(seconds, read), flush=True)
 
     catalog_path = f"{RAW}/mongo/catalog"
     if DeltaTable.isDeltaTable(spark, catalog_path):
+        start = time.monotonic()
         raw_df = spark.read.format("delta").load(catalog_path).where(F.col("ingest_date") >= F.lit(since))
         staged, quarantined = stage_catalog(raw_df)
         staged, quarantined = staged.cache(), quarantined.cache()
@@ -452,16 +469,19 @@ def main() -> None:
         valid, bad = staged.count(), quarantined.count()
         replace_days(staged, f"{STAGING}/mongo/catalog", "snapshot_date", days)
         replace_days(quarantined, f"{QUARANTINE}/mongo/catalog", "snapshot_date", days)
-        runs.append((run_id, run_at, "mongo/catalog", read, valid, bad, 0))
-        print(f"staged mongo/catalog: read {read}, valid {valid}, quarantined {bad}", flush=True)
+        seconds = time.monotonic() - start
+        runs.append((run_id, run_at, "mongo/catalog", read, valid, bad, 0, round(seconds, 2)))
+        print(
+            f"staged mongo/catalog: read {read}, valid {valid}, quarantined {bad}" + timing(seconds, read), flush=True
+        )
     else:
         print("skipped mongo/catalog: not extracted yet (make lake-extract-catalog)", flush=True)
 
     spark.createDataFrame(
         runs,
         "run_id string, run_at timestamp, dataset string, rows_read long, rows_valid long, "
-        "rows_quarantined long, duplicates_dropped long",
-    ).write.format("delta").mode("append").save(RUNS_PATH)
+        "rows_quarantined long, duplicates_dropped long, seconds double",
+    ).write.format("delta").mode("append").option("mergeSchema", "true").save(RUNS_PATH)  # seconds: added 2026-12-05
     print(f"run {run_id}: {len(runs)} datasets staged since {since}", flush=True)
     spark.stop()
 
