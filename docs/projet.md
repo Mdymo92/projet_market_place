@@ -1,6 +1,8 @@
 # Projet Market : où on en est, ce qui reste, pourquoi ces choix
 
-Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce fichier dit ce qui est fait, ce qui reste et pourquoi on a fait ces choix. Mis à jour le 4 décembre 2026.
+Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce fichier dit ce qui est fait, ce qui reste et pourquoi on a fait ces choix. Mis à jour le 4 décembre 2026 (après le merge de la PR #13).
+
+Philip : commence par la section 3, écrite pour toi.
 
 ## 1. Le projet en bref
 
@@ -29,7 +31,7 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 
 ### Volet 3 : plateforme et API
 
-- **Kong :** vérifie le JWT (sinon 401) et limite les appels. Revérifie l'adresse des services toutes les 5 s pour suivre un conteneur recréé.
+- **Kong :** vérifie le JWT (sinon 401) et limite les appels. Revérifie l'adresse des services toutes les 5 s pour suivre un conteneur recréé. Tourne avec 2 workers (`KONG_NGINX_WORKER_PROCESSES=2`) : avec un worker par cœur, un PC à beaucoup de cœurs dépassait les 384 Mo et les workers étaient tués en boucle (PR #11).
 - **Auth :** login, refresh à usage unique, comptes de service, gestion des utilisateurs, inscription client.
 - **Contrôle des rôles :** 6 rôles (admin, catalog_manager, analyst, logistics, service_account, customer), vérifiés dans chaque service (sinon 403). Visiteurs sans compte : lecture du catalogue seulement. Un client ne voit et ne crée que ses propres commandes.
 - **Services :** stock (entrepôts, taux de remplissage, lignes de stock), commandes (liste et détail), catalogue en lecture (GraphQL).
@@ -48,15 +50,16 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 
 - KPI par minute calculés directement depuis Kafka, mis à jour toutes les 10 s.
 - 5 alertes : pic de commandes, paiements échoués, panier abandonné, stock bas, entrepôt plein. Publiées dans Kafka, gardées dans le lake, poussées au navigateur en direct.
-- Latence mesurée au dernier test complet : moins de 1 ms de l'événement à Kafka ; alerte entrepôt immédiate, pic de commandes en environ 1 min, panier abandonné en environ 4 min (voulu, voir section 4).
+- Latence mesurée au dernier test complet : moins de 1 ms de l'événement à Kafka ; alerte entrepôt immédiate, pic de commandes en environ 1 min, panier abandonné en environ 4 min (voulu, voir section 5).
 
-### Interface (en revue, PR #8)
+### Interface (PR #8 et #12)
 
 - Socle React + Vite + TypeScript sur le port 5173 : login par Kong, token en mémoire, onglets affichés selon le rôle.
-- Onglet 1 Vue d'ensemble : KPI du jour, commandes par heure, chiffre d'affaires sur 7 jours, top produits, KPI par minute, stock bas et alertes en direct.
+- Onglet 1 Vue d'ensemble : KPI du jour, commandes par heure, chiffre d'affaires sur 7 jours, top produits, KPI par minute, stock bas et alertes en direct. Les alertes sont triées par gravité, les paniers abandonnés comptés sur une seule ligne pour ne pas noyer les autres. Le KPI « Passage en caisse » compte les sessions qui commencent un paiement (ce n'est pas un taux de commandes payées).
 - Onglet 4 Logistique : remplissage des entrepôts, stock bas, alertes entrepôt et stock en direct.
 - Onglets 2, 3 et 5 : emplacements vides, affichés aux bons rôles.
-- Testé avec une fausse passerelle et 24 tests unitaires, **pas encore sur la vraie plateforme** : à vérifier avec `make up`, `make seed`, `make lake`, puis `make black-friday`.
+- Messages d'alerte écrits en français par le job Spark.
+- 27 tests unitaires, et testé sur la vraie plateforme le 4 décembre : KPI, graphiques, top produits, stock bas, Marseille en saturation, alerte `order_spike` reçue en direct pendant un `make black-friday`.
 
 ### Dossier (en revue, PR #9)
 
@@ -67,13 +70,86 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 
 - Prometheus, Grafana (1 tableau), Jaeger, Loki et 4 règles d'alerte démarrent avec `make up`. Tous les services sont suivis par Prometheus.
 
-## 3. Ce qui reste à faire
+## 3. Pour Philip : prendre le projet en main
+
+Tout le code est nouveau pour toi : il a été écrit par Ilyes avec un assistant IA, y compris le début de ta partie. Cette section te donne l'ordre de lecture, comment lancer la plateforme, ce qui existe déjà dans tes services et ce qu'il te reste à écrire.
+
+### Lire, dans cet ordre (environ 1 h)
+
+1. Ce fichier, sections 1 et 2 : ce que fait la plateforme.
+2. `docs/architecture/architecture.png` puis `docs/architecture/justification.md` : l'architecture et pourquoi.
+3. `CLAUDE.md` : les règles du dépôt (contrats d'abord, un rôle PostgreSQL par service, argent en centimes, idempotence, commits). Elles valent pour toi comme pour l'IA.
+4. `docs/rbac.md` : les 6 rôles et ce que chacun peut faire.
+5. `contracts/` : ce que chaque service promet (OpenAPI, GraphQL, événements Kafka). On écrit le contrat avant le code.
+6. `docs/adr/` : les 7 décisions d'architecture, une page chacune.
+
+### Lancer la plateforme
+
+Il faut Docker Desktop. Sous Windows sans `make`, chaque cible du `Makefile` a son équivalent `docker compose` (la commande est écrite sous la cible).
+
+| Étape | Avec make | Sans make (PowerShell) |
+| --- | --- | --- |
+| Créer `.env` (une fois) | `make env` | `Copy-Item .env.example .env` |
+| Tout démarrer | `make up` | `docker compose --profile data --profile obs --profile ui up -d --build` |
+| Comptes de test | `make seed` | `docker compose exec auth-service python -m app.seed_users` |
+| Chaîne du lake | `make lake` | voir les 4 cibles `lake-*` du `Makefile` |
+| Démo temps réel | `make black-friday` | voir la cible du `Makefile` |
+| Tests sans Docker | `make test` | voir la cible du `Makefile` |
+
+Comptes de test : `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, et le client `client36@example.com`. Les mots de passe sont dans `.env` (`SEED_*_PASSWORD`).
+
+| Adresse | Quoi |
+| --- | --- |
+| http://localhost:5173 | L'interface |
+| http://localhost:8000 | Kong : toutes les API passent par là (`/v1/...`, avec le JWT) |
+| http://localhost:8080 | Kafka UI : voir les topics et les messages |
+| http://localhost:9001 | Console MinIO : voir le lake |
+| http://localhost:3000 | Grafana |
+| http://localhost:16686 | Jaeger (traces) |
+
+### Ta partie : ce qui existe et ce qui reste
+
+Chaque service est dans `services/<nom>-service/`, avec les mêmes couches : `routers` (les routes, rien d'autre) → `services` (les règles métier) → `repositories` (seuls à toucher la base). Les routes encore à écrire existent déjà avec leurs droits : elles répondent 501 (`NotImplementedYet`). Le commentaire en haut de chaque fichier `app/services/*.py` décrit ce qu'il faut faire.
+
+| Service | Déjà fait | À écrire | Fichier de départ |
+| --- | --- | --- | --- |
+| auth | Login, refresh, comptes de service, utilisateurs, inscription client | Rien | |
+| stock | Entrepôts, remplissage, lignes de stock | Modifier une ligne, réserver (tout ou rien, idempotent), libérer, confirmer ; événement `stock_changed` à chaque changement | `services/stock-service/app/services/stock_service.py` |
+| payment | La règle de refus (au-delà de 200 €) | Enregistrer le paiement (idempotent), lister les paiements d'une commande ; événement `payment_*` | `services/payment-service/app/services/payment_service.py` |
+| orders | Liste et détail, un client ne voit que ses commandes | Le Saga : prix → réservation → paiement → confirmation ou libération ; journal `saga_log` ; événements `order_*` | `services/orders-service/app/services/order_service.py` |
+| catalog | Lecture GraphQL (la limite de profondeur à 5 est dans la PR #9, encore ouverte) | Créer, modifier, archiver, supprimer un produit ; événement `product_updated` | `services/catalog-service/app/services/product_service.py` |
+| interface | Socle, onglets 1 et 4 | Onglets 2 Commandes et 3 Catalogue, sur le modèle de `ui/src/pages/Logistics.tsx` ; appels par `ui/src/api.ts` | `ui/README.md` |
+
+Aucun service ne publie encore dans Kafka : le producteur est à ajouter (topics et clés dans les commentaires des fichiers ci-dessus, format dans `contracts/events/`). Un appel d'un service à un autre passe toujours par `app.clients.resilience.ResilientClient`.
+
+### Comment on travaille
+
+- Une branche depuis `develop`, une PR vers `develop`, relue par l'autre. `main` est la version présentée.
+- Contrat d'abord : une nouvelle route ou un nouveau champ commence dans `contracts/`. Les tests de contrat vérifient que le code le suit.
+- Une nouvelle colonne : une révision Alembic dans le service (`alembic revision -m "..."`), jamais une modification de `db/postgres/init`.
+- Le kit commun (`core/`, `security/`, `exceptions/`, `clients/resilience.py`) se modifie dans `services/orders-service`, puis `python scripts/sync_service_kit.py` le recopie partout.
+- La CI lance le test complet de la plateforme (`ci/smoke-test.sh`) à chaque push : une PR n'est mergée que verte.
+
+### Ce que le lake attend de tes services
+
+Le lake lit tes tables PostgreSQL et tes événements Kafka. Le catalogue de données (`data/lake/catalogue/`) décrit exactement ce qu'il en fait. Quatre règles :
+
+1. **Événements conformes aux contrats.** Le lake et les alertes lisent chaque topic avec le schéma de `contracts/events/`. Un événement non conforme (champ obligatoire absent, `event_type` hors liste, montant négatif) n'est pas perdu : il part en quarantaine (`quarantine/events/<topic>`) avec la raison, mais il ne compte nulle part. Les topics : `orders`, `payments`, `inventory`, `product_updated`.
+2. **Les champs dont les alertes ont besoin.** `order_created` et `order_paid` avec `total_cents` (KPI par minute, pic de commandes) ; `payment_failed` (paiements échoués) ; `stock_reserved`, `stock_released`, `stock_committed`, `stock_adjusted` avec `warehouse_id`, `delta` et `quantity_after` (stock bas, entrepôt plein). Détail : fiches `staging/events/*` dans `data/lake/catalogue/staging.md`.
+3. **Préviens Ilyes avant de changer une des 8 tables lues par le lake** (`orders.customers`, `orders.orders`, `orders.order_items`, `orders.saga_log`, `inventory.warehouses`, `inventory.stock`, `inventory.reservations`, `payments.payments`). Une colonne ajoutée ou renommée fait échouer l'extraction de cette table tant que le job n'est pas adapté. Une nouvelle table n'entre dans le lake que si on l'ajoute à `data/spark/jobs/batch_postgres_to_raw.py`.
+4. **Statuts de commande.** Le chiffre d'affaires compte les commandes `paid`, `preparing` et `delivered`. Un nouveau statut ne compterait pas : préviens Ilyes.
+
+### Relire ce qui est déjà mergé
+
+Les PR #1 à #13 sont dans `develop` sans ta relecture. Plutôt que de relire PR par PR, relis par partie, en commençant par la tienne : les services ci-dessus, `db/postgres/`, `services/catalog-service/mongo/`, `gateway/` (configuration de Kong). La PR #9 (dossier et profondeur GraphQL) est encore ouverte : elle touche ton catalogue, relis-la et merge-la en premier.
+
+## 4. Ce qui reste à faire
 
 Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : suivi des étapes ».
 
 | Étape | Qui | Pour le |
 | --- | --- | --- |
-| Relire et merger la PR #8 (interface, onglets 1 et 4) après un essai sur la vraie plateforme | Ilyes, relu par Philip | 5 déc. |
+| Prendre le projet en main et relire le code mergé (section 3) | Philip | 6 déc. |
 | Relire et merger la PR #9 (dossier, profondeur GraphQL) | Philip | 5 déc. |
 | Stock : modifier une ligne, réserver, libérer, confirmer | Philip | 5 déc. |
 | Paiement simulé : routes `/v1/payments` (la règle de décision existe) | Philip | 5 déc. |
@@ -81,7 +157,6 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 | Événements Kafka publiés par les services (commandes, paiements, stock) | Philip | 8 déc. |
 | Catalogue : créer, modifier, archiver, supprimer un produit | Philip | 8 déc. |
 | Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) | Ilyes | 8 déc. |
-| Relire le catalogue de données (`data/lake/catalogue/`) | Philip | 11 déc. |
 | Présenter la mesure de latence | Ilyes | 11 déc. |
 | Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
 | Onglet 5 Observabilité | Les deux | 14 déc. |
@@ -92,11 +167,10 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 
 Deux points à garder en tête :
 
-- Les PR #1 à #7 ont été mergées sans relecture de Philip, qui doit quand même les relire.
-- Les onglets 1 et 4 sont écrits (PR #8) mais n'ont jamais tourné sur la vraie plateforme.
+- Les PR #1 à #13 ont été mergées sans relecture de Philip, qui doit quand même les relire (section 3).
 - Tant que le Saga n'existe pas, aucune commande, aucun paiement et aucun mouvement de stock n'arrive dans Kafka : le générateur n'envoie que des clics et des expéditions. Les alertes de paiement et de stock bas sont prêtes mais ne se déclencheront qu'avec le Saga.
 
-## 4. Les choix et leurs justifications
+## 5. Les choix et leurs justifications
 
 Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`). Résumé, avec les choix faits depuis.
 
@@ -152,11 +226,11 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 - Le test complet tourne sur une plateforme neuve à chaque push. Il a trouvé de vrais défauts que les tests unitaires ne voyaient pas, par exemple Kong qui gardait l'ancienne adresse d'un service recréé, ou des alertes enregistrées sans être publiées dans Kafka.
 - Commits au nom de chaque équipier, une PR par étape, mergée dans `develop` ; `main` sera la version présentée.
 
-## 5. Limites assumées
+## 6. Limites assumées
 
 - Un seul nœud pour PostgreSQL, Kafka et MinIO : pas de haute disponibilité.
 - Paiement simulé (refus au-delà de 200 €).
 - Lecture directe des tables par le rôle analytique au lieu d'une capture de changements.
 - Clé JWT partagée (HS256) ; une version suivante utiliserait une paire de clés (RS256).
 - Le lake batch se recalcule entièrement à chaque lancement : suffisant à ce volume, à rendre incrémental si les données grossissent.
-- Sans le Saga, une partie des alertes ne peut pas encore se déclencher (voir section 3).
+- Sans le Saga, une partie des alertes ne peut pas encore se déclencher (voir section 4).
