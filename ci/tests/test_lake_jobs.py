@@ -89,3 +89,11 @@ def test_mongo_extract_lands_in_the_raw_zone_and_skips_technical_collections():
 def test_spark_has_the_mongodb_connector():
     conf = (ROOT / "data/spark/spark-defaults.conf").read_text(encoding="utf-8")
     assert "org.mongodb.spark:mongo-spark-connector_2.12:" in conf
+
+
+staging = load("raw_to_staging")
+
+
+def test_timing_suffix_is_what_the_smoke_test_and_docs_read():
+    assert staging.timing(2.0, 500) == " in 2.0s (250 rows/s)"
+    assert staging.timing(0.0, 5) == " in 0.0s (0 rows/s)"  # a dataset too fast to time does not divide by zero

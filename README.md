@@ -96,6 +96,7 @@ Inside each Python service:
 | Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
+| Pipeline performance: indicators, objectives and last measures (`docs/performance.md`, `data/lake/tools/lake_perf.py`, smoke test section) | done, measured by the smoke test |
 | Lake: MongoDB catalog to raw, staging, `curated/products`, `consumption/sales_by_category_daily` (`make lake-extract-catalog`) | done, tested on a local Spark; full stack to check |
 | Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
 | Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
