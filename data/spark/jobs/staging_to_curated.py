@@ -15,6 +15,7 @@ Run: make lake-curated   (after make lake-staging)
 """
 
 import os
+import time
 
 STAGING = "s3a://staging"
 CURATED = "s3a://curated"
@@ -199,10 +200,13 @@ def main() -> None:
         return spark.read.format("delta").load(full) if DeltaTable.isDeltaTable(spark, full) else None
 
     def save(df, name):
+        start = time.monotonic()
         df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy(TABLES[name]).save(
             f"{CURATED}/{name}"
         )
-        print(f"curated {name}: {spark.read.format('delta').load(f'{CURATED}/{name}').count()} rows", flush=True)
+        seconds = time.monotonic() - start
+        rows = spark.read.format("delta").load(f"{CURATED}/{name}").count()
+        print(f"curated {name}: {rows} rows in {seconds:.1f}s", flush=True)
 
     pg = {
         t: staged(f"postgres/{t}")
