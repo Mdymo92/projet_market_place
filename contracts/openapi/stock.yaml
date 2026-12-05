@@ -45,7 +45,7 @@ paths:
   /v1/inventory/{product_id}:
     put:
       summary: Create or set the stock line of a product in a warehouse (new product, restock, inventory count)
-      description: "Roles: admin, logistics, service_account"
+      description: "Roles: admin, logistics, service_account. Publishes stock_adjusted with the difference."
       parameters:
         - { name: product_id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -66,12 +66,16 @@ paths:
               schema: { $ref: "#/components/schemas/StockLine" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { description: Unknown product or warehouse }
+        "404": { description: "Unknown warehouse (the product id belongs to the catalog and is not checked here)" }
 
   /v1/inventory/reservations:
     post:
       summary: Reserve stock for an order (Saga step 1)
-      description: "Roles: service_account, admin. Idempotent on Idempotency-Key."
+      description: |
+        Roles: service_account, admin. All or nothing: every line is checked under a row lock
+        (SELECT ... FOR UPDATE) and decremented in one transaction. A product is taken from the warehouse
+        that holds the most of it, split over several warehouses if needed. Idempotent on Idempotency-Key.
+        Publishes one stock_reserved event per line (topic inventory).
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
       requestBody:
@@ -108,22 +112,37 @@ paths:
   /v1/inventory/reservations/{order_id}/release:
     post:
       summary: Release the stock of an order (Saga compensation)
-      description: "Roles: service_account, admin. Releasing twice has no extra effect."
+      description: "Roles: service_account, admin. Releasing twice has no extra effect. Publishes stock_released."
       parameters:
         - { name: order_id, in: path, required: true, schema: { type: integer } }
       responses:
-        "200": { description: Released (or already released) }
+        "200":
+          description: Released (or already released); the reservations of the order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Reservation" }
+        "409": { description: "Already committed: a paid order cannot be released" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/inventory/reservations/{order_id}/commit:
     post:
       summary: Confirm the reservation after payment (Saga final step)
-      description: "Roles: service_account, admin"
+      description: "Roles: service_account, admin. Committing twice has no extra effect. Publishes stock_committed."
       parameters:
         - { name: order_id, in: path, required: true, schema: { type: integer } }
       responses:
-        "200": { description: Committed }
+        "200":
+          description: Committed; the reservations of the order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Reservation" }
+        "404": { description: "No reservation for this order" }
+        "409": { description: "Already released: the stock went back on sale" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 

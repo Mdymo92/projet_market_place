@@ -27,9 +27,19 @@ def test_analyst_cannot_create_order(client, token):
 
 
 def test_service_account_passes_rbac(client, token):
-    # authentication and RBAC pass; the Saga is not written yet (501)
-    r = client.post("/v1/orders", json=ORDER, headers=KEY | token("service_account"))
-    assert r.status_code == 501
+    # authentication and RBAC pass, the Saga runs (database and services replaced by fakes)
+    from app.main import app
+    from app.routers.orders import get_order_service
+    from app.services.order_service import OrderService, SagaClients
+    from tests.fakes import FakeAuth, FakeCatalog, FakePayment, FakeRepository, FakeStock
+
+    clients = SagaClients(FakeAuth(), FakeCatalog(), FakeStock(), FakePayment())
+    app.dependency_overrides[get_order_service] = lambda: OrderService(FakeRepository(), clients=clients)
+    try:
+        r = client.post("/v1/orders", json=ORDER | {"customer_id": 1}, headers=KEY | token("service_account"))
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 201
 
 
 def test_idempotency_key_required(client, token):

@@ -1,6 +1,6 @@
 """/v1/inventory: stock lines and reservations (contract: contracts/openapi/stock.yaml)."""
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Response
 
 from app.routers.warehouses import get_stock_service
 from app.schemas.stock import ReservationCreate, ReservationOut, StockLine, StockSet
@@ -33,14 +33,18 @@ def set_stock(
 @router.post("/reservations", status_code=201, response_model=list[ReservationOut])
 def reserve(
     body: ReservationCreate,
+    response: Response,
     _: Principal = Depends(require("stock:reserve")),
-    idempotency_key: str = Header(alias="Idempotency-Key"),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=80),
     service: StockService = Depends(get_stock_service),
 ):
-    return service.reserve(body, idempotency_key)
+    reservations, created = service.reserve(body, idempotency_key)
+    if not created:
+        response.status_code = 200  # same key again: same reservations, nothing changed
+    return reservations
 
 
-@router.post("/reservations/{order_id}/release")
+@router.post("/reservations/{order_id}/release", response_model=list[ReservationOut])
 def release(
     order_id: int,
     _: Principal = Depends(require("stock:reserve")),
@@ -49,7 +53,7 @@ def release(
     return service.release(order_id)
 
 
-@router.post("/reservations/{order_id}/commit")
+@router.post("/reservations/{order_id}/commit", response_model=list[ReservationOut])
 def commit(
     order_id: int,
     _: Principal = Depends(require("stock:reserve")),

@@ -35,6 +35,15 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 - **Services :** stock (entrepôts, taux de remplissage, lignes de stock), commandes (liste et détail), catalogue en lecture (GraphQL).
 - **Dashboard API :** KPI du jour, historique, commandes par heure, top produits, stock bas, entrepôts, santé des services, alertes et flux d'alertes en direct, KPI par minute.
 
+### Saga de commande, événements, charge et pannes (PR 18)
+
+- **Stock :** réservation tout ou rien sous verrou (`SELECT … FOR UPDATE`, toujours dans le même ordre), libération, confirmation, mise à jour d'une ligne.
+- **Paiement simulé :** refusé au-delà de 200 €, gardé même refusé, jamais débité deux fois pour la même clé.
+- **Saga orchestré par le service commandes :** prix du catalogue, commande `pending`, réservation, paiement, puis confirmation (`paid`) ou compensation (stock remis, `payment_failed`) ; pas assez de stock donne `cancelled` et 409. Chaque étape est dans la trace de la commande (`GET /v1/orders/{id}`) et dans Jaeger.
+- **Panne d'un service pendant une commande :** réponse 503 rapide, la commande reste `pending`, et une tâche de fond la termine quand le service revient (appels idempotents, statut final écrit une seule fois).
+- **Événements Kafka** (commandes, paiements, stock) par une table outbox dans chaque service, écrite dans la même transaction que le changement : Kafka en panne ne fait échouer aucune commande et ne perd aucun événement. Les alertes de paiements refusés et de stock bas se déclenchent maintenant.
+- **Test de charge** (`make load`, k6) puis 11 règles d'intégrité en SQL, et **tests de panne** (paiement arrêté, Kafka arrêté) dans le test complet : résultats dans `docs/performance.md`, sections 7 et 8.
+
 ### Volet 2 : Data Lake
 
 - **raw :** les événements Kafka en continu, et une copie des tables PostgreSQL à chaque extraction. Rien n'y est jamais modifié.
@@ -75,17 +84,13 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 | --- | --- | --- |
 | Relire et merger la PR #8 (interface, onglets 1 et 4) après un essai sur la vraie plateforme | Ilyes, relu par Philip | 5 déc. |
 | Relire et merger la PR #9 (dossier, profondeur GraphQL) | Philip | 5 déc. |
-| Stock : modifier une ligne, réserver, libérer, confirmer | Philip | 5 déc. |
-| Paiement simulé : routes `/v1/payments` (la règle de décision existe) | Philip | 5 déc. |
-| Saga de commande : prix, réservation, paiement, confirmation ou compensation | Philip | 7 déc. |
-| Événements Kafka publiés par les services (commandes, paiements, stock) | Philip | 8 déc. |
 | Catalogue : créer, modifier, archiver, supprimer un produit | Philip | 8 déc. |
 | Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) : `docs/qualite-donnees.md`, en revue | Ilyes | 8 déc. |
 | Relire le catalogue de données (`data/lake/catalogue/`) | Philip | 11 déc. |
 | Présenter la mesure de latence | Ilyes | 11 déc. |
 | Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
 | Onglet 5 Observabilité | Les deux | 14 déc. |
-| Tableaux Grafana par volet, traces du Saga dans Jaeger | Les deux | 14 déc. |
+| Tableaux Grafana par volet (les spans du Saga sont déjà dans Jaeger) | Les deux | 14 déc. |
 | Dossier final (à partir de `justification.md` et de ce fichier) | Les deux | 16 déc. |
 | Slides et répétition de la démo | Les deux | 17 déc. |
 | Rendu | Les deux | 18 déc. |
@@ -94,7 +99,6 @@ Deux points à garder en tête :
 
 - Les PR #1 à #7 ont été mergées sans relecture de Philip, qui doit quand même les relire.
 - Les onglets 1 et 4 sont écrits (PR #8) mais n'ont jamais tourné sur la vraie plateforme.
-- Tant que le Saga n'existe pas, aucune commande, aucun paiement et aucun mouvement de stock n'arrive dans Kafka : le générateur n'envoie que des clics et des expéditions. Les alertes de paiement et de stock bas sont prêtes mais ne se déclencheront qu'avec le Saga.
 
 ## 4. Les choix et leurs justifications
 
@@ -113,6 +117,8 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | JWT de 15 min, refresh à usage unique, rôles vérifiés dans chaque service | Kong ne peut pas juger un champ GraphQL ou une règle métier | Tout contrôler dans Kong | justification §3 |
 | Rôle client, catalogue public | Précision de l'enseignant : les clients consultent sans compte et se connectent pour commander | Un client capable de lire toutes les commandes, filtré par l'interface | `docs/rbac.md` |
 | Saga orchestrée par Orders | Une commande touche trois bases ; le déroulé reste lisible à un seul endroit | Transaction distribuée (2PC) | justification §3 |
+| Outbox transactionnelle pour les événements | L'événement et le changement sont écrits ensemble : jamais une commande payée sans son événement, ni l'inverse ; Kafka n'est pas sur le chemin de la requête | Envoyer à Kafka pendant la requête (perdu si Kafka tombe), Debezium (un service de plus) | `app/core/events.py` |
+| Reprise du Saga plutôt qu'annulation quand un service est en panne | Une panne courte ne fait perdre aucune vente ; les appels idempotents rendent la reprise sûre | Tout annuler au premier échec | `docs/performance.md` §8 |
 | Idempotency-Key, client résilient (timeout, retry, disjoncteur) | Un retry ne crée pas deux commandes ; un service lent ne bloque pas les autres | | ADR-005 |
 
 ### Données
@@ -159,4 +165,5 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 - Lecture directe des tables par le rôle analytique au lieu d'une capture de changements.
 - Clé JWT partagée (HS256) ; une version suivante utiliserait une paire de clés (RS256).
 - Le lake batch se recalcule entièrement à chaque lancement : suffisant à ce volume, à rendre incrémental si les données grossissent.
-- Sans le Saga, une partie des alertes ne peut pas encore se déclencher (voir section 3).
+- Une commande dont le paiement reste en panne longtemps garde son stock réservé jusqu'au retour du service : pas encore de délai maximum suivi d'une annulation.
+- Livraison des événements « au moins une fois » : un événement peut partir deux fois après un arrêt brutal du service ; les consommateurs ignorent un `event_id` déjà vu.

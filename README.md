@@ -93,7 +93,8 @@ Inside each Python service:
 | JWT + RBAC + 401/403 logging, resilience client | done, unit tested |
 | Stock: warehouses fill rate, stock lines | done, tested |
 | Orders list and detail | done, tested |
-| Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
+| Orders Saga (POST): reservations, payments, compensation, recovery after a failure, Kafka events (outbox) | done, tested (unit, load test `make load`, failure tests in the smoke test) |
+| Catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
 | Pipeline performance: indicators, objectives and last measures (`docs/performance.md`, `data/lake/tools/lake_perf.py`, smoke test section) | done, measured by the smoke test |

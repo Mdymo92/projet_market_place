@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     orders_service_client_id: str = "orders-service"
     orders_service_api_key: str = ""
 
+    # Saga recovery: a pending order older than this is resumed by the background task
+    saga_resume_after_s: int = 15
+    saga_recovery_every_s: float = 5.0
+
 
 @lru_cache
 def get_settings() -> Settings:

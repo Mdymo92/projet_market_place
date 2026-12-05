@@ -32,8 +32,8 @@ def _setup_tracing(app: FastAPI, service: str, endpoint: str) -> None:
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
-    except ImportError:  # tracing is optional for local unit tests
-        log.info("opentelemetry not installed, tracing disabled")
+    except ImportError as exc:  # tracing is optional for local unit tests
+        log.warning("tracing disabled: %s", exc)  # says which import failed (it once hid a missing pkg_resources)
         return
 
     provider = TracerProvider(resource=Resource.create({"service.name": service}))

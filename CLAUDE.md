@@ -39,6 +39,7 @@ make lake            # batch chain: lake-extract, lake-extract-catalog, lake-sta
 make black-friday    # 90 s of x10 traffic: the streaming job raises order_spike alerts
 make test            # each service, data/spark/tests, then ci/tests, no Docker needed
 make smoke           # full stack end-to-end checks (ci/smoke-test.sh), also run by GitHub Actions
+make load            # k6 load test of the Saga (60 s), then integrity rules in SQL (ci/load)
 make lint / make fmt
 make ui / make ui-test # web app dev server on :5173 / lint, type check, tests, build
 make catalog         # rebuild the 198 gaming mice and the seeds from data/sources
@@ -52,7 +53,8 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 - Kong re-resolves service names every 5 s (`KONG_DNS_VALID_TTL`): a recreated container gets a new IP.
 - Kong runs 2 workers (`KONG_NGINX_WORKER_PROCESSES`): one per CPU did not fit in its 384 MB on a many-core laptop (workers killed by signal 9, empty replies).
 - `minio/minio` images left Docker Hub: MinIO is `cgr.dev/chainguard/minio`, buckets are made by `data/lake/tools` (ADR-004).
-- The generator only sends clicks and shipments; order, payment and stock events will come from the services once the Saga is written.
+- The generator only sends clicks and shipments; order, payment and stock events come from the services (Saga), through an outbox table per service (`app/core/events.py`): write the event with `add_event()` in the same transaction as the change, never send to Kafka from a request.
+- Async routes must not hold a database connection while awaiting another service (`release_connection()` in orders-service): the pool would run dry under load.
 
 ## Status
 

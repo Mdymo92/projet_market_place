@@ -2,7 +2,7 @@
 
 Ce que l'on mesure, comment, quel objectif on s'est fixé et ce que la dernière mesure a donné. Toutes les valeurs viennent de mesures faites par la plateforme elle-même (journaux des jobs, tables du lake, smoke test), jamais d'estimations.
 
-Critères de la grille couverts : 25 (techniques d'intégration et de staging qui atteignent des objectifs de performance), 27 (accès rapide aux données), 28 (indicateurs qui mesurent la performance du transfert de données). Voir aussi 8 (KPIs de performance définis et suivis).
+Critères de la grille couverts : 25 (techniques d'intégration et de staging qui atteignent des objectifs de performance), 27 (accès rapide aux données), 28 (indicateurs qui mesurent la performance du transfert de données), 4 (tests de charge qui confirment l'intégrité et la performance des bases, section 7) et 12 (résilience aux pannes testée, section 8). Voir aussi 8 (KPIs de performance définis et suivis).
 
 ## 1. Les indicateurs
 
@@ -101,3 +101,72 @@ Le script imprime, à partir des tables du lake : le débit de chaque extraction
 - **Curated et consumption sont réécrites en entier** à chaque lancement : simple et sûr pour ces volumes. À plus grande échelle, on ne recalculerait que les jours touchés (`replaceWhere` sur la date, comme en staging).
 - **Entretien Delta.** Pas encore de `OPTIMIZE` ni de `VACUUM` : les petits fichiers s'accumulent dans raw à chaque micro-batch de 10 s. Une tâche quotidienne de compactage serait la prochaine étape.
 - **Le pic de commandes** dépend de la fenêtre d'une minute : une fenêtre glissante de 10 s le verrait plus tôt, au prix de 6 fois plus d'état à garder.
+
+## 7. Test de charge des bases et du Saga (critère 4)
+
+**But.** Vérifier sous charge deux choses à la fois : que les bases restent justes (aucune vente sans stock, aucun double paiement, aucune commande perdue à mi-chemin) et qu'elles restent rapides.
+
+**Comment.** `make load` (sous Windows : `bash ci/load/run.sh` depuis Git Bash, ou les commandes de ce script une par une) lance k6 (`ci/load/orders.js`, conteneur `k6` du profil `load`) pendant 60 s, trois scénarios en même temps :
+
+| Scénario | Charge | Ce qu'il éprouve |
+| --- | --- | --- |
+| `orders` | 25 commandes par seconde, directement sur le service commandes | Le Saga complet : catalogue, 3 tables PostgreSQL du service commandes, réservation (verrous `FOR UPDATE`), paiement, confirmation, outbox. 60 % de paniers ordinaires, 25 % de paniers au-delà de 200 € (paiement refusé, donc compensation), 15 % d'une unité du **produit chaud**, dont le stock est ramené à 60 unités juste avant : plus de 200 acheteurs se disputent les dernières unités. 5 % des commandes sont renvoyées avec la même clé d'idempotence. |
+| `reads` | 20 lectures par seconde | Liste des commandes (PostgreSQL, table partitionnée) et stock d'un produit, pendant les écritures |
+| `quota` | 700 appels en 20 s à travers Kong | La limite de 600 appels par minute de la passerelle répond bien 429 |
+
+Les commandes passent à côté de Kong exprès : son quota de 600 appels par minute est une protection (testée par le scénario `quota`), pas la capacité qu'on veut mesurer.
+
+**Contrôles d'intégrité après la charge** (`ci/load/integrity.sql`, lu par l'administrateur de la base ; les services, eux, ne lisent jamais le schéma d'un autre) :
+
+| # | Règle | Résultat |
+| --- | --- | --- |
+| 01 | Aucune commande restée `pending` | 0 |
+| 02 | Commande payée = exactement un paiement réussi, du montant de la commande | 0 |
+| 03 | Commande payée = toutes ses unités confirmées, rien de réservé ou libéré | 0 |
+| 04 | Paiement refusé = un paiement refusé et toutes les unités remises en stock (compensation) | 0 |
+| 05 | Commande annulée faute de stock = ni réservation ni paiement | 0 |
+| 06 | Jamais deux paiements pour une commande (idempotence) | 0 |
+| 07 | Aucune réservation ni paiement pour une commande inexistante | 0 |
+| 08 | Aucune ligne de stock négative | 0 |
+| 09 | Produit chaud : stock restant + unités vendues = stock de départ (rien de survendu) | 0 |
+| 10 | Un événement `order_created` et un seul événement final par commande | 0 |
+| 11 | Tous les événements publiés dans Kafka (outbox vide) | 0 |
+
+**Les contrôles détectent vraiment une erreur.** On a retiré le `FOR UPDATE` de la réservation et relancé 120 commandes simultanées sur un produit à 20 unités : 22 commandes payées, la règle 09 a trouvé 2 unités survendues. Avec le verrou : 20 payées, 0 écart.
+
+**Dernière mesure** (smoke test de la PR 18, GitHub Actions, machine `ubuntu-latest`, toute la plateforme sur la même machine, traces OpenTelemetry actives ; **112/112 contrôles réussis**) :
+
+| Mesure | 12 commandes/s pendant 60 s (rythme du Black Friday) | 25 commandes/s pendant 60 s (recherche de la limite) |
+| --- | --- | --- |
+| Commandes traitées | 720 : 480 payées, 187 paiements refusés, 53 refusées faute de stock | 1 425 : 884 payées, 405 refusées, 136 faute de stock |
+| `POST /v1/orders`, Saga complet | médiane 91 ms, p95 1,5 s, p99 2,2 s (sans traces : médiane 32 ms, p95 72 ms) | médiane 2,0 s, p95 5,4 s : saturation |
+| Lectures pendant la charge | p95 < 500 ms (seuil tenu) | seuil de 300 ms dépassé |
+| Réponses inattendues (5xx, statut faux, rejeu différent) | 0 (34 rejeux, même commande à chaque fois) | 0 |
+| Quota de Kong (700 appels en quelques secondes) | 600 passent, 100 reçoivent 429 | |
+| Règles d'intégrité | **0 violation sur 11** | **0 violation sur 11** |
+| Événements publiés dans Kafka après la charge | tous (outbox vide) | tous (outbox vide) |
+
+**Lecture.** À 12 commandes par seconde (43 000 par heure, bien au-delà du volume réel de la boutique), le Saga complet (catalogue, 3 bases, 5 appels entre services) répond en 91 ms en médiane (32 ms quand les traces sont coupées : chaque requête produit une dizaine de spans). À 25 par seconde, la machine GitHub (4 cœurs pour toute la plateforme : Spark, Kafka, MongoDB, PostgreSQL, Kong, 6 services, observabilité) sature et les temps montent à plusieurs secondes, **mais aucune donnée n'est fausse** : c'est la propriété qu'on veut d'un système transactionnel, ralentir plutôt que vendre ce qu'il n'a pas. Pour aller plus loin : plusieurs instances du service commandes derrière Kong (la reprise et l'outbox le permettent déjà : statut final écrit une seule fois, événements dédupliqués par `event_id`) et un PostgreSQL sur sa propre machine.
+
+**Deux défauts trouvés par la charge, corrigés avant la mesure.**
+- Les routes du service commandes sont asynchrones mais la base est lue en synchrone : une requête qui attendait le service de stock gardait sa connexion. À 10 requêtes en attente, le pool était vide et la 11e bloquait toute la boucle d'événements pendant 30 s. Le service rend maintenant la connexion avant chaque appel à un autre service (`release_connection()`) : 120 commandes simultanées passent en 1,6 s en local.
+- Le même défaut existait sur les lectures : 700 listes de commandes envoyées d'un coup par Kong ont figé le service (chaque requête gardait sa connexion jusqu'à l'envoi de sa réponse). Corrigé de la même façon : 700 lectures simultanées en 2,5 s en local.
+- Le disjoncteur ne se refermait jamais une fois ouvert (voir section 8).
+- Les traces n'arrivaient pas dans Jaeger, pour aucun service : l'instrumentation OpenTelemetry importe `pkg_resources`, absent de l'image `python:3.12-slim`, et l'erreur était journalisée comme « opentelemetry not installed ». Corrigé (setuptools épinglé, message qui nomme l'import manquant) ; le smoke test vérifie maintenant les spans du Saga dans Jaeger.
+
+## 8. Résilience aux pannes, testée (critère 12)
+
+Le smoke test arrête de vrais conteneurs pendant des commandes :
+
+| Panne injectée | Comportement attendu | Mesuré |
+| --- | --- | --- |
+| Service de paiement arrêté | La commande répond 503 vite (pas d'attente sans fin), reste `pending` avec l'étape en échec dans sa trace, le stock reste réservé. Au redémarrage, la tâche de reprise du service commandes termine le Saga sans que le client renvoie quoi que ce soit, avec un seul paiement. | 503 en 0,8 s ; commande `paid` 10 s après le redémarrage, un seul paiement |
+| Kafka arrêté | Les commandes passent quand même (Kafka n'est pas sur le chemin de la requête) ; leurs événements attendent dans l'outbox et partent dès que Kafka revient. | commande `paid` (201) pendant la panne ; outbox vide 6 s après le retour de Kafka |
+
+**Comment le Saga tient une panne.**
+- Chaque appel est idempotent (clé `<clé de la commande>:reserve` pour le stock, `:pay` pour le paiement) : rejouer le Saga ne réserve ni ne débite deux fois.
+- Le statut final n'est écrit que si la commande est encore `pending` (`UPDATE … WHERE status = 'pending'`), avec son événement dans la même transaction : deux reprises simultanées ne publient pas deux fois.
+- La tâche de reprise relance toutes les 5 s les commandes `pending` depuis plus de 15 s ; un Saga repris saute les étapes déjà faites et sa trace ne note une panne qu'une fois.
+- Disjoncteur par dépendance : après 5 échecs, il répond tout de suite pendant 30 s, puis laisse passer un appel d'essai. **Défaut trouvé par ce test :** `pybreaker` ne quitte l'état ouvert qu'à l'intérieur de `call()`, et notre client testait l'état avant d'appeler : une fois ouvert, le disjoncteur ne se refermait jamais, même service revenu. Corrigé dans le kit commun (donc dans tous les services), avec un test.
+
+**Limite.** Si le paiement reste en panne longtemps, la commande garde son stock réservé jusqu'au retour du service. En production on ajouterait un délai maximum : passé ce délai, libérer le stock et annuler, avec remboursement si le paiement était en fait passé.

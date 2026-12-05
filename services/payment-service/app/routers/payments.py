@@ -1,6 +1,6 @@
 """REST endpoints /v1/payments (contract: contracts/openapi/payment.yaml)."""
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_session
@@ -19,11 +19,15 @@ def get_payment_service(session: Session = Depends(get_session)) -> PaymentServi
 @router.post("", status_code=201, response_model=PaymentOut)
 def pay(
     body: PaymentCreate,
+    response: Response,
     _: Principal = Depends(require("payments:create")),
-    idempotency_key: str = Header(alias="Idempotency-Key"),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=80),
     service: PaymentService = Depends(get_payment_service),
 ):
-    return service.pay(body, idempotency_key)
+    payment, created = service.pay(body, idempotency_key)
+    if not created:
+        response.status_code = 200  # same key again: the same payment, never charged twice
+    return payment
 
 
 @router.get("", response_model=list[PaymentOut])

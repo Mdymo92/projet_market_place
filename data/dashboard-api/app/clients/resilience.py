@@ -7,13 +7,15 @@ One ResilientClient per dependency, e.g. in the orders service:
 - timeout: every call gives up after `timeout_s` (default 2 s)
 - retry: up to 3 attempts with exponential backoff, only on network errors and 502/503/504
 - circuit breaker: after 5 failures in a row the circuit opens for 30 s and calls fail fast
-  with CircuitOpen (the API answers 503 instead of hanging)
+  with CircuitOpen (the API answers 503 instead of hanging); after 30 s one trial call goes through
+  (half-open): a success closes the circuit, a failure opens it for 30 s more
 - bulkhead: at most `max_concurrent` calls in flight to this dependency, so a slow service
   cannot use up all the workers of the caller
 """
 
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pybreaker
@@ -49,7 +51,7 @@ class ResilientClient:
         self.breaker = pybreaker.CircuitBreaker(fail_max=fail_max, reset_timeout=reset_timeout_s, name=name)
 
     async def request(self, method: str, url: str, **kwargs) -> httpx.Response:
-        if self.breaker.current_state == pybreaker.STATE_OPEN:
+        if not self._allowed():
             raise CircuitOpen(self.name)
         async with self._bulkhead:
             try:
@@ -77,6 +79,21 @@ class ResilientClient:
 
     async def put(self, url: str, **kwargs) -> httpx.Response:
         return await self.request("PUT", url, **kwargs)
+
+    def _allowed(self) -> bool:
+        """Closed: yes. Open: no, until reset_timeout has passed; then half-open, one trial call goes through.
+
+        pybreaker only leaves the open state inside breaker.call(): checking current_state alone would keep
+        the circuit open forever (found by the fault injection test: payment back, orders still refused).
+        """
+        if self.breaker.current_state != pybreaker.STATE_OPEN:
+            return True
+        opened_at = self.breaker._state_storage.opened_at  # naive UTC, as pybreaker writes it
+        now = datetime.now(UTC).replace(tzinfo=None)
+        if opened_at and now < opened_at + timedelta(seconds=self.breaker.reset_timeout):
+            return False
+        self.breaker.half_open()
+        return True
 
     def _record_success(self) -> None:
         try:

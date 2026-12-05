@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_session
@@ -42,8 +42,12 @@ async def get_order(
 @router.post("", status_code=201, response_model=OrderOut)
 async def create_order(
     body: OrderCreate,
+    response: Response,
     principal: Principal = Depends(require("orders:create")),
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=64),
     service: OrderService = Depends(get_order_service),
 ):
-    return await service.place_order(principal, body, idempotency_key)
+    order, created = await service.place_order(principal, body, idempotency_key)
+    if not created:
+        response.status_code = 200  # same key again: the existing order, nothing created
+    return order

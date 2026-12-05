@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday test smoke lint fmt ui ui-test backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load test smoke lint fmt ui ui-test backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -54,6 +54,9 @@ lake: lake-extract lake-extract-catalog lake-staging lake-curated lake-consumpti
 black-friday: ## Demo: 90 s of black friday traffic (x10), the streaming job raises order_spike alerts
 	$(COMPOSE) --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator
 	sleep 90; docker stop market-black-friday
+
+load: ## Load test of the order Saga (k6, 60 s), then the integrity checks in PostgreSQL (see docs/performance.md)
+	bash ci/load/run.sh
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh
