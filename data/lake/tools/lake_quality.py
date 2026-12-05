@@ -88,12 +88,15 @@ def reasons_of(dataset: str, rows: list[dict]) -> list[tuple[str, int, str]]:
         newest = max(r["snapshot_date"] for r in rows)
         rows = [r for r in rows if r["snapshot_date"] == newest]
     counts: Counter = Counter()
-    examples: dict[str, str] = {}
+    examples: dict[str, tuple[int, str]] = {}  # reason -> (failed checks of the example, example)
     for r in rows:
-        for reason in r.get("reasons") or []:
+        reasons = r.get("reasons") or []
+        for reason in reasons:
             counts[reason] += 1
-            examples.setdefault(reason, example(r))
-    return [(reason, n, examples[reason]) for reason, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+            # the clearest example fails this check and as few others as possible (a cut JSON fails them all)
+            if reason not in examples or len(reasons) < examples[reason][0]:
+                examples[reason] = (len(reasons), example(r))
+    return [(reason, n, examples[reason][1]) for reason, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
 def objectives(last: list[dict], now: datetime, pii_columns: dict[str, list[str] | None]) -> list[tuple]:
@@ -246,7 +249,7 @@ def render(runs: list[dict], quarantine: dict[str, list], pii_columns: dict, now
     recent = sorted(by_run.values(), key=lambda rs: rs[0]["run_at"])[-LAST_RUNS:]
     if recent:
         out += [
-            f"## Évolution sur les {len(recent)} derniers lancements",
+            f"## Évolution sur les {len(recent)} derniers lancements" if len(recent) > 1 else "## Évolution",
             "",
             "| Lancement | Tables | Lues | Valides | Quarantaine | Doublons | Taux de rejet |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",

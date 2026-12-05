@@ -101,7 +101,33 @@ Get-Content -Raw -Encoding UTF8 data/lake/tools/lake_quality.py | docker compose
 
 ## 6. Dernier rapport mesuré
 
-*Rempli avec le rapport généré par le smoke test de la PR qui ajoute ce fichier.*
+Généré par le smoke test sur GitHub Actions le 5 décembre 2026 à 18:15 (PR 17), sur une base neuve, après l'envoi exprès des 3 expéditions invalides et du doublon (section 5). **85/85 contrôles du smoke test réussis.**
+
+| # | Objectif | Atteint | Détail |
+| --- | --- | --- | --- |
+| Q1 | Aucune ligne perdue | oui | vérifié sur 15 tables |
+| Q2 | Toutes les sources passent en staging | oui | 15/15 tables |
+| Q3 | Taux de rejet au plus 5 % | oui | le plus haut : `events/shipments` 1,20 % (les 3 lignes envoyées exprès) |
+| Q4 | Dernier passage il y a moins de 24 h | oui | il y a 0,1 h |
+| Q5 | Pas d'email ni de nom hors de raw | oui | vérifié sur `staging/postgres/orders/customers` et `quarantine/postgres/orders/customers` |
+
+| Table | Lues | Valides | Écrites | Quarantaine | Doublons | Taux de rejet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `events/clicks` | 3 541 | 3 541 | 3 541 | 0 | 0 | 0,00 % |
+| `events/shipments` | 251 | 247 | 247 | 3 | 1 | 1,20 % |
+| `events/orders`, `payments`, `inventory`, `product_updated` | 0 | 0 | 0 | 0 | 0 | – |
+| `postgres/orders/customers` | 50 | 50 | 50 | 0 | 0 | 0,00 % |
+| `postgres/orders/orders` | 60 | 60 | 60 | 0 | 0 | 0,00 % |
+| `postgres/orders/order_items` | 87 | 87 | 87 | 0 | 0 | 0,00 % |
+| `postgres/inventory/warehouses` | 3 | 3 | 3 | 0 | 0 | 0,00 % |
+| `postgres/inventory/stock` | 594 | 594 | 594 | 0 | 0 | 0,00 % |
+| `postgres/orders/saga_log`, `inventory/reservations`, `payments/payments` | 0 | 0 | 0 | 0 | 0 | – |
+| `mongo/catalog` | 198 | 198 | 198 | 0 | 0 | 0,00 % |
+| **Total** | **4 784** | **4 780** | **4 780** | **3** | **1** | **0,06 %** |
+
+Motifs de rejet trouvés dans `quarantine/events/shipments` (3 lignes) : `missing_warehouse_id` 2, `unknown_event_type` 2, `units_below_1` 1, et pour le JSON coupé, tous les contrôles à la fois (`invalid_json`, `missing_event_id`, `bad_occurred_at`, `missing_shipment_id`, `missing_order_id`, `missing_units`). Le doublon renvoyé a été retiré (`duplicates 1`) et n'a pas été écrit deux fois.
+
+**Ce que ce rapport dit des données.** Les données réelles de la plateforme (clics et expéditions du générateur, copies PostgreSQL, catalogue MongoDB) passent tous les contrôles : 0 rejet hors des lignes envoyées exprès. Les tables à 0 ligne sont attendues : les événements de commande, de paiement et de stock, la saga et les réservations viendront des services une fois la Saga écrite ; elles passent déjà par les mêmes contrôles et apparaîtront dans le rapport dès leurs premières lignes. Le rapport complet, avec un exemple de ligne pour chaque motif, est imprimé dans la section « Data quality report » du journal du smoke test.
 
 ## 7. Limites et suite
 
