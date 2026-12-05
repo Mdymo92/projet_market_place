@@ -45,6 +45,7 @@ def test_staff_lists_every_order(client, repo, as_user):
     r = client.get("/v1/orders", headers=as_user("1", "analyst"))
     assert [o["id"] for o in r.json()] == [10, 11, 20]
     assert r.json()[0]["reference"] == "CMD-2026-000010"
+    assert repo.released == 1  # the connection goes back to the pool before the answer is sent
 
 
 def test_customer_reads_own_order_but_not_another(client, repo, as_user):

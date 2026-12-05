@@ -120,23 +120,32 @@ Les commandes passent à côté de Kong exprès : son quota de 600 appels par mi
 
 | # | Règle | Résultat |
 | --- | --- | --- |
-| 01 | Aucune commande restée `pending` | LOAD_R01 |
-| 02 | Commande payée = exactement un paiement réussi, du montant de la commande | LOAD_R02 |
-| 03 | Commande payée = toutes ses unités confirmées, rien de réservé ou libéré | LOAD_R03 |
-| 04 | Paiement refusé = un paiement refusé et toutes les unités remises en stock (compensation) | LOAD_R04 |
-| 05 | Commande annulée faute de stock = ni réservation ni paiement | LOAD_R05 |
-| 06 | Jamais deux paiements pour une commande (idempotence) | LOAD_R06 |
-| 07 | Aucune réservation ni paiement pour une commande inexistante | LOAD_R07 |
-| 08 | Aucune ligne de stock négative | LOAD_R08 |
-| 09 | Produit chaud : stock restant + unités vendues = stock de départ (rien de survendu) | LOAD_R09 |
-| 10 | Un événement `order_created` et un seul événement final par commande | LOAD_R10 |
-| 11 | Tous les événements publiés dans Kafka (outbox vide) | LOAD_R11 |
+| 01 | Aucune commande restée `pending` | 0 |
+| 02 | Commande payée = exactement un paiement réussi, du montant de la commande | 0 |
+| 03 | Commande payée = toutes ses unités confirmées, rien de réservé ou libéré | 0 |
+| 04 | Paiement refusé = un paiement refusé et toutes les unités remises en stock (compensation) | 0 |
+| 05 | Commande annulée faute de stock = ni réservation ni paiement | 0 |
+| 06 | Jamais deux paiements pour une commande (idempotence) | 0 |
+| 07 | Aucune réservation ni paiement pour une commande inexistante | 0 |
+| 08 | Aucune ligne de stock négative | 0 |
+| 09 | Produit chaud : stock restant + unités vendues = stock de départ (rien de survendu) | 0 |
+| 10 | Un événement `order_created` et un seul événement final par commande | 0 |
+| 11 | Tous les événements publiés dans Kafka (outbox vide) | 0 |
 
 **Les contrôles détectent vraiment une erreur.** On a retiré le `FOR UPDATE` de la réservation et relancé 120 commandes simultanées sur un produit à 20 unités : 22 commandes payées, la règle 09 a trouvé 2 unités survendues. Avec le verrou : 20 payées, 0 écart.
 
 **Dernière mesure** (smoke test de la PR 18, GitHub Actions, machine `ubuntu-latest`, toute la plateforme sur la même machine) :
 
-LOAD_RESULTS
+| Mesure | 12 commandes/s pendant 60 s (rythme du Black Friday) | 25 commandes/s pendant 60 s (recherche de la limite) |
+| --- | --- | --- |
+| Commandes traitées | 720 : 475 payées, 190 paiements refusés, 55 refusées faute de stock | 1 425 : 884 payées, 405 refusées, 136 faute de stock |
+| `POST /v1/orders`, Saga complet | médiane 32 ms, p95 72 ms, p99 644 ms | médiane 2,0 s, p95 5,4 s : saturation |
+| Lectures pendant la charge | p95 < 500 ms (seuil tenu) | seuil de 300 ms dépassé |
+| Réponses inattendues (5xx, statut faux, rejeu différent) | 1 (voir ci-dessous) | 0 |
+| Règles d'intégrité | **0 violation sur 11** | **0 violation sur 11** |
+| Événements publiés dans Kafka après la charge | tous (outbox vide) | tous (outbox vide) |
+
+**Lecture.** À 12 commandes par seconde (43 000 par heure, bien au-delà du volume réel de la boutique), le Saga complet (catalogue, 3 bases, 5 appels entre services) répond en 32 ms en médiane. À 25 par seconde, la machine GitHub (4 cœurs pour toute la plateforme : Spark, Kafka, MongoDB, PostgreSQL, Kong, 6 services, observabilité) sature et les temps montent à plusieurs secondes, **mais aucune donnée n'est fausse** : c'est la propriété qu'on veut d'un système transactionnel, ralentir plutôt que vendre ce qu'il n'a pas. Pour aller plus loin : plusieurs instances du service commandes derrière Kong (la reprise et l'outbox le permettent déjà : statut final écrit une seule fois, événements dédupliqués par `event_id`) et un PostgreSQL sur sa propre machine.
 
 **Deux défauts trouvés par la charge, corrigés avant la mesure.**
 - Les routes du service commandes sont asynchrones mais la base est lue en synchrone : une requête qui attendait le service de stock gardait sa connexion. À 10 requêtes en attente, le pool était vide et la 11e bloquait toute la boucle d'événements pendant 30 s. Le service rend maintenant la connexion avant chaque appel à un autre service (`release_connection()`) : 120 commandes simultanées passent en 1,6 s en local.
@@ -148,8 +157,8 @@ Le smoke test arrête de vrais conteneurs pendant des commandes :
 
 | Panne injectée | Comportement attendu | Mesuré |
 | --- | --- | --- |
-| Service de paiement arrêté | La commande répond 503 vite (pas d'attente sans fin), reste `pending` avec l'étape en échec dans sa trace, le stock reste réservé. Au redémarrage, la tâche de reprise du service commandes termine le Saga sans que le client renvoie quoi que ce soit, avec un seul paiement. | FAIL1_RESULT |
-| Kafka arrêté | Les commandes passent quand même (Kafka n'est pas sur le chemin de la requête) ; leurs événements attendent dans l'outbox et partent dès que Kafka revient. | FAIL2_RESULT |
+| Service de paiement arrêté | La commande répond 503 vite (pas d'attente sans fin), reste `pending` avec l'étape en échec dans sa trace, le stock reste réservé. Au redémarrage, la tâche de reprise du service commandes termine le Saga sans que le client renvoie quoi que ce soit, avec un seul paiement. | 503 en 0,6 s ; commande `paid` 10 s après le redémarrage, un seul paiement |
+| Kafka arrêté | Les commandes passent quand même (Kafka n'est pas sur le chemin de la requête) ; leurs événements attendent dans l'outbox et partent dès que Kafka revient. | commande `paid` (201) pendant la panne ; outbox vide 5 s après le retour de Kafka |
 
 **Comment le Saga tient une panne.**
 - Chaque appel est idempotent (clé `<clé de la commande>:reserve` pour le stock, `:pay` pour le paiement) : rejouer le Saga ne réserve ni ne débite deux fois.

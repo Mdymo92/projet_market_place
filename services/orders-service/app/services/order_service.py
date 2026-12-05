@@ -165,7 +165,9 @@ class OrderService:
             if customer is None:
                 return []  # logged in but never ordered
             customer_id = customer.id  # whatever was asked, a customer only gets their own orders
-        return [to_out(o) for o in self.repository.list_recent(status, customer_id, limit, before)]
+        orders = [to_out(o) for o in self.repository.list_recent(status, customer_id, limit, before)]
+        self.repository.release_connection()  # before the answer is sent, see release_connection()
+        return orders
 
     async def get_order(self, principal: Principal, order_id: int) -> OrderDetail:
         order = self.repository.get(order_id)
@@ -175,11 +177,13 @@ class OrderService:
             customer = await self.customer_of(principal)
             if customer is None or order.customer_id != customer.id:
                 raise Forbidden("this order belongs to another customer")
-        return OrderDetail(
+        detail = OrderDetail(
             **to_out(order).model_dump(),
             items=[OrderItemOut.model_validate(i, from_attributes=True) for i in order.items],
             saga=[SagaStepOut.model_validate(s, from_attributes=True) for s in self.repository.saga_of(order.id)],
         )
+        self.repository.release_connection()
+        return detail
 
     # ---------------------------------------------------------------- Saga
     async def place_order(
@@ -211,7 +215,9 @@ class OrderService:
             await self.run_saga(existing, idempotency_key)
         if existing.status == "cancelled" and created:
             raise Conflict(f"not enough stock, order {reference(existing)} cancelled")
-        return to_out(existing), created
+        out = to_out(existing)
+        self.repository.release_connection()
+        return out, created
 
     async def service_token(self) -> str:
         self.repository.release_connection()

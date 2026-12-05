@@ -56,9 +56,11 @@ class OrderRepository:
     def release_connection(self) -> None:
         """End the current (read) transaction: the connection goes back to the pool.
 
-        Called before every call to another service. The routes are async: a request waiting for the stock
-        or payment service must not keep a connection, or 10 slow requests would empty the pool and the
-        11th would block the whole event loop on the pool checkout (seen in the load test).
+        Called before every call to another service and before the answer is sent. The routes are async and
+        the database calls are not: a request that keeps its connection while it waits (for the stock or
+        payment service, or for its answer to be written) leaves it checked out; 10 of them empty the pool and
+        the 11th blocks the whole event loop on the pool checkout, so nothing can give a connection back.
+        Seen twice: under the order load, then under 700 order lists sent at once through Kong.
         """
         self.session.commit()
 

@@ -150,6 +150,7 @@ class FakeRepository:
         self.saga = []  # (order_id, step, outcome, detail)
         self.events = []  # what went to the outbox
         self.listed_for = []
+        self.released = 0  # release_connection() calls: a request must not keep its connection
         self._ids = count(100)
 
     def list_recent(self, status, customer_id, limit, before):
@@ -179,7 +180,7 @@ class FakeRepository:
 
     # Saga
     def release_connection(self):
-        pass
+        self.released += 1
 
     def find_by_idempotency_key(self, key):
         return self.keys.get(key)
