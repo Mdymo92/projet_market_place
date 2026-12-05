@@ -6,6 +6,8 @@ Curated = the business entities, clean and joined, ready to be aggregated:
   stock_daily   stock of each product in each warehouse, per day, with the warehouse name and capacity
   sessions      one row per visitor session (from the click events): views, cart, checkout, abandoned cart
   shipments     shipment events, one row each
+  products      the product catalog from MongoDB, one row per product (its latest staged snapshot), with
+                the typed attributes (brand, connection, weight, DPI, ...) and the others as JSON text
 Days and hours are counted in Europe/Paris (LAKE_TZ): "today" on the dashboard is the French day.
 Each table is rebuilt from staging on every run (small volumes), partitioned by date.
 
@@ -28,6 +30,7 @@ TABLES = {
     "stock_daily": "snapshot_date",
     "sessions": "session_date",
     "shipments": "shipment_date",
+    "products": "snapshot_date",
 }
 
 
@@ -153,6 +156,34 @@ def build_shipments(events):
     )
 
 
+def build_products(catalog):
+    """Current state of the catalog: the last staged snapshot, one row per product."""
+    from pyspark.sql import functions as F
+
+    catalog = latest_snapshot(catalog)
+    return catalog.select(
+        F.col("product_id").cast("long").alias("product_id"),
+        "name",
+        "category",
+        "brand",
+        "connection",
+        F.col("price_cents").cast("long").alias("price_cents"),
+        "status",
+        (F.col("status") == "active").alias("is_active"),
+        "weight_g",
+        "dpi_max",
+        "polling_rate_hz",
+        "buttons",
+        "sensor",
+        "sensor_type",
+        "grips",
+        "tags",
+        "attributes",
+        "attribute_keys",
+        "snapshot_date",
+    )
+
+
 # ---------------------------------------------------------------- IO
 
 
@@ -194,6 +225,10 @@ def main() -> None:
     shipments = staged("events/shipments")
     if shipments is not None:
         save(build_shipments(shipments), "shipments")
+        built += 1
+    catalog = staged("mongo/catalog")
+    if catalog is not None:
+        save(build_products(catalog), "products")
         built += 1
     print(f"{built}/{len(TABLES)} curated tables built", flush=True)
     spark.stop()

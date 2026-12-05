@@ -21,6 +21,7 @@ def load(name: str):
 def written_tables() -> set[str]:
     """Every Delta table path the jobs write, read from their constants (s3a:// left out)."""
     extract, staging = load("batch_postgres_to_raw"), load("raw_to_staging")
+    mongo = load("batch_mongo_to_raw")
     curated, consumption = load("staging_to_curated"), load("curated_to_consumption")
     streaming = load("streaming_alerts")
     # kafka_to_raw imports pyspark at the top: read its constant from the source
@@ -31,9 +32,11 @@ def written_tables() -> set[str]:
 
     tables = {kafka_raw.group(1), strip(extract.RUNS_PATH), strip(staging.RUNS_PATH)}
     tables |= {strip(extract.raw_path(s, t)) for s, t in extract.TABLES}
+    tables |= {strip(mongo.RUNS_PATH)} | {strip(mongo.raw_path(c)) for c in mongo.COLLECTIONS}
     for zone in ("staging", "quarantine"):
         tables |= {f"{zone}/events/{topic}" for topic in staging.TOPIC_CONTRACTS}
         tables |= {f"{zone}/postgres/{s}/{t}" for s, t in staging.TABLE_RULES}
+        tables |= {f"{zone}/mongo/{c}" for c in mongo.COLLECTIONS}
     tables |= {f"curated/{name}" for name in curated.TABLES}
     tables |= {f"consumption/{name}" for name in consumption.TABLES}
     tables |= {strip(streaming.KPIS_PATH), strip(streaming.ALERTS_PATH)}

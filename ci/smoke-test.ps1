@@ -141,10 +141,18 @@ Check 'batch job extracted every table' ([regex]::Match($batch, '\d+/\d+ tables 
 Check 'raw has the 60 orders' ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) '60'
 Check 'raw has the 594 stock lines' ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) '594'
 
+Log "`n### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
+$mbatch = (Run 'batch_mongo_to_raw' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw }) -join "`n"
+Check 'catalog extract finished' ([regex]::Match($mbatch, '\d+/\d+ collections extracted').Value) '1/1 collections extracted'
+Check 'raw has the 198 catalog documents' ([regex]::Match($mbatch, 'extracted mongo market\.catalog: (\d+) documents').Groups[1].Value) '198'
+$ro = ((docker compose exec -T mongo mongosh --quiet -u analytics_reader -p $E.ANALYTICS_DB_PASSWORD --authenticationDatabase market market --eval 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 2>&1 | Out-String).Trim() -split "`n")[-1].Trim()
+Check 'analytics_reader cannot write to MongoDB' $ro 'refused'
+
 Log "`n### Lake staging: raw -> staging + quarantine (make lake-staging)"
 $stage = (Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }) -join "`n"
 function Staged([string]$name) { [regex]::Match($stage, "staged $([regex]::Escape($name)): (read \d+, valid \d+, quarantined \d+)").Groups[1].Value }
-Check 'staging job finished (6 topics + 8 tables)' ([regex]::Match($stage, '\d+ datasets staged').Value) '14 datasets staged'
+Check 'staging job finished (6 topics + 8 tables + catalog)' ([regex]::Match($stage, '\d+ datasets staged').Value) '15 datasets staged'
+Check '198 catalog products staged, none quarantined' (Staged 'mongo/catalog') 'read 198, valid 198, quarantined 0'
 Check '60 orders staged, none quarantined' (Staged 'postgres/orders/orders') 'read 60, valid 60, quarantined 0'
 Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, valid 594, quarantined 0'
 Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
@@ -152,10 +160,12 @@ Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'even
 
 Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
 $cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"
-Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '5/5 curated tables built'
+Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '6/6 curated tables built'
 Check 'curated orders: the 60 orders' ([regex]::Match($cur, 'curated orders: \d+ rows').Value) 'curated orders: 60 rows'
+Check 'curated products: the 198 products' ([regex]::Match($cur, 'curated products: \d+ rows').Value) 'curated products: 198 rows'
 $con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"
-Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '4/4 consumption tables built'
+Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '5/5 consumption tables built'
+Check 'every product sold is in the MongoDB catalog' ([regex]::Match($con, 'order lines vs catalog: (\d+)').Groups[1].Value) '0'
 $pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
 Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
 
