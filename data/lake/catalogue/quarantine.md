@@ -2,7 +2,7 @@
 
 Les lignes qui ont raté au moins un contrôle en passant de raw à staging, avec la liste des contrôles ratés. Rien n'est jeté sans trace : une ligne corrigée à la source peut être rejouée. Il y a une table de quarantaine pour chaque table de staging, au même chemin. [Retour au catalogue](README.md)
 
-Toutes ces tables sont écrites par `raw_to_staging.py` (`make lake-staging`) et ne sont lues par personne pour l'instant : le rapport qualité (prévu le 8 décembre) les résumera. Responsable : Ilyes.
+Toutes ces tables sont écrites par `raw_to_staging.py` (`make lake-staging`) et lues par le rapport qualité (`data/lake/tools/lake_quality.py`, voir [`docs/qualite-donnees.md`](../../../docs/qualite-donnees.md)), qui compte les lignes par contrôle raté. Responsable : Ilyes.
 
 ## Événements : `quarantine/events/<topic>`
 
