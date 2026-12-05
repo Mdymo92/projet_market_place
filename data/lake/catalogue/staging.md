@@ -261,6 +261,44 @@ Colonnes : celles de la table raw correspondante (voir [raw.md](raw.md)), avec `
 | Données personnelles | Aucune |
 | Contrôles | `missing_id`, `duplicate_key`, `negative_amount` (`amount_cents >= 0`) |
 
+## `staging/mongo/catalog`
+
+| | |
+| --- | --- |
+| Contenu | Le catalogue produits contrôlé et typé : les champs du validateur MongoDB, les caractéristiques utiles aux analyses en colonnes, les autres gardées en JSON |
+| Une ligne = | Un produit, dans la copie du jour |
+| Écrite par | `raw_to_staging.py`. Pour chaque jour, seule la dernière copie de raw est gardée |
+| Mode | Les jours traités sont réécrits (`replaceWhere` sur `snapshot_date`), comme les copies PostgreSQL |
+| Partition | `snapshot_date` |
+| Clé | `product_id`, unique dans une `snapshot_date` |
+| Lue par | `staging_to_curated.py` → `curated/products` |
+| Historique | Une copie par jour, tous les jours gardés |
+| Données personnelles | Aucune |
+| Contrôles | Ceux du validateur MongoDB : `missing_product_id`, `product_id_below_1`, `missing_name` (vide ou blanc), `missing_category`, `missing_price_cents`, `negative_price`, `bad_status` (`active` ou `inactive`), `duplicate_key`. Plus les caractéristiques typées : `bad_weight_g`, `bad_dpi_max`, `bad_polling_rate_hz`, `bad_buttons` (quand le produit a la caractéristique, c'est un nombre positif). `invalid_json` si le document ne se lit pas. Une caractéristique absente n'est pas une erreur : la colonne est vide |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `product_id` | long | Identifiant produit |
+| `name` | string | Nom |
+| `category` | string | Catégorie (`Souris gamer filaire`, `Souris gamer sans fil`) |
+| `price_cents` | long | Prix en centimes |
+| `status` | string | `active` (en vente) ou `inactive` (archivé) |
+| `tags` | array&lt;string&gt; | Mots-clés |
+| `description` | string | Description |
+| `attributes` | string | Toutes les caractéristiques, en JSON, telles que dans MongoDB |
+| `indexed_at` | string | Date d'indexation du produit dans MongoDB (texte ISO) |
+| `brand` | string | `attributes.marque` |
+| `connection` | string | `attributes.connexion` (`filaire`, `sans fil`) |
+| `weight_g` | double | `attributes.poids_g` (entier ou décimal selon les produits) |
+| `dpi_max` | long | `attributes.dpi_max` |
+| `polling_rate_hz` | long | `attributes.polling_rate_hz` |
+| `buttons` | long | `attributes.boutons` |
+| `sensor` | string | `attributes.capteur` |
+| `sensor_type` | string | `attributes.type_capteur` |
+| `grips` | array&lt;string&gt; | `attributes.prise_en_main` (palm, claw, fingertip) |
+| `attribute_keys` | array&lt;string&gt; | Les clés de `attributes` présentes pour ce produit, triées : montre la variété du semi-structuré |
+| `mongo_id`, `_batch_id`, `_extracted_at`, `_source`, `snapshot_date` | | Traçabilité (voir [raw.md](raw.md)) |
+
 ## `staging/_runs`
 
 | | |

@@ -83,7 +83,7 @@ Quatre tables viennent du batch (`curated_to_consumption.py`, `make lake-consump
 | --- | --- |
 | Contenu | Les 10 produits qui ont rapporté le plus dans la journée |
 | Une ligne = | Un produit classé, un jour (10 lignes au plus par jour) |
-| Sources | `curated/order_lines` (commandes qui rapportent seulement) |
+| Sources | `curated/order_lines` (commandes qui rapportent seulement), nom, catégorie et marque depuis `curated/products` (MongoDB) |
 | Écrite par | `curated_to_consumption.py`, réécriture complète |
 | Partition | `day` |
 | Clé | (`day`, `rank`) |
@@ -98,6 +98,33 @@ Quatre tables viennent du batch (`curated_to_consumption.py`, `make lake-consump
 | `units` | long | Unités vendues |
 | `revenue_cents` | long | Chiffre d'affaires du produit en centimes |
 | `rank` | int | Rang, de 1 à 10 |
+| `product_name` | string | Nom du produit dans le catalogue (vide si le produit n'y est pas, ou si le catalogue n'a pas encore été extrait) |
+| `category` | string | Catégorie du produit (idem) |
+| `brand` | string | Marque du produit (idem) |
+
+## `consumption/sales_by_category_daily`
+
+| | |
+| --- | --- |
+| Contenu | Ventes par jour, catégorie et marque : les lignes de commande de PostgreSQL croisées avec le catalogue MongoDB |
+| Une ligne = | Une catégorie et une marque, un jour |
+| Sources | `curated/order_lines` (commandes qui rapportent seulement) jointes à `curated/products` sur `product_id` |
+| Écrite par | `curated_to_consumption.py`, réécriture complète ; pas construite tant que `curated/products` n'existe pas |
+| Partition | `day` |
+| Clé | (`day`, `category`, `brand`) |
+| Lue par | Analyses multidimensionnelles (jour × catégorie × marque) ; pas encore de route d'API |
+| Données personnelles | Aucune |
+| Règles | Jointure gauche : une ligne vendue dont le produit n'est pas dans le catalogue garde sa place sous la catégorie et la marque `inconnu`, donc le total du chiffre d'affaires est le même que dans `top_products_daily`. Le job affiche le nombre de produits vendus absents de MongoDB (contrôle d'intégrité entre les deux sources, puisqu'il n'y a pas de clé étrangère entre elles) |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `day` | date | Jour de Paris |
+| `category` | string | Catégorie du catalogue, ou `inconnu` |
+| `brand` | string | Marque du catalogue, ou `inconnu` |
+| `orders` | long | Commandes distinctes qui contiennent au moins un produit de ce groupe |
+| `products` | long | Produits distincts vendus |
+| `units` | long | Unités vendues |
+| `revenue_cents` | long | Chiffre d'affaires en centimes |
 
 ## `consumption/realtime_kpis`
 

@@ -144,11 +144,19 @@ check "raw has the 594 stock lines" "$(echo "$BATCH" | grep -oE 'extracted inven
 RAWPG=$($LAKE_LS 2>&1 | grep '^postgres/')
 check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do echo "$RAWPG" | grep -q "^postgres/$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
+log ""; log "### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
+MBATCH=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw 2>&1)
+echo "$MBATCH" | grep -E "extracted|failed|Error|Exception" >> "$REPORT"
+check "catalog extract finished" "$(echo "$MBATCH" | grep -oE '[0-9]+/[0-9]+ collections extracted')" "1/1 collections extracted"
+check "raw has the 198 catalog documents" "$(echo "$MBATCH" | grep -oE 'extracted mongo market.catalog: [0-9]+ documents' | grep -oE '[0-9]+ documents')" "198 documents"
+check "analytics_reader cannot write to MongoDB" "$(docker compose exec -T mongo mongosh --quiet -u analytics_reader -p "$ANALYTICS_DB_PASSWORD" --authenticationDatabase market market --eval 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 2>&1 | tail -1 | tr -d '\r ')" refused
+
 log ""; log "### Lake staging: raw -> staging + quarantine (make lake-staging)"
 STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
 echo "$STAGE" | grep -E "^staged|^skipped|datasets staged|Error|Exception" >> "$REPORT"
 staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed 's/^[^:]*: //'; }  # names hold "/": no sed on $1
-check "staging job finished (6 topics + 8 tables)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "14 datasets staged"
+check "staging job finished (6 topics + 8 tables + catalog)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "15 datasets staged"
+check "198 catalog products staged, none quarantined" "$(staged mongo/catalog)" "read 198, valid 198, quarantined 0"
 check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "read 60, valid 60, quarantined 0"
 check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, valid 594, quarantined 0"
 check "50 customers staged (email hashed)" "$(staged postgres/orders/customers)" "read 50, valid 50, quarantined 0"
@@ -160,16 +168,18 @@ check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in eve
 log ""; log "### Lake curated and consumption (make lake-curated, make lake-consumption)"
 CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1)
 echo "$CUR" | grep -E "^curated|tables built|Error|Exception" >> "$REPORT"
-check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "5/5 curated tables built"
+check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "6/6 curated tables built"
 check "curated orders: the 60 orders" "$(echo "$CUR" | grep -oE '^curated orders: [0-9]+ rows')" "curated orders: 60 rows"
+check "curated products: the 198 products" "$(echo "$CUR" | grep -oE '^curated products: [0-9]+ rows')" "curated products: 198 rows"
 CON=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption 2>&1)
-echo "$CON" | grep -E "^consumption|totals|tables built|Error|Exception" >> "$REPORT"
-check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "4/4 consumption tables built"
+echo "$CON" | grep -E "^consumption|totals|vs catalog|tables built|Error|Exception" >> "$REPORT"
+check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "5/5 consumption tables built"
+check "every product sold is in the MongoDB catalog" "$(echo "$CON" | grep -oE 'order lines vs catalog: [0-9]+' | grep -oE '[0-9]+$')" 0
 PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
   "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders" | tr -d '\r')
 check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
-check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
 # the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)

@@ -5,22 +5,33 @@
 | `dashboard-api/` | FastAPI service behind Kong for tabs 1, 4 and 5: reads the lake (consumption zone), the Stock API, the catalog and Prometheus, never a service database |
 | `generator/` | Event generator: clicks and shipments to Kafka, `MODE=black_friday` for x10 traffic. Orders, payments and stock moves come from the services (Saga) |
 | `kafka/` | Topic creation script (run by the `kafka-init` container) |
-| `spark/` | Spark settings, `submit.sh`, jobs (`jobs/`) and their tests on a local Spark (`tests/`): Kafka to raw and KPIs + alerts (streaming), PostgreSQL to raw, raw to staging to curated to consumption (batch) |
+| `spark/` | Spark settings, `submit.sh`, jobs (`jobs/`) and their tests on a local Spark (`tests/`): Kafka to raw and KPIs + alerts (streaming), PostgreSQL and MongoDB to raw, raw to staging to curated to consumption (batch) |
 | `lake/` | Zones and rules, quality checks, data catalog, `tools/` image that creates the MinIO buckets |
 | `sources/` | Raw source files and how they were imported (`make catalog`) |
 
 ## Lake batch (volet 2)
 
-`make lake` runs, in order (each also has its own target):
+`make lake` runs, in order (each also has its own target). Three sources of three kinds: PostgreSQL (structured, batch), MongoDB (semi-structured, batch), Kafka (events, streaming).
 
 | Job | From | To |
 | --- | --- | --- |
 | `batch_postgres_to_raw.py` (`make lake-extract`) | 8 tables of orders, inventory, payments (role `analytics_reader`) | `raw/postgres/<schema>/<table>`, append-only snapshots |
-| `raw_to_staging.py` (`make lake-staging`) | `raw/events`, `raw/postgres` | `staging/...` typed, checked against the contracts, deduplicated, email hashed; bad rows in `quarantine/...` |
-| `staging_to_curated.py` (`make lake-curated`) | staging | `curated/orders`, `order_lines`, `stock_daily`, `sessions`, `shipments` |
-| `curated_to_consumption.py` (`make lake-consumption`) | curated | `consumption/kpis_daily`, `orders_hourly`, `warehouse_fill_daily`, `top_products_daily` |
+| `batch_mongo_to_raw.py` (`make lake-extract-catalog`) | MongoDB `market.catalog` (user `analytics_reader`, role `read`), MongoDB Spark connector | `raw/mongo/catalog`, append-only snapshots, each document kept whole as JSON |
+| `raw_to_staging.py` (`make lake-staging`) | `raw/events`, `raw/postgres`, `raw/mongo` | `staging/...` typed, checked against the contracts and the Mongo validator, deduplicated, email hashed; bad rows in `quarantine/...` |
+| `staging_to_curated.py` (`make lake-curated`) | staging | `curated/orders`, `order_lines`, `stock_daily`, `sessions`, `shipments`, `products` |
+| `curated_to_consumption.py` (`make lake-consumption`) | curated | `consumption/kpis_daily`, `orders_hourly`, `warehouse_fill_daily`, `top_products_daily`, `sales_by_category_daily` (PostgreSQL lines x MongoDB catalog) |
 
 `kafka_to_raw.py` (container `spark-streaming`, always on) writes every topic except `alerts` to `raw/events`. Details and rules: `data/lake/README.md`.
+
+Windows (no make): each target is one `docker compose` line, for example
+`docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw`.
+
+The read-only MongoDB user `analytics_reader` is made by `services/catalog-service/mongo/02_analytics_reader.js` on a fresh volume. On an existing volume, recreate the mongo container (it needs `ANALYTICS_DB_PASSWORD`) and run the script once:
+
+```powershell
+docker compose up -d mongo
+docker compose exec mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin /docker-entrypoint-initdb.d/02_analytics_reader.js'
+```
 
 ## Dashboard API
 

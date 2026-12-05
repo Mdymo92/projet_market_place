@@ -35,7 +35,7 @@ Python 3.12, FastAPI, Ariadne (GraphQL, schema first), SQLAlchemy 2.0 + Alembic 
 ```bash
 make up / make up-core / make down / make clean
 make seed            # test users (one per role + customer client36@example.com), passwords in .env
-make lake            # batch chain: lake-extract, lake-staging, lake-curated, lake-consumption
+make lake            # batch chain: lake-extract, lake-extract-catalog, lake-staging, lake-curated, lake-consumption
 make black-friday    # 90 s of x10 traffic: the streaming job raises order_spike alerts
 make test            # each service, data/spark/tests, then ci/tests, no Docker needed
 make smoke           # full stack end-to-end checks (ci/smoke-test.sh), also run by GitHub Actions
