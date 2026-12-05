@@ -58,6 +58,7 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
       MONGO_INITDB_DATABASE: market
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}   # read-only user of the lake batch (02_analytics_reader.js)
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
     ports: ["27017:27017"]
     volumes:
@@ -150,6 +151,9 @@ services:
       # Docker DNS answers with a 600 s TTL: a recreated service gets a new IP that Kong would not see
       # for 10 minutes (502). Re-resolve every 5 s and never serve a stale address.
       KONG_DNS_VALID_TTL: "5"
+      # one worker per CPU by default: on a 16+ core laptop they no longer fit in mem_limit and are
+      # killed in a loop (signal 9), every request is cut. Two workers are plenty for a demo.
+      KONG_NGINX_WORKER_PROCESSES: "2"
       KONG_DNS_STALE_TTL: "0"
     ports:
       - "8000:8000"
@@ -321,11 +325,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mongo:
+        condition: service_healthy
       minio-init:
         condition: service_completed_successfully
     env_file: .env
     environment:
       POSTGRES_HOST: postgres
+      MONGO_HOST: mongo
       S3_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
@@ -351,6 +358,18 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       EVENTS_PER_SECOND: "20"
       MODE: normal   # normal | black_friday
+    networks: [market]
+
+  # ---------------------------------------------------------------- ui profile: the web app (ui/)
+  # static build served by nginx; the browser calls Kong on localhost:8000 (CORS allowed for :5173)
+  ui:
+    build: ./ui
+    profiles: [ui]
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on: [kong]
+    ports:
+      - "5173:5173"
     networks: [market]
 
   # ---------------------------------------------------------------- obs profile

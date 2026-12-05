@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 REPORT=smoke-report.txt
 echo "Market smoke test - $(date -Iseconds)" > "$REPORT"
-PASS=0; FAIL=0; FAILED=()
+PASS=0; FAIL=0; FAILED=(); JOB_S=()
 GW=http://localhost:8000
 DC="docker compose --profile data --profile obs"
 
@@ -136,7 +136,7 @@ echo "$RAW" | head -8 >> "$REPORT"
 check "Spark wrote Delta files in raw" "$(echo "$RAW" | grep -q _delta_log && echo true || echo false)" true
 
 log ""; log "### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
-BATCH=$(docker compose --profile data --profile batch run --rm spark-batch 2>&1)
+T=$SECONDS; BATCH=$(docker compose --profile data --profile batch run --rm spark-batch 2>&1); JOB_S+=("batch_postgres_to_raw $((SECONDS - T))")
 echo "$BATCH" | grep -E "extracted|failed|tables extracted|Error" >> "$REPORT"
 check "batch job extracted every table" "$(echo "$BATCH" | grep -oE '[0-9]+/[0-9]+ tables extracted')" "8/8 tables extracted"
 check "raw has the 60 orders" "$(echo "$BATCH" | grep -oE 'extracted orders.orders: [0-9]+ rows' | grep -oE '[0-9]+ rows')" "60 rows"
@@ -144,11 +144,19 @@ check "raw has the 594 stock lines" "$(echo "$BATCH" | grep -oE 'extracted inven
 RAWPG=$($LAKE_LS 2>&1 | grep '^postgres/')
 check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do echo "$RAWPG" | grep -q "^postgres/$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
+log ""; log "### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
+T=$SECONDS; MBATCH=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw 2>&1); JOB_S+=("batch_mongo_to_raw $((SECONDS - T))")
+echo "$MBATCH" | grep -E "extracted|failed|Error|Exception" >> "$REPORT"
+check "catalog extract finished" "$(echo "$MBATCH" | grep -oE '[0-9]+/[0-9]+ collections extracted')" "1/1 collections extracted"
+check "raw has the 198 catalog documents" "$(echo "$MBATCH" | grep -oE 'extracted mongo market.catalog: [0-9]+ documents' | grep -oE '[0-9]+ documents')" "198 documents"
+check "analytics_reader cannot write to MongoDB" "$(docker compose exec -T mongo mongosh --quiet -u analytics_reader -p "$ANALYTICS_DB_PASSWORD" --authenticationDatabase market market --eval 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 2>&1 | tail -1 | tr -d '\r ')" refused
+
 log ""; log "### Lake staging: raw -> staging + quarantine (make lake-staging)"
-STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
+T=$SECONDS; STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1); JOB_S+=("raw_to_staging $((SECONDS - T))")
 echo "$STAGE" | grep -E "^staged|^skipped|datasets staged|Error|Exception" >> "$REPORT"
 staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed 's/^[^:]*: //'; }  # names hold "/": no sed on $1
-check "staging job finished (6 topics + 8 tables)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "14 datasets staged"
+check "staging job finished (6 topics + 8 tables + catalog)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "15 datasets staged"
+check "198 catalog products staged, none quarantined" "$(staged mongo/catalog)" "read 198, valid 198, quarantined 0"
 check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "read 60, valid 60, quarantined 0"
 check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, valid 594, quarantined 0"
 check "50 customers staged (email hashed)" "$(staged postgres/orders/customers)" "read 50, valid 50, quarantined 0"
@@ -158,18 +166,20 @@ STG=$(docker compose --profile data run --rm --no-deps minio-init ls staging 2>&
 check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do echo "$STG" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Lake curated and consumption (make lake-curated, make lake-consumption)"
-CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1)
+T=$SECONDS; CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1); JOB_S+=("staging_to_curated $((SECONDS - T))")
 echo "$CUR" | grep -E "^curated|tables built|Error|Exception" >> "$REPORT"
-check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "5/5 curated tables built"
+check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "6/6 curated tables built"
 check "curated orders: the 60 orders" "$(echo "$CUR" | grep -oE '^curated orders: [0-9]+ rows')" "curated orders: 60 rows"
-CON=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption 2>&1)
-echo "$CON" | grep -E "^consumption|totals|tables built|Error|Exception" >> "$REPORT"
-check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "4/4 consumption tables built"
+check "curated products: the 198 products" "$(echo "$CUR" | grep -oE '^curated products: [0-9]+ rows')" "curated products: 198 rows"
+T=$SECONDS; CON=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption 2>&1); JOB_S+=("curated_to_consumption $((SECONDS - T))")
+echo "$CON" | grep -E "^consumption|totals|vs catalog|tables built|Error|Exception" >> "$REPORT"
+check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "5/5 consumption tables built"
+check "every product sold is in the MongoDB catalog" "$(echo "$CON" | grep -oE 'order lines vs catalog: [0-9]+' | grep -oE '[0-9]+$')" 0
 PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
   "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders" | tr -d '\r')
 check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
-check "consumption holds the 4 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
 # the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)
@@ -196,12 +206,38 @@ check "low stock as logistics -> 200 with names" "$(code GET $GW/v1/dashboard/lo
 check "warehouses: Marseille near saturation" "$(code GET $GW/v1/dashboard/warehouses "$LOG" > /dev/null; python3 -c 'import json;print(",".join(w["warehouse"] for w in json.load(open("/tmp/smoke_body")) if w["near_saturation"]))' 2>/dev/null)" "Marseille Vitrolles"
 check "services health as analyst -> 403" "$(code GET $GW/v1/dashboard/services-health "$A")" 403
 
+log ""; log "### Performance of the pipelines (docs/performance.md)"
+TOTAL_S=0
+for j in "${JOB_S[@]}"; do log "batch job ${j% *}: ${j##* } s (container start, Spark start, job)"; TOTAL_S=$((TOTAL_S + ${j##* })); done
+log "batch chain (make lake): $TOTAL_S s"
+echo "$BATCH
+$MBATCH
+$STAGE
+$CUR
+$CON" | grep -E '^(extracted|staged|curated|consumption) .* in [0-9.]+s' | sed 's/^/  /' | tee -a "$REPORT"
+check "lake batch chain under 15 minutes" "$([ "$TOTAL_S" -lt 900 ] && echo true || echo "false ($TOTAL_S s)")" true
+latency() { # name header url [graphql body]: 20 calls through Kong, median and p95 of the answer time
+  local name=$1 h=$2 u=$3 body=${4:-} times=()
+  for _ in $(seq 20); do
+    if [ -n "$body" ]; then times+=("$(curl -s -o /dev/null -w '%{time_total}' -H "$h" -H 'Content-Type: application/json' --data "$body" "$u")")
+    else times+=("$(curl -s -o /dev/null -w '%{time_total}' -H "$h" "$u")"); fi
+  done
+  printf '%s\n' "${times[@]}" | python3 -c 'import sys,statistics as s;v=sorted(float(x)*1000 for x in sys.stdin if x.strip());print("%.0f %.0f" % (s.median(v), v[int(len(v)*0.95)-1]))' | {
+    read -r med p95; log "API $name: median $med ms, p95 $p95 ms over 20 calls" >&2; echo "$med"; }
+}
+MED=$(latency "GET /v1/dashboard/summary (lake)" "$A" "$GW/v1/dashboard/summary" | tail -1)
+latency "GET /v1/dashboard/top-products (lake)" "$A" "$GW/v1/dashboard/top-products" > /dev/null
+latency "GET /v1/dashboard/hourly-orders (lake)" "$A" "$GW/v1/dashboard/hourly-orders" > /dev/null
+latency "GET /v1/dashboard/warehouses (Stock API, live)" "$LOG" "$GW/v1/dashboard/warehouses" > /dev/null
+latency "POST /graphql products (MongoDB)" "$A" "$GW/graphql" '{"query":"{ products(limit: 20) { total items { productId name } } }"}' > /dev/null
+check "dashboard summary answers in under 300 ms (median)" "$([ "${MED:-9999}" -lt 300 ] && echo true || echo "false (${MED} ms)")" true
+
 log ""; log "### Real time: Spark streaming KPIs and alerts (spark-alerts)"
 SA="docker compose --profile data logs spark-alerts"
 wait_for "spark-alerts started" 420 bash -c "$SA 2>/dev/null | grep -q 'streaming_alerts started'"
 run "spark-alerts" bash -c "$SA 2>&1 | grep -E 'startup|snapshot|started|Error|Exception' | tail -8"
 alerts_of() { code GET "$GW/v1/dashboard/alerts?type=$1&limit=50" "$LOG" > /dev/null; python3 -c 'import json;print(" | ".join(a["message"] for a in json.load(open("/tmp/smoke_body"))))' 2>/dev/null; }
-check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles is 93 % full')" "Marseille Vitrolles is 93 % full"
+check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles est plein à 93 %')" "Marseille Vitrolles est plein à 93 %"
 wait_for "KPIs per minute in the lake" 240 bash -c "curl -s -H '$A' $GW/v1/dashboard/realtime?minutes=10 | python3 -c 'import json,sys;sys.exit(0 if any(m[\"events\"] for m in json.load(sys.stdin)) else 1)'"
 check "realtime KPIs per minute -> 200 with events" "$(code GET "$GW/v1/dashboard/realtime?minutes=10" "$A"; python3 -c 'import json;print(any(m["events"] > 0 for m in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 200True
 python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print("ingest latency (event to Kafka): avg %.0f ms, max %.0f ms over %d minutes" % (sum(m["avg_ingest_latency_ms"] for m in r)/len(r), max(m["max_ingest_latency_ms"] for m in r), len(r)))' 2>/dev/null | tee -a "$REPORT"
@@ -212,8 +248,8 @@ docker compose --profile data run -d --rm --no-deps --name market-black-friday -
 sleep 90
 docker stop market-black-friday > /dev/null 2>&1 || true
 wait_for "order spike alert" 180 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=order_spike' | grep -q order_spike"
-check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'checkouts and orders in one minute' | head -1)" "checkouts and orders in one minute"
-check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Customer [0-9]+ left' && echo true || echo false)" true
+check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'passages en caisse et commandes en une minute' | head -1)" "passages en caisse et commandes en une minute"
+check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Le client [0-9]+ a laissé' && echo true || echo false)" true
 kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
 check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
 head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"

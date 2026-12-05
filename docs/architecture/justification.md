@@ -117,7 +117,7 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
   - verrou de ligne (`SELECT ... FOR UPDATE`) : le dernier article n'est vendu qu'une fois ;
   - partitionnement natif de la table des commandes par mois, pour garder des requêtes rapides quand le volume grossit.
 - **Théorème CAP :** pour l'argent et le stock, on privilégie la cohérence. Afficher un stock faux reviendrait à vendre ce qu'on n'a pas.
-- **Isolation :** un schéma et un rôle par service. Le rôle `orders_svc` ne peut pas lire `inventory` (vérifié par la CI). Le tableau de bord lit le stock restant par l'API du service Stock, pas dans sa base. Seule l'extraction batch vers le lake utilise un rôle `analytics_reader` en lecture seule (ADR-003).
+- **Isolation :** un schéma et un rôle par service. Le rôle `orders_svc` ne peut pas lire `inventory` (vérifié par la CI). Le tableau de bord lit le stock restant par l'API du service Stock, pas dans sa base. Seule l'extraction batch vers le lake utilise un compte `analytics_reader` en lecture seule, dans PostgreSQL comme dans MongoDB (ADR-003).
 - **Écarté :** MongoDB et Cassandra, en cohérence finale, où l'intégrité serait laissée au code.
 
 ### MongoDB : catalogue produits
@@ -153,14 +153,14 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
   - **staging :** typage, dédoublonnage sur `event_id`, contrôles qualité, lignes rejetées mises en quarantaine, email client haché ;
   - **curated :** tables métier jointes (commandes avec lignes et produits, historique de stock) ;
   - **consumption :** agrégats prêts pour le tableau de bord.
-- **Catalogue de données (prévu) :** chaque jeu de données décrira sa source, son propriétaire et sa dernière mise à jour (`data/lake/README.md`).
+- **Catalogue de données :** une fiche par table Delta (`data/lake/catalogue/`) décrit sa source, le job qui l'écrit, ses colonnes et sa partition. `ci/tests/test_data_catalog.py` échoue si un job écrit une table sans fiche.
 - **Écarté :** Parquet seul (pas de transactions, risque de fichiers partiels) ; Apache Iceberg, équivalent fonctionnel mais moins intégré à Spark dans notre configuration.
 
 ### Spark batch
 
-- **Rôle :** extraction périodique de PostgreSQL vers la zone raw (JDBC, rôle en lecture seule), puis promotion de zone en zone.
+- **Rôle :** extraction périodique de PostgreSQL (JDBC) et du catalogue MongoDB (connecteur Spark MongoDB) vers la zone raw, avec des comptes en lecture seule, puis promotion de zone en zone.
 - **Pourquoi :** même moteur et même code que le streaming.
-- **Lecture directe des tables (ADR-003) :** c'est une exception assumée au principe « un service ne lit jamais les tables d'un autre ». Le rôle `analytics_reader` n'a que `SELECT` sur `orders`, `inventory` et `payments`, jamais sur `auth`, et n'est utilisé que par deux traitements de la plateforme data : l'extraction batch vers raw et la photo de départ du stock par entrepôt dans `spark-alerts`. Aucun service applicatif ne l'utilise. Passer par les API ferait transiter des millions de lignes en JSON pour une copie de nuit. Le risque, c'est qu'un changement de table casse l'extraction : les contrôles de la zone staging le détectent (lignes en quarantaine, job en échec), sans jamais corrompre le lake.
+- **Lecture directe des tables (ADR-003) :** c'est une exception assumée au principe « un service ne lit jamais les tables d'un autre ». Le rôle `analytics_reader` n'a que `SELECT` sur `orders`, `inventory` et `payments`, jamais sur `auth`, et n'est utilisé que par deux traitements de la plateforme data : l'extraction batch vers raw et la photo de départ du stock par entrepôt dans `spark-alerts`. Aucun service applicatif ne l'utilise. Côté MongoDB, un utilisateur du même nom n'a que le rôle `read` sur la base du catalogue. Passer par les API ferait transiter des millions de lignes en JSON pour une copie de nuit. Le risque, c'est qu'un changement de table casse l'extraction : les contrôles de la zone staging le détectent (lignes en quarantaine, job en échec), sans jamais corrompre le lake.
 - **Cible :** une capture de changements (CDC, par exemple Debezium) lirait le journal de PostgreSQL et publierait chaque modification dans Kafka. Le lake n'aurait plus qu'un seul chemin d'entrée (Kafka vers raw), sans dépendre du format des tables. Non retenue pour le prototype : un composant de plus à faire tourner et à expliquer, pour un gain qui ne se voit pas sur les volumes de la démonstration.
 
 ### Lambda plutôt que Kappa

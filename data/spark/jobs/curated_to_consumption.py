@@ -4,11 +4,15 @@
                         sessions, conversion rate, abandoned carts (tab 1, GET /v1/dashboard/summary)
   orders_hourly         orders and revenue per hour (tab 1, GET /v1/dashboard/hourly-orders)
   warehouse_fill_daily  units, capacity, fill rate, near saturation, units shipped (tab 4)
-  top_products_daily    10 best products of the day by revenue (tab 1)
+  top_products_daily    10 best products of the day by revenue, with their name, category and brand (tab 1)
+  sales_by_category_daily  units and revenue per day, category and brand: PostgreSQL order lines joined with
+                        the MongoDB catalog (a product missing from the catalog counts as "inconnu")
 Every amount stays in integer cents; rates are between 0 and 1. Rebuilt on every run, partitioned by day.
 
 Run: make lake-consumption   (after make lake-curated)
 """
+
+import time
 
 CURATED = "s3a://curated"
 CONSUMPTION = "s3a://consumption"
@@ -20,7 +24,9 @@ TABLES = {
     "orders_hourly": "day",
     "warehouse_fill_daily": "day",
     "top_products_daily": "day",
+    "sales_by_category_daily": "day",
 }
+UNKNOWN = "inconnu"  # category and brand of a sold product the catalog does not know
 
 
 # ---------------------------------------------------------------- transforms (DataFrame in, DataFrame out)
@@ -117,7 +123,7 @@ def build_warehouse_fill_daily(stock_daily, shipments=None):
     )
 
 
-def build_top_products_daily(order_lines, top_n: int = TOP_N):
+def build_top_products_daily(order_lines, products=None, top_n: int = TOP_N):
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -127,7 +133,38 @@ def build_top_products_daily(order_lines, top_n: int = TOP_N):
         .agg(F.sum("quantity").cast("long").alias("units"), F.sum("line_cents").cast("long").alias("revenue_cents"))
     )
     best = Window.partitionBy("day").orderBy(F.desc("revenue_cents"), F.desc("units"), "product_id")
-    return per_product.withColumn("rank", F.row_number().over(best)).where(F.col("rank") <= top_n)
+    top = per_product.withColumn("rank", F.row_number().over(best)).where(F.col("rank") <= top_n)
+    if products is None:
+        return top.select("*", *[F.lit(None).cast("string").alias(c) for c in ("product_name", "category", "brand")])
+    names = products.select("product_id", F.col("name").alias("product_name"), "category", "brand")
+    return top.join(names, "product_id", "left")
+
+
+def with_catalog(order_lines, products):
+    """Order lines (PostgreSQL) + category and brand (MongoDB). A line keeps its place when the
+    product is not in the catalog: it counts under UNKNOWN, so revenue totals stay equal."""
+    from pyspark.sql import functions as F
+
+    catalog = products.select("product_id", "category", "brand", F.lit(True).alias("_in_catalog"))
+    return (
+        order_lines.join(catalog, "product_id", "left")
+        .withColumn("in_catalog", F.coalesce(F.col("_in_catalog"), F.lit(False)))
+        .withColumn("category", F.coalesce(F.col("category"), F.lit(UNKNOWN)))
+        .withColumn("brand", F.coalesce(F.col("brand"), F.lit(UNKNOWN)))
+        .drop("_in_catalog")
+    )
+
+
+def build_sales_by_category_daily(order_lines, products):
+    from pyspark.sql import functions as F
+
+    lines = with_catalog(order_lines.where(F.col("is_revenue")), products)
+    return lines.groupBy(F.col("order_date").alias("day"), "category", "brand").agg(
+        F.countDistinct("order_id").cast("long").alias("orders"),
+        F.countDistinct("product_id").cast("long").alias("products"),
+        F.sum("quantity").cast("long").alias("units"),
+        F.sum("line_cents").cast("long").alias("revenue_cents"),
+    )
 
 
 # ---------------------------------------------------------------- IO
@@ -145,17 +182,18 @@ def main() -> None:
         return spark.read.format("delta").load(path) if DeltaTable.isDeltaTable(spark, path) else None
 
     def save(df, name):
+        start = time.monotonic()
         df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy(TABLES[name]).save(
             f"{CONSUMPTION}/{name}"
         )
-        print(
-            f"consumption {name}: {spark.read.format('delta').load(f'{CONSUMPTION}/{name}').count()} rows", flush=True
-        )
+        seconds = time.monotonic() - start
+        rows = spark.read.format("delta").load(f"{CONSUMPTION}/{name}").count()
+        print(f"consumption {name}: {rows} rows in {seconds:.1f}s", flush=True)
 
     orders, lines, stock = curated("orders"), curated("order_lines"), curated("stock_daily")
     if orders is None or lines is None or stock is None:
         raise SystemExit("curated tables missing (run make lake-curated first)")
-    sessions, shipments = curated("sessions"), curated("shipments")
+    sessions, shipments, products = curated("sessions"), curated("shipments"), curated("products")
 
     save(build_kpis_daily(orders, stock, sessions), "kpis_daily")
     totals = (
@@ -170,8 +208,17 @@ def main() -> None:
     )
     save(build_orders_hourly(orders), "orders_hourly")
     save(build_warehouse_fill_daily(stock, shipments), "warehouse_fill_daily")
-    save(build_top_products_daily(lines), "top_products_daily")
-    print(f"{len(TABLES)}/{len(TABLES)} consumption tables built", flush=True)
+    save(build_top_products_daily(lines, products), "top_products_daily")
+    built = len(TABLES) - 1
+    if products is not None:
+        # integrity across the two sources: every product sold should be in the catalog
+        unknown = with_catalog(lines, products).where("NOT in_catalog").select("product_id").distinct().count()
+        print(f"order lines vs catalog: {unknown} sold products missing from MongoDB", flush=True)
+        save(build_sales_by_category_daily(lines, products), "sales_by_category_daily")
+        built += 1
+    else:
+        print("skipped sales_by_category_daily: no curated/products (make lake-extract-catalog)", flush=True)
+    print(f"{built}/{len(TABLES)} consumption tables built", flush=True)
     spark.stop()
 
 

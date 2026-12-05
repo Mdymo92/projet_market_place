@@ -135,27 +135,38 @@ Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]'))
 $raw = Run 'files in lake raw zone' { docker compose --profile data run --rm --no-deps minio-init ls raw }
 Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
 
+$jobs = [ordered]@{}
 Log "`n### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
-$batch = (Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }) -join "`n"
+$sw = [Diagnostics.Stopwatch]::StartNew(); $batch = (Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }) -join "`n"; $jobs['batch_postgres_to_raw'] = [int]$sw.Elapsed.TotalSeconds
 Check 'batch job extracted every table' ([regex]::Match($batch, '\d+/\d+ tables extracted').Value) '8/8 tables extracted'
 Check 'raw has the 60 orders' ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) '60'
 Check 'raw has the 594 stock lines' ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) '594'
 
+Log "`n### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
+$sw = [Diagnostics.Stopwatch]::StartNew(); $mbatch = (Run 'batch_mongo_to_raw' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw }) -join "`n"; $jobs['batch_mongo_to_raw'] = [int]$sw.Elapsed.TotalSeconds
+Check 'catalog extract finished' ([regex]::Match($mbatch, '\d+/\d+ collections extracted').Value) '1/1 collections extracted'
+Check 'raw has the 198 catalog documents' ([regex]::Match($mbatch, 'extracted mongo market\.catalog: (\d+) documents').Groups[1].Value) '198'
+$ro = ((docker compose exec -T mongo mongosh --quiet -u analytics_reader -p $E.ANALYTICS_DB_PASSWORD --authenticationDatabase market market --eval 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 2>&1 | Out-String).Trim() -split "`n")[-1].Trim()
+Check 'analytics_reader cannot write to MongoDB' $ro 'refused'
+
 Log "`n### Lake staging: raw -> staging + quarantine (make lake-staging)"
-$stage = (Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }) -join "`n"
+$sw = [Diagnostics.Stopwatch]::StartNew(); $stage = (Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }) -join "`n"; $jobs['raw_to_staging'] = [int]$sw.Elapsed.TotalSeconds
 function Staged([string]$name) { [regex]::Match($stage, "staged $([regex]::Escape($name)): (read \d+, valid \d+, quarantined \d+)").Groups[1].Value }
-Check 'staging job finished (6 topics + 8 tables)' ([regex]::Match($stage, '\d+ datasets staged').Value) '14 datasets staged'
+Check 'staging job finished (6 topics + 8 tables + catalog)' ([regex]::Match($stage, '\d+ datasets staged').Value) '15 datasets staged'
+Check '198 catalog products staged, none quarantined' (Staged 'mongo/catalog') 'read 198, valid 198, quarantined 0'
 Check '60 orders staged, none quarantined' (Staged 'postgres/orders/orders') 'read 60, valid 60, quarantined 0'
 Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, valid 594, quarantined 0'
 Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
 Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'events/clicks'), 'quarantined \d+').Value) 'quarantined 0'
 
 Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
-$cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"
-Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '5/5 curated tables built'
+$sw = [Diagnostics.Stopwatch]::StartNew(); $cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"; $jobs['staging_to_curated'] = [int]$sw.Elapsed.TotalSeconds
+Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '6/6 curated tables built'
 Check 'curated orders: the 60 orders' ([regex]::Match($cur, 'curated orders: \d+ rows').Value) 'curated orders: 60 rows'
-$con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"
-Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '4/4 consumption tables built'
+Check 'curated products: the 198 products' ([regex]::Match($cur, 'curated products: \d+ rows').Value) 'curated products: 198 rows'
+$sw = [Diagnostics.Stopwatch]::StartNew(); $con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"; $jobs['curated_to_consumption'] = [int]$sw.Elapsed.TotalSeconds
+Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '5/5 consumption tables built'
+Check 'every product sold is in the MongoDB catalog' ([regex]::Match($con, 'order lines vs catalog: (\d+)').Groups[1].Value) '0'
 $pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
 Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
 
@@ -170,10 +181,29 @@ Check 'hourly orders: 24 points' (@((Http GET 'http://localhost:8000/v1/dashboar
 $wh = Http GET 'http://localhost:8000/v1/dashboard/warehouses' $LOG
 Check 'warehouses: Marseille near saturation' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
 
+Log "`n### Performance of the pipelines (docs/performance.md)"
+foreach ($j in $jobs.Keys) { Log ("batch job {0}: {1} s (container start, Spark start, job)" -f $j, $jobs[$j]) }
+$total = ($jobs.Values | Measure-Object -Sum).Sum
+Log "batch chain (make lake): $total s"
+foreach ($l in (($batch, $mbatch, $stage, $cur, $con) -join "`n") -split "`n") { if ($l -match '^(extracted|staged|curated|consumption) .* in [0-9.]+s') { Log "  $($l.Trim())" } }
+Check 'lake batch chain under 15 minutes' ($total -lt 900) $true
+function Latency([string]$name, $headers, [string]$url, $body = $null) {
+    $t = 1..20 | ForEach-Object { $sw = [Diagnostics.Stopwatch]::StartNew(); $null = Http $(if ($body) { 'POST' } else { 'GET' }) $url $headers $body; $sw.Elapsed.TotalMilliseconds } | Sort-Object
+    $med = [math]::Round(($t[9] + $t[10]) / 2); $p95 = [math]::Round($t[18])
+    Log "API ${name}: median $med ms, p95 $p95 ms over 20 calls"
+    return $med
+}
+$med = Latency 'GET /v1/dashboard/summary (lake)' $A 'http://localhost:8000/v1/dashboard/summary'
+$null = Latency 'GET /v1/dashboard/top-products (lake)' $A 'http://localhost:8000/v1/dashboard/top-products'
+$null = Latency 'GET /v1/dashboard/hourly-orders (lake)' $A 'http://localhost:8000/v1/dashboard/hourly-orders'
+$null = Latency 'GET /v1/dashboard/warehouses (Stock API, live)' $LOG 'http://localhost:8000/v1/dashboard/warehouses'
+$null = Latency 'POST /graphql products (MongoDB)' $A 'http://localhost:8000/graphql' '{"query":"{ products(limit: 20) { total items { productId name } } }"}'
+Check 'dashboard summary answers in under 300 ms (median)' ($med -lt 300) $true
+
 Log "`n### Real time: Spark streaming KPIs and alerts (spark-alerts)"
 WaitFor 'spark-alerts started' { [bool]((docker compose --profile data logs spark-alerts 2>$null) -match 'streaming_alerts started') } 420
 $wa = Http GET 'http://localhost:8000/v1/dashboard/alerts?type=warehouse_saturation' $LOG
-Check 'warehouse saturation alert at start (Marseille 93 %)' ([bool]($wa.body -match 'Marseille Vitrolles is 93 % full')) $true
+Check 'warehouse saturation alert at start (Marseille 93 %)' ([bool]($wa.body -match 'Marseille Vitrolles est plein à 93 %')) $true
 WaitFor 'KPIs per minute in the lake' { @((Http GET 'http://localhost:8000/v1/dashboard/realtime?minutes=10' $A).body | ConvertFrom-Json | Where-Object { $_.events -gt 0 }).Count -gt 0 } 240
 
 # ---------------------------------------------------------------- 3. obs

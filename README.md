@@ -1,5 +1,7 @@
 # Market platform
 
+What is done, what is left and why: [`docs/projet.md`](docs/projet.md) (French).
+
 Data and e-commerce platform for Market (EFREI final project, Ilyes and Philip): PostgreSQL and MongoDB storage, a Delta Lake on MinIO, FastAPI and GraphQL microservices behind Kong, Kafka and Spark Structured Streaming, observability with Prometheus, Grafana, OpenTelemetry, Jaeger and Loki.
 
 ## Start
@@ -94,10 +96,14 @@ Inside each Python service:
 | Orders Saga (POST), reservations, payments, catalog mutations | routes and RBAC wired, logic TODO |
 | Generator, Spark Kafka to raw | first version |
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
+| Pipeline performance: indicators, objectives and last measures (`docs/performance.md`, `data/lake/tools/lake_perf.py`, smoke test section) | done, measured by the smoke test |
+| Lake: MongoDB catalog to raw, staging, `curated/products`, `consumption/sales_by_category_daily` (`make lake-extract-catalog`) | done, tested on a local Spark; full stack to check |
 | Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
 | Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
-| Data catalog, quality report | TODO |
-| UI | TODO |
+| Data catalog: one sheet per lake table, in French (`data/lake/catalogue/`) | done, checked by `ci/tests/test_data_catalog.py` |
+| Quality report | TODO |
+| UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
+| UI tabs 2, 3, 5 | TODO |
 
 ## Tests
 

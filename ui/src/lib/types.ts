@@ -1,0 +1,102 @@
+// Types of contracts/openapi/auth.yaml and contracts/openapi/dashboard.yaml.
+// Amounts are integer cents, dates are ISO strings (UTC), days are French days (YYYY-MM-DD).
+
+export type Role = 'admin' | 'catalog_manager' | 'analyst' | 'logistics' | 'service_account' | 'customer'
+
+export interface TokenPair {
+  access_token: string
+  refresh_token?: string
+  token_type: 'bearer'
+  expires_in: number
+}
+
+export interface User {
+  id: number
+  email: string
+  name?: string
+  roles: Role[]
+}
+
+export interface Summary {
+  day: string
+  orders_today: number
+  orders_placed?: number
+  revenue_today_cents: number
+  average_basket_cents: number
+  failed_payments?: number
+  stockout_rate?: number | null
+  sessions?: number | null
+  conversion_rate?: number | null
+  abandoned_carts?: number | null
+  computed_at?: string
+  data_as_of?: string | null
+}
+
+export interface HourPoint {
+  hour: string
+  orders: number
+  revenue_cents: number
+}
+
+export interface TopProduct {
+  rank: number
+  product_id: number
+  product_name: string | null
+  units: number
+  revenue_cents: number
+}
+
+export interface LowStockLine {
+  product_id: number
+  product_name: string | null
+  warehouse_id: number
+  warehouse: string | null
+  quantity: number
+}
+
+export interface WarehouseLine {
+  warehouse_id: number
+  warehouse: string
+  stored_units: number
+  capacity_units: number
+  fill_rate: number
+  near_saturation: boolean
+  units_shipped_today: number
+}
+
+export interface MinuteKpis {
+  window_start: string
+  window_end: string
+  product_views: number
+  add_to_cart: number
+  checkouts: number
+  orders: number
+  revenue_cents: number
+  payments: number
+  payments_failed: number
+  events: number
+  avg_ingest_latency_ms?: number | null
+  max_ingest_latency_ms?: number | null
+}
+
+export const ALERT_TYPES = [
+  'low_stock',
+  'payment_failure',
+  'order_spike',
+  'abandoned_cart',
+  'warehouse_saturation',
+] as const
+export type AlertType = (typeof ALERT_TYPES)[number]
+
+export interface Alert {
+  alert_id: string
+  type: AlertType
+  severity: 'info' | 'warning' | 'critical'
+  message: string
+  at: string
+  window_start?: string | null
+  window_end?: string | null
+  context?: Record<string, unknown> | null
+  detected_at?: string | null
+  latency_ms?: number | null
+}
