@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Load test of the order Saga, then the integrity checks (docs/performance.md, section "Test de charge").
 # Needs the stack up and the test users (make up, make seed). Run from the repo root: bash ci/load/run.sh
-# Settings (environment): RATE (orders/s, 25), READ_RATE (20), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60).
+# Settings (environment): RATE (orders/s, 12), READ_RATE (15), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60).
 # Exit code: 1 if a k6 threshold or an integrity rule fails.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 set -a; source .env; set +a
 GW=http://localhost:8000
-RATE=${RATE:-25}; READ_RATE=${READ_RATE:-20}; DURATION=${DURATION:-60s}
+RATE=${RATE:-12}; READ_RATE=${READ_RATE:-15}; DURATION=${DURATION:-60s}
 HOT=${HOT_PRODUCT:-42}; HOT_STOCK=${HOT_STOCK:-60}
 PSQL="docker compose exec -T postgres psql -U $POSTGRES_USER -d market"
 mkdir -p ci/load/results

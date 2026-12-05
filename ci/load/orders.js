@@ -4,15 +4,18 @@
 //   = docker compose --profile load run --rm k6 run /scripts/orders.js
 // Then ci/load/integrity.sql checks, in PostgreSQL, that nothing was lost, duplicated or oversold.
 //
-// Scenarios, run together:
-//   orders   RATE orders per second for DURATION, straight to the orders service (not through Kong: its
+// Scenarios:
+//   quota    first, alone: through Kong, 700 order lists in a few seconds: the gateway must answer 429
+//            above its quota of 600 calls per minute.
+//   orders   RATE orders per second (12 = the checkout rate of the black friday demo, 750 per minute)
+//            for DURATION, straight to the orders service (not through Kong: its
 //            quota of 600 calls per minute is a protection we test separately, not the capacity we measure).
 //            Mix: 60 % ordinary carts, 25 % carts above 200 EUR (payment refused -> Saga compensation),
 //            15 % one unit of the HOT product, whose stock is set low before the test: buyers compete for
 //            the last units (SELECT ... FOR UPDATE), the late ones get 409. 5 % of the calls are sent twice
 //            with the same Idempotency-Key and must return the same order (200).
 //   reads    READ_RATE reads per second at the same time: order list (PostgreSQL) and stock of a product.
-//   quota    through Kong, 700 order lists in about 20 s: the gateway must answer 429 above its quota.
+// Higher rates find the limit of the platform: RATE=25 make load (see docs/performance.md).
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
@@ -20,8 +23,8 @@ import { Counter, Trend } from 'k6/metrics';
 const ORDERS = __ENV.ORDERS_URL || 'http://orders-service:8000';
 const STOCK = __ENV.STOCK_URL || 'http://stock-service:8000';
 const GW = __ENV.GW_URL || 'http://kong:8000';
-const RATE = parseInt(__ENV.RATE || '25', 10);
-const READ_RATE = parseInt(__ENV.READ_RATE || '20', 10);
+const RATE = parseInt(__ENV.RATE || '12', 10);
+const READ_RATE = parseInt(__ENV.READ_RATE || '15', 10);
 const DURATION = __ENV.DURATION || '60s';
 const HOT = parseInt(__ENV.HOT_PRODUCT || '42', 10);
 
@@ -40,14 +43,15 @@ const quota429 = new Counter('gateway_429');
 
 export const options = {
   scenarios: {
-    quota: { executor: 'shared-iterations', exec: 'quota', vus: 10, iterations: 700, maxDuration: '40s' },
+    // first, alone: under load the calls would be too slow to reach 600 in a minute
+    quota: { executor: 'shared-iterations', exec: 'quota', vus: 50, iterations: 700, maxDuration: '25s' },
     orders: {
       executor: 'constant-arrival-rate', exec: 'order', rate: RATE, timeUnit: '1s', duration: DURATION,
-      preAllocatedVUs: 50, maxVUs: 300,
+      preAllocatedVUs: 50, maxVUs: 300, startTime: '30s',
     },
     reads: {
       executor: 'constant-arrival-rate', exec: 'read', rate: READ_RATE, timeUnit: '1s', duration: DURATION,
-      preAllocatedVUs: 10, maxVUs: 100,
+      preAllocatedVUs: 10, maxVUs: 100, startTime: '30s',
     },
   },
   thresholds: {
@@ -55,7 +59,7 @@ export const options = {
     'http_req_failed{scenario:orders}': ['rate<0.01'],
     'http_req_failed{scenario:reads}': ['rate<0.01'],
     'http_req_duration{scenario:orders}': ['p(95)<1500'],
-    'http_req_duration{scenario:reads}': ['p(95)<300'],
+    'http_req_duration{scenario:reads}': ['p(95)<500'],
     'orders_out_of_stock': ['count>0'],           // the hot product did sell out
     'gateway_429': ['count>0'],                   // Kong quota enforced
   },

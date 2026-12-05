@@ -356,6 +356,10 @@ OFFS() { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --boot
 check "order, payment and stock events are in Kafka" "$([ "$(OFFS orders)" -ge 5 ] && [ "$(OFFS payments)" -ge 2 ] && [ "$(OFFS inventory)" -ge 3 ] && echo true || echo "false (orders $(OFFS orders), payments $(OFFS payments), inventory $(OFFS inventory))")" true
 TR=$(curl -s --max-time 15 "http://localhost:16686/api/traces?service=orders-service&limit=200&lookback=1h")
 check "Jaeger has the Saga spans (orders -> stock, payment)" "$(echo "$TR" | python3 -c 'import json,sys;ops={s["operationName"] for t in json.load(sys.stdin)["data"] for s in t["spans"]};print(all(o in ops for o in ("saga reserve_stock","saga pay","saga confirm","saga release_stock")))' 2>/dev/null)" True
+{ echo "--- Jaeger services: $(curl -s --max-time 10 http://localhost:16686/api/services)"
+  echo "--- orders-service operations: $(curl -s --max-time 10 http://localhost:16686/api/services/orders-service/operations | head -c 1500)"
+  echo "--- traces returned: $(echo "$TR" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["data"]))' 2>&1)"
+  docker compose --profile obs logs --tail 15 otel-collector 2>&1; docker compose logs --tail 400 orders-service 2>&1 | grep -iE 'otel|opentelemetry|export|grpc' | tail -10; } >> "$REPORT"
 
 log ""; log "### Load test (k6): Saga and databases under load, then integrity checks (ci/load)"
 T=$SECONDS; LOAD=$(bash ci/load/run.sh 2>&1); LOAD_RC=$?
