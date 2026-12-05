@@ -20,7 +20,7 @@ Also: `quarantine` (rows that failed a check, with the reason), `checkpoints` (S
 | `data/spark/jobs/staging_to_curated.py` (`make lake-curated`) | `curated/orders`, `order_lines`, `stock_daily`, `sessions`, `shipments` | done |
 | `data/spark/jobs/curated_to_consumption.py` (`make lake-consumption`) | `consumption/kpis_daily`, `orders_hourly`, `warehouse_fill_daily`, `top_products_daily` | done |
 | `data/spark/jobs/batch_mongo_to_raw.py` (`make lake-extract-catalog`) | `raw/mongo/catalog/ingest_date=…`, run log in `raw/mongo/_runs` | done |
-| `data/spark/jobs/raw_to_staging.py` (`make lake-staging`, optional `args="--since 2026-12-01"`) | `staging/events/<topic>/event_date=…`, `staging/postgres/<schema>/<table>/snapshot_date=…`, bad rows in `quarantine/…`, counts in `staging/_runs` | done |
+| `data/spark/jobs/raw_to_staging.py` (`make lake-staging`, optional `args="--since 2026-12-01"`) | `staging/events/<topic>/event_date=…`, `staging/postgres/<schema>/<table>/snapshot_date=…`, bad rows in `quarantine/…`, counts in `staging/_runs` (read, valid, quarantined, duplicates, written) | done |
 
 The batch extract reads 8 tables of the orders, inventory and payments schemas with the read-only role `analytics_reader` (never auth, never the idempotency cache). Each run appends a full snapshot tagged with `_batch_id`, `_extracted_at` and `_source`; nothing in raw is ever rewritten, and staging keeps the latest snapshot of the day. A table that fails is reported and the job exits 1, without stopping the other tables.
 
@@ -45,4 +45,4 @@ The batch extract reads 8 tables of the orders, inventory and payments schemas w
 
 Data catalog: `catalogue/` (in French), one sheet per table of every zone. `ci/tests/test_data_catalog.py` fails when a job writes a table without a sheet.
 
-Planned: a readable quality report built from `staging/_runs` and the quarantine tables.
+Quality: `docs/qualite-donnees.md` (in French) lists the rules per table and the objectives; `tools/lake_quality.py` builds the report from `staging/_runs` and the quarantine tables (`--check` fails when an objective is missed, the smoke test runs it after sending bad messages on purpose).

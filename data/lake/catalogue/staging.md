@@ -308,7 +308,7 @@ Colonnes : celles de la table raw correspondante (voir [raw.md](raw.md)), avec `
 | Écrite par | `raw_to_staging.py`, ajout à la fin de chaque lancement |
 | Partition | Aucune |
 | Clé | (`run_id`, `dataset`) |
-| Lue par | `data/lake/tools/lake_perf.py` (débit de chaque table, voir `docs/performance.md`) ; c'est aussi la base du rapport qualité |
+| Lue par | `data/lake/tools/lake_quality.py` (rapport qualité, voir `docs/qualite-donnees.md`) et `data/lake/tools/lake_perf.py` (débit de chaque table, voir `docs/performance.md`) |
 | Historique | Tout est gardé |
 | Données personnelles | Aucune |
 | Règle | `rows_read` = `rows_valid` + `rows_quarantined` + `duplicates_dropped` |
@@ -322,6 +322,7 @@ Colonnes : celles de la table raw correspondante (voir [raw.md](raw.md)), avec `
 | `rows_valid` | long | Lignes qui passent tous les contrôles, après retrait des doublons du lancement |
 | `rows_quarantined` | long | Lignes envoyées en quarantaine |
 | `duplicates_dropped` | long | Doublons d'`event_id` retirés dans le lancement (toujours 0 pour PostgreSQL, où un doublon de clé va en quarantaine) |
+| `rows_written` | long | Lignes réellement ajoutées à staging : pour les événements, celles que le MERGE a insérées ; pour une copie PostgreSQL ou MongoDB, toute la copie du jour (= `rows_valid`). Vide pour les lancements d'avant le 5 décembre 2026 |
 | `seconds` | double | Temps passé sur cette table (lecture de raw, contrôles, écriture en staging et en quarantaine). Vide pour les lancements d'avant le 5 décembre 2026 |
 
-À savoir pour le rapport qualité : comme le job relit 2 jours de raw, un même événement est relu par deux lancements successifs. Le second ne l'ajoute pas (MERGE sur `event_id`) mais le compte quand même dans `rows_valid`. `rows_valid` dit donc « valides parmi les lignes lues », pas « nouvelles lignes ajoutées ».
+À savoir pour le rapport qualité : comme le job relit 2 jours de raw, un même événement est relu par deux lancements successifs. Le second ne l'ajoute pas (MERGE sur `event_id`) mais le compte quand même dans `rows_valid`. `rows_valid` dit donc « valides parmi les lignes lues » ; les nouvelles lignes ajoutées sont dans `rows_written`.

@@ -80,7 +80,7 @@ Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : sui
 | Saga de commande : prix, réservation, paiement, confirmation ou compensation | Philip | 7 déc. |
 | Événements Kafka publiés par les services (commandes, paiements, stock) | Philip | 8 déc. |
 | Catalogue : créer, modifier, archiver, supprimer un produit | Philip | 8 déc. |
-| Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) | Ilyes | 8 déc. |
+| Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) : `docs/qualite-donnees.md`, en revue | Ilyes | 8 déc. |
 | Relire le catalogue de données (`data/lake/catalogue/`) | Philip | 11 déc. |
 | Présenter la mesure de latence | Ilyes | 11 déc. |
 | Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
