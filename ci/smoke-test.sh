@@ -386,11 +386,46 @@ log "order $O3 paid $((SECONDS - T0)) s after the payment service was started ag
 check "after the restart the order ends paid, without a client retry" "$(code GET "$GW/v1/orders/$O3" "$ADM" > /dev/null; field status)" paid
 check "one payment only" "$($PSQL -c "SELECT count(*) FROM payments.payments WHERE order_id = $O3" | tr -d '\r ')" 1
 
+log ""; log "### Catalog mutations (catalog_manager, GraphQL): create, update, archive, delete"
+# after the lake checks on purpose: they count the 198 mice. Product 18 is in 3 seed orders.
+CAT=$(login catalog@market.local "$SEED_CATALOG_MANAGER_PASSWORD")
+gq() { # header (empty = visitor) query -> answer in /tmp/smoke_body
+  local body; body=$(python3 -c 'import json,sys;print(json.dumps({"query": sys.argv[1]}))' "$2")
+  if [ -n "$1" ]; then code POST $GW/graphql "$1" -- "$body"; else code POST $GW/graphql -- "$body"; fi > /dev/null
+}
+jq_() { python3 -c "import json;d=json.load(open('/tmp/smoke_body'));print(d['errors'][0]['extensions']['code'] if d.get('errors') else $1)" 2>/dev/null; }
+EV0=$(OFFS product_updated)
+gq "$CAT" 'mutation { createProduct(input: {name: "Souris smoke", category: "Souris gamer filaire", priceCents: 4990, tags: ["smoke"], attributes: {dpi_max: 12000}}) { productId status priceCents } }'
+NP=$(jq_ 'd["data"]["createProduct"]["productId"]')
+check "createProduct as catalog_manager -> new id after the 198 mice, active" "$(jq_ '(d["data"]["createProduct"]["productId"] > 198, d["data"]["createProduct"]["status"])')" "(True, 'active')"
+check "the new product has an empty stock line in each of the 3 warehouses" "$($PSQL -c "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = ${NP:-0}" | tr -d '\r')" "3 0"
+gq "" "{ product(productId: ${NP:-0}) { name } }"
+check "a visitor sees the new product in the shop" "$(jq_ 'd["data"]["product"]["name"]')" "Souris smoke"
+gq "$CAT" "mutation { updateProduct(productId: ${NP:-0}, input: {priceCents: 5490}) { priceCents } }"
+check "updateProduct changes the price" "$(jq_ 'd["data"]["updateProduct"]["priceCents"]')" 5490
+gq "$CAT" "mutation { archiveProduct(productId: ${NP:-0}) { status } }"
+check "archiveProduct -> inactive" "$(jq_ 'd["data"]["archiveProduct"]["status"]')" inactive
+gq "" "{ product(productId: ${NP:-0}) { name } }"
+check "an archived product is hidden from visitors" "$(jq_ 'd["data"]["product"]')" None
+gq "$CAT" "mutation { deleteProduct(productId: ${NP:-0}) { deleted status } }"
+check "deleteProduct of a product never ordered -> deleted" "$(jq_ 'd["data"]["deleteProduct"]["deleted"]')" True
+check "it is gone from MongoDB" "$($MONGO "db.catalog.countDocuments({product_id: ${NP:-0}})" 2>&1 | tail -1 | tr -d '\r ')" 0
+gq "$CAT" 'mutation { deleteProduct(productId: 18) { deleted status } }'
+check "deleteProduct of an ordered product -> archived instead (orders API)" "$(jq_ '(d["data"]["deleteProduct"]["deleted"], d["data"]["deleteProduct"]["status"])')" "(False, 'inactive')"
+gq "$CAT" 'mutation { updateProduct(productId: 18, input: {status: active}) { status } }'
+check "product 18 back on sale" "$(jq_ 'd["data"]["updateProduct"]["status"]')" active
+gq "$CAT" 'mutation { createProduct(input: {name: "x", category: "x", priceCents: -1}) { productId } }'
+check "negative price -> BAD_USER_INPUT" "$(jq_ 'None')" BAD_USER_INPUT
+check "catalog_manager cannot change stock itself -> 403 (the catalog uses its service account)" "$(code PUT $GW/v1/inventory/1 "$CAT" -- '{"warehouse_id":1,"quantity":5}')" 403
+sleep 3
+check "5 product_updated events in Kafka (create, update, archive, archive, back on sale)" "$(( $(OFFS product_updated) - EV0 ))" 5
+check "no event left waiting in the MongoDB documents" "$($MONGO 'db.catalog.countDocuments({"outbox.0": {$exists: true}})' 2>&1 | tail -1 | tr -d '\r ')" 0
+
 log ""; log "### Service events in the lake: staging checks them against the contracts"
 sleep 15  # kafka_to_raw writes raw every 10 s
 STAGE2=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
 echo "$STAGE2" | grep -E "^staged events" >> "$REPORT"
-for t in orders payments inventory; do
+for t in orders payments inventory product_updated; do
   check "events/$t staged, none quarantined" "$(echo "$STAGE2" | grep -oE "^staged events/$t: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | awk '{print ($6 + 0 > 0 && $NF == 0)}')" 1
 done
 

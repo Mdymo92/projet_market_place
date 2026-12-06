@@ -1,5 +1,5 @@
 """One test user per role (customer client36@example.com = "Client 36" of the orders seed, 3 orders)
-+ the orders service account. Passwords come from .env.
++ the service accounts of the orders and catalog services. Passwords and API keys come from .env.
 
 Run with: make seed   (docker compose exec auth-service python -m app.seed_users)
 """
@@ -20,6 +20,9 @@ USERS = [
     ("client36@example.com", "SEED_CUSTOMER_PASSWORD", ["customer"], "Client 36"),
 ]
 
+# service_account role: orders-service (Saga calls), catalog-service (stock lines of a new product, orders check)
+SERVICE_ACCOUNTS = [("orders-service", "ORDERS_SERVICE_API_KEY"), ("catalog-service", "CATALOG_SERVICE_API_KEY")]
+
 
 def main() -> None:
     with get_sessionmaker()() as session:
@@ -30,9 +33,14 @@ def main() -> None:
                 continue
             users.create(email, hash_password(os.environ[env_var]), roles, name=name)
             print(f"created {email} {roles}")
-        ServiceAccountRepository(session).upsert("orders-service", sha256(os.environ["ORDERS_SERVICE_API_KEY"]))
+        accounts = ServiceAccountRepository(session)
+        for name, env_var in SERVICE_ACCOUNTS:
+            if os.environ.get(env_var):
+                accounts.upsert(name, sha256(os.environ[env_var]))
+                print(f"service account {name} ready")
+            else:  # an older .env: say what to add instead of failing the whole seed
+                print(f"skipped service account {name}: add {env_var} to .env (see .env.example)")
         session.commit()
-    print("service account orders-service ready")
 
 
 if __name__ == "__main__":

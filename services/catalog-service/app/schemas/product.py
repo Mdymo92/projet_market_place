@@ -30,3 +30,24 @@ def to_mongo_filter(f: dict | None) -> dict:
     if f.get("search"):
         query["$text"] = {"$search": f["search"]}
     return query
+
+
+# GraphQL ProductInput / ProductUpdate field -> MongoDB field
+INPUT_FIELDS = {
+    "name": "name",
+    "category": "category",
+    "priceCents": "price_cents",
+    "status": "status",
+    "tags": "tags",
+    "description": "description",
+    "attributes": "attributes",
+}
+
+
+def to_mongo_fields(data: dict) -> dict:
+    """Fields sent by the client, MongoDB names. A field left out or null is left unchanged."""
+    fields = {INPUT_FIELDS[k]: v for k, v in data.items() if k in INPUT_FIELDS and v is not None}
+    for key in ("name", "category", "description"):
+        if isinstance(fields.get(key), str):
+            fields[key] = fields[key].strip()
+    return fields
