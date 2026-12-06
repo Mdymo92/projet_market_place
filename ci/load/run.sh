@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Load test of the order Saga, then the integrity checks (docs/performance.md, section "Test de charge").
 # Needs the stack up and the test users (make up, make seed). Run from the repo root: bash ci/load/run.sh
-# Settings (environment): RATE (orders/s, 12), READ_RATE (15), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60).
+# Settings (environment): RATE (orders/s, 12), READ_RATE (15), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60),
+#   ORDERS_P95_MS (1000) and READS_P95_MS (500): latency budgets, wider in the smoke test (shared CI runner).
 # Exit code: 1 if a k6 threshold or an integrity rule fails.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -26,7 +27,7 @@ echo "orders after id $SINCE belong to the test; $RATE orders/s and $READ_RATE r
 
 # 2. k6
 docker compose --profile load run --rm -e RATE="$RATE" -e READ_RATE="$READ_RATE" -e DURATION="$DURATION" \
-  -e HOT_PRODUCT="$HOT" k6 run --quiet /scripts/orders.js
+  -e HOT_PRODUCT="$HOT" -e ORDERS_P95_MS="${ORDERS_P95_MS:-1000}" -e READS_P95_MS="${READS_P95_MS:-500}" k6 run --quiet /scripts/orders.js
 K6=$?
 echo "k6 exit code: $K6 (0 = every threshold met)"
 

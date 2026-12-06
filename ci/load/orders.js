@@ -27,6 +27,11 @@ const RATE = parseInt(__ENV.RATE || '12', 10);
 const READ_RATE = parseInt(__ENV.READ_RATE || '15', 10);
 const DURATION = __ENV.DURATION || '60s';
 const HOT = parseInt(__ENV.HOT_PRODUCT || '42', 10);
+// latency budgets (p95, ms). Defaults are for a machine of its own (laptop: orders p95 about 130 ms).
+// The smoke test passes wider ones: on the shared GitHub runner Spark, Kafka and the whole stack share
+// 4 cores and the p95 moves from 0.3 to 1.9 s from one run to the next; errors and integrity stay strict.
+const ORDERS_P95_MS = parseInt(__ENV.ORDERS_P95_MS || '1000', 10);
+const READS_P95_MS = parseInt(__ENV.READS_P95_MS || '500', 10);
 
 // mice between 89.99 and 159.99 EUR: 3 of them cost more than 200 EUR, the payment is refused
 const EXPENSIVE = [11, 63, 147, 172];
@@ -59,10 +64,8 @@ export const options = {
     'unexpected_responses': ['count==0'],          // only 200, 201 or 409 (out of stock) from the Saga
     'http_req_failed{scenario:orders}': ['rate<0.01'],
     'http_req_failed{scenario:reads}': ['rate<0.01'],
-    // budget for the shared CI runner, where Spark, Kafka and the whole stack run on the same 4 cores:
-    // median about 70 ms, but the p95 moves between 1.0 and 1.7 s from one run to the next
-    'http_req_duration{scenario:orders}': ['p(95)<2500'],
-    'http_req_duration{scenario:reads}': ['p(95)<500'],
+    'http_req_duration{scenario:orders}': [`p(95)<${ORDERS_P95_MS}`],
+    'http_req_duration{scenario:reads}': [`p(95)<${READS_P95_MS}`],
     'orders_out_of_stock': ['count>0'],           // the hot product did sell out
     'gateway_429': ['count>0'],                   // Kong quota enforced
   },
@@ -148,7 +151,9 @@ export function handleSummary(data) {
       `unexpected ${m('unexpected_responses', 'count')}`,
     `POST /v1/orders (whole Saga): med ${m('saga_duration', 'med').toFixed(0)} ms, ` +
       `p95 ${m('saga_duration', 'p(95)').toFixed(0)} ms, p99 ${m('saga_duration', 'p(99)').toFixed(0)} ms, ` +
-      `max ${m('saga_duration', 'max').toFixed(0)} ms`,
+      `max ${m('saga_duration', 'max').toFixed(0)} ms (budget p95 < ${ORDERS_P95_MS} ms)`,
+    `reads during the load: med ${m('http_req_duration{scenario:reads}', 'med').toFixed(0)} ms, ` +
+      `p95 ${m('http_req_duration{scenario:reads}', 'p(95)').toFixed(0)} ms (budget p95 < ${READS_P95_MS} ms)`,
     `throughput: ${(m('orders_paid', 'count') + m('orders_payment_failed', 'count') + m('orders_out_of_stock', 'count')) /
       (parseInt(DURATION, 10) || 60)} orders/s`,
     `gateway quota: ${m('gateway_429', 'count')} answers 429 out of 700 calls ` +

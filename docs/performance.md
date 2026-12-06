@@ -146,7 +146,19 @@ Les commandes passent à côté de Kong exprès : son quota de 600 appels par mi
 | Règles d'intégrité | **0 violation sur 11** | **0 violation sur 11** |
 | Événements publiés dans Kafka après la charge | tous (outbox vide) | tous (outbox vide) |
 
-**Seuils du test.** k6 échoue si une réponse est inattendue, si plus de 1 % des requêtes échouent, si le p95 des lectures dépasse 500 ms ou celui des commandes 2,5 s. Ce dernier seuil vaut pour la machine GitHub partagée : la médiane reste autour de 70 ms, mais le p95 y varie de 1,0 à 1,7 s d'un passage à l'autre, selon ce que Spark fait au même moment. L'alerte `payment_failure` de Spark arrive 1 à 3 min après la charge sur cette machine (le smoke test l'attend 5 min).
+**Même test sur un poste de développement** (portable Windows, Docker Desktop, toute la plateforme lancée avec les profils data, obs et ui ; `bash ci/load/run.sh`, 6 décembre 2026) :
+
+| Mesure | 12 commandes/s pendant 60 s |
+| --- | --- |
+| Commandes traitées | 721 : 486 payées, 174 paiements refusés, 61 refusées faute de stock |
+| `POST /v1/orders`, Saga complet | médiane 65 ms, p95 129 ms, p99 200 ms, max 284 ms |
+| Réponses inattendues | 0 (28 rejeux, même commande à chaque fois) |
+| Quota de Kong (700 appels) | 600 passent, 100 reçoivent 429 |
+| Règles d'intégrité | **0 violation sur 11** |
+
+La médiane est la même que sur GitHub ; la queue (p95) est 10 fois plus courte, ce qui confirme que les secondes mesurées en CI viennent de la machine partagée et non du Saga.
+
+**Seuils du test.** k6 échoue si une réponse est inattendue, si plus de 1 % des requêtes échouent, si le produit chaud n'est pas épuisé ou si le quota de Kong ne renvoie aucun 429 ; le script SQL échoue sur la moindre violation d'intégrité. Pour la latence, `make load` exige un p95 sous 1 s pour les commandes et sous 500 ms pour les lectures (le portable fait 129 ms). Le smoke test, sur la machine GitHub partagée, n'attrape que les régressions grossières (4 s et 2 s) : avec le même code, le p95 des commandes y varie de 0,3 à 1,9 s d'un passage à l'autre, selon ce que Spark fait au même moment. L'alerte `payment_failure` de Spark arrive 30 s à 3 min après la charge sur cette machine (le smoke test l'attend 5 min).
 
 **Lecture.** À 12 commandes par seconde (43 000 par heure, bien au-delà du volume réel de la boutique), le Saga complet (catalogue, 3 bases, 5 appels entre services) répond en 91 ms en médiane (32 ms quand les traces sont coupées : chaque requête produit une dizaine de spans). À 25 par seconde, la machine GitHub (4 cœurs pour toute la plateforme : Spark, Kafka, MongoDB, PostgreSQL, Kong, 6 services, observabilité) sature et les temps montent à plusieurs secondes, **mais aucune donnée n'est fausse** : c'est la propriété qu'on veut d'un système transactionnel, ralentir plutôt que vendre ce qu'il n'a pas. Pour aller plus loin : plusieurs instances du service commandes derrière Kong (la reprise et l'outbox le permettent déjà : statut final écrit une seule fois, événements dédupliqués par `event_id`) et un PostgreSQL sur sa propre machine.
 
