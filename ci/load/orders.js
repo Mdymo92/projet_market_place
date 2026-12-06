@@ -59,7 +59,9 @@ export const options = {
     'unexpected_responses': ['count==0'],          // only 200, 201 or 409 (out of stock) from the Saga
     'http_req_failed{scenario:orders}': ['rate<0.01'],
     'http_req_failed{scenario:reads}': ['rate<0.01'],
-    'http_req_duration{scenario:orders}': ['p(95)<1500'],
+    // budget for the shared CI runner, where Spark, Kafka and the whole stack run on the same 4 cores:
+    // median about 70 ms, but the p95 moves between 1.0 and 1.7 s from one run to the next
+    'http_req_duration{scenario:orders}': ['p(95)<2500'],
     'http_req_duration{scenario:reads}': ['p(95)<500'],
     'orders_out_of_stock': ['count>0'],           // the hot product did sell out
     'gateway_429': ['count>0'],                   // Kong quota enforced
