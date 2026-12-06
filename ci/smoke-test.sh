@@ -368,7 +368,12 @@ log "load test took $((SECONDS - T)) s"
 check "k6 thresholds met (p95, errors, sold out, gateway quota)" "$(echo "$LOAD" | grep -oE 'k6 exit code: [0-9]+')" "k6 exit code: 0"
 check "integrity after the load test: 0 violations" "$(echo "$LOAD" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
 check "load test passed" "$LOAD_RC" 0
-wait_for "payment_failure alert" 120 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure"
+# the KPI query of spark-alerts runs 1 to 3 min behind on the CI runner (see the order_spike latency above):
+# the alert came 84 s after the load test in a passing run, so 120 s was too tight
+wait_for "payment_failure alert" 300 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure" || {
+  code GET "$GW/v1/dashboard/realtime?minutes=15" "$A" > /dev/null
+  python3 -c 'import json;[print("minute %s: %d payments, %d failed" % (m["window_start"], m["payments"], m["payments_failed"])) for m in json.load(open("/tmp/smoke_body")) if m["payments"]]' 2>&1 | tee -a "$REPORT"
+  docker compose --profile data logs --tail 30 spark-alerts 2>&1 | grep -E "batch|Exception|Error" | tail -15 | tee -a "$REPORT"; }
 check "refused payments under load raise a payment_failure alert" "$(alerts_of payment_failure | grep -qE 'paiements ont échoué' && echo true || echo false)" true
 check "the hot product selling out raises a low_stock alert" "$(alerts_of low_stock | grep -q . && echo true || echo false)" true
 
