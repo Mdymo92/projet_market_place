@@ -11,7 +11,6 @@ import json
 import logging
 
 from app.core.events import OUTBOX_PENDING
-from app.repositories.product_repository import ProductRepository
 
 log = logging.getLogger("events")
 TOPIC = "product_updated"
@@ -25,10 +24,11 @@ class MongoOutboxRelay:
         self.producer = producer  # tests give a fake one
 
     def _fetch(self) -> list[dict]:
-        repo: ProductRepository = self.repository_factory()
+        # one query per round (an aggregate for the gauge as well cost a second one, twice a second)
+        docs = self.repository_factory().pending_events()
         if OUTBOX_PENDING is not None:
-            OUTBOX_PENDING.set(repo.count_pending_events())
-        return repo.pending_events()
+            OUTBOX_PENDING.set(sum(len(d["outbox"]) for d in docs))
+        return docs
 
     async def _connect(self) -> None:
         from aiokafka import AIOKafkaProducer
