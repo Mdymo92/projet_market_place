@@ -6,12 +6,14 @@ create  = check, product_id from the counter, insert, then an empty stock line i
 update  = $set the fields that really change + a product_updated event, in one atomic MongoDB update
           (the lake keeps the price history from these events)
 archive = update to status inactive: hidden from the shop, kept in past orders
-delete  = ask the orders service if the product was ever ordered: yes -> archive, no -> delete
+delete  = ask the orders service if the product was ever ordered: yes -> archive, no -> delete, once the
+          relay has sent the product's last events (they live in the document, a delete would lose them)
 
 Calls to the stock and orders services use the catalog's own service_account token: the catalog_manager
 role may edit products, not stock or orders (docs/rbac.md).
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -65,6 +67,9 @@ def product_updated(product_id: int, changed: list[str], price_cents: int) -> di
 
 
 class ProductService:
+    # a delete waits for the relay to send the product's last events (it runs every 0.5 s): 6 x 0.5 s
+    DELETE_TRIES, DELETE_WAIT_S = 6, 0.5
+
     def __init__(self, repository: ProductRepository, clients: CatalogClients | None = None):
         self.repository = repository
         self._clients = clients
@@ -152,7 +157,13 @@ class ProductService:
         if ordered:
             archived = self.archive_product(product_id)
             return {"productId": product_id, "deleted": False, "status": archived["status"]}
-        if not self.repository.delete(product_id):
-            raise NotFound(f"product {product_id} not found")
+        for _ in range(self.DELETE_TRIES):
+            if self.repository.delete_if_sent(product_id):
+                break
+            if not self.repository.get(product_id):
+                raise NotFound(f"product {product_id} not found")
+            await asyncio.sleep(self.DELETE_WAIT_S)  # its events are still in the document
+        else:  # Kafka down: deleting now would lose the events of the product
+            raise DependencyUnavailable("events of this product not yet sent to Kafka, product kept, retry later")
         log.info("product %s deleted (never ordered)", product_id, extra={"product_id": product_id})
         return {"productId": product_id, "deleted": True, "status": "inactive"}

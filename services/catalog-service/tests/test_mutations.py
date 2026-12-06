@@ -260,3 +260,15 @@ def test_orders_client_asks_for_one_order_of_the_product():
     assert asyncio.run(client.was_ordered(1, "t")) is True
     assert asyncio.run(client.was_ordered(2, "t")) is False
     assert seen[0] == ("http://orders/v1/orders?product_id=1&limit=1", "Bearer t")
+
+
+def test_delete_waits_for_the_events_of_the_product(db, fakes, gql, monkeypatch):
+    """Created, changed and deleted within a second: the delete must not drop events not yet in Kafka."""
+    from app.services.product_service import ProductService
+
+    monkeypatch.setattr(ProductService, "DELETE_WAIT_S", 0.01)
+    gql("mutation { updateProduct(productId: 2, input: {priceCents: 100}) { priceCents } }", "admin")
+    assert gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")[1] == "DEPENDENCY_UNAVAILABLE"
+    assert len(events(db, 2)) == 1  # product and event kept (no relay ran: Kafka "down")
+    db["catalog"].update_one({"product_id": 2}, {"$unset": {"outbox": ""}})  # what the relay does once sent
+    assert gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")[0]["deleteProduct"]["deleted"] is True

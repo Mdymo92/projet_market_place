@@ -53,6 +53,10 @@ class ProductRepository:
     def delete(self, product_id: int) -> bool:
         return self.products.delete_one({"product_id": product_id}).deleted_count == 1
 
+    def delete_if_sent(self, product_id: int) -> bool:
+        """Delete only if no event waits in the document: deleting it would lose them (atomic check)."""
+        return self.products.delete_one({"product_id": product_id, "outbox.0": {"$exists": False}}).deleted_count == 1
+
     # ------------------------------------------------------------------ outbox (relay only)
     def pending_events(self, limit: int = 100) -> list[dict]:
         """Products with events not sent yet: [{"product_id": .., "outbox": [event, ...]}]."""
