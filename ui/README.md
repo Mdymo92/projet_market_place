@@ -1,6 +1,6 @@
 # Market web app
 
-React + Vite + TypeScript, rebuilt from the maquette. Owners: Philip for tabs 2-3, Ilyes for tabs 1 and 4, tab 5 shared. The shell (login, tabs per role, API client) is done; tabs 1 and 4 are done; tabs 2, 3 and 5 show a placeholder.
+React + Vite + TypeScript, rebuilt from the maquette. Owners: Philip for tabs 2-3, Ilyes for tabs 1 and 4, tab 5 shared. The shell (login, tabs per role, API client) is done; tabs 1 to 4 are done; tab 5 shows a placeholder.
 
 ## Run
 
@@ -26,8 +26,8 @@ Log in with a test account of `make seed` (passwords in `.env`): `admin@market.l
 | --- | --- | --- |
 | Login | everyone | `POST /v1/auth/login` (refresh: `POST /v1/auth/refresh`) |
 | 1 Vue d'ensemble | admin, analyst, logistics, catalog_manager | `/v1/dashboard/summary`, `/hourly-orders`, `/daily`, `/top-products`, `/realtime`; for admin, analyst, logistics also `/low-stock`, `/alerts` + `/alerts/stream` |
-| 2 Commandes | admin, analyst, logistics, customer (own orders) | `GET/POST /v1/orders` (to do) |
-| 3 Catalogue | every logged-in role | `POST /graphql` (to do: list + form to create, edit, archive, delete a product) |
+| 2 Commandes | admin, analyst, logistics, customer (own orders) | `GET /v1/orders` (filters, cursor `before`), `GET /v1/orders/{id}` (lines + Saga trace, followed every 3 s while pending), `POST /v1/orders` with an `Idempotency-Key` (admin, customer), product names from `POST /graphql` |
+| 3 Catalogue | every logged-in role | `POST /graphql`: `products` (search, category, status, max price, pages of 20), `categories`; for admin and catalog_manager `createProduct`, `updateProduct` (changed fields only), `archiveProduct`, `deleteProduct` |
 | 4 Logistique | admin, analyst, logistics | `/v1/dashboard/warehouses` (live fill rate from the Stock API + units shipped today from the lake), `/low-stock?threshold=`, alerts `warehouse_saturation` and `low_stock` + `/alerts/stream` |
 | 5 Observabilité | admin | `/v1/dashboard/services-health` + link to Grafana (to do) |
 
@@ -37,16 +37,32 @@ Log in with a test account of `make seed` (passwords in `.env`): `admin@market.l
 
 `src/hooks/useAlerts.ts` first loads the history (`GET /v1/dashboard/alerts`), then listens to the stream. The stream starts at the latest Kafka offset, so after a cut it reconnects (backoff from the server's `retry:` up to 30 s) and reads the history again to fill the gap. Alerts are merged by `alert_id` (`src/lib/alerts.ts`): an alert seen in both, or twice on a Kafka replay, is shown once. The badge says "En direct", "Reconnexion…" or "Non autorisé".
 
+## Tab 2: orders and their Saga
+
+The list shows the latest orders (a customer only gets their own: the orders service filters with the token). Picking one loads `GET /v1/orders/{id}`: its lines and the `saga` trace written by the orders service. `src/lib/orders.ts` turns the trace into the stages of the Saga, in order: stock reserved, payment, stock released (only when the payment was refused) and confirmation, each with its state:
+
+| State | Meaning |
+| --- | --- |
+| réussi / échec / compensé | last outcome written for the step (a step resumed after an outage has two lines: failed, then ok) |
+| reprise automatique | the step failed because a service was down, the order is still `pending`: the recovery task resumes it within seconds, so the panel refreshes every 3 s |
+| à venir / non exécutée | not reached yet (pending order), or never run because the Saga ended before (not enough stock, payment refused) |
+
+Orders of the seed (`make seed`) did not go through the Saga and have no trace. "Nouvelle commande" (admin, customer) sends `POST /v1/orders` with a new `Idempotency-Key` per order: a double click or a retry after a 503 sends the same key, so the same order, never two.
+
+## Tab 3: catalog
+
+Reads and writes go through `graphql()` in `src/api.ts` (one `POST /graphql`; a GraphQL error comes back as a `GraphqlError` with its `extensions.code`). Prices are typed in euros and parsed as text into integer cents (`parseEuros`, never `x * 100` on a float). `attributes` is the free JSON of each category, shown as a table and edited as JSON. An edit sends only the changed fields. Delete asks for a confirmation; the service archives instead when the product was already ordered, and the UI says so. While a mutation is not written in the catalog service, it answers `NOT_IMPLEMENTED` and the form says "pas encore disponible".
+
 ## Layout
 
 ```
 src/
   api.ts               the HTTP client (JWT, 401 -> refresh -> login, SSE over fetch)
   App.tsx              login gate, tabs of the role, tab in the URL hash (#logistics)
-  lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats (+ *.test.ts)
-  hooks/               useApi (GET + refresh every n s), useAlerts (history + live stream)
+  lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats, Saga stages, product form (+ *.test.ts)
+  hooks/               useApi (GET + refresh every n s), useGraphql (catalog queries), useAlerts (history + live stream)
   components/          Panel (loading / error / 403 / empty), Kpi, BarChart, LineChart, AlertList, LowStockTable
-  pages/               Login, Overview (tab 1), Logistics (tab 4), Placeholder (tabs 2, 3, 5)
+  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Placeholder (tab 5)
 ```
 
 Charts are plain SVG (no chart library): one series per bar chart, a legend and direct labels on the line chart, a tooltip on hover.
