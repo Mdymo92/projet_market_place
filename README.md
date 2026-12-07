@@ -105,7 +105,7 @@ Inside each Python service:
 | Data quality: rules per table, objectives, report built from the lake (`docs/qualite-donnees.md`, `data/lake/tools/lake_quality.py`, smoke test sends bad messages on purpose) | done, checked by the smoke test |
 | UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
 | UI tab 2 (orders, Saga trace of each order, new order) and tab 3 (catalog search, product sheet, create / edit / archive / delete form) | done, unit tested (`make ui-test`); catalog writes wait for the catalog mutations |
-| UI tab 5 | TODO |
+| UI tab 5 (Observabilité, admin): 11 performance KPIs against their objectives, trends, services health; Grafana dashboard "KPIs de performance"; KPIs defined once as Prometheus recording rules (`observability/prometheus/kpis.yml`, `docs/performance.md` section 9) | done, unit tested; rules, dashboard and route checked by the smoke test |
 
 ## Tests
 
