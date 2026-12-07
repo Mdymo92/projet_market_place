@@ -2,12 +2,13 @@
 
 Contract: contracts/openapi/orders.yaml. Two background tasks run while the service is up:
 the outbox relay (order events to Kafka) and the recovery of Sagas stopped by a dependency down.
+Two instances run behind Kong (docs/haute-disponibilite.md); both tasks are safe with several instances.
 """
 
 import asyncio
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from app.core.config import get_settings
 from app.core.database import get_engine, get_sessionmaker
@@ -40,3 +41,11 @@ app = FastAPI(
 setup_observability(app, "orders-service", settings.log_format, settings.otel_exporter_otlp_endpoint)
 register_exception_handlers(app)
 app.include_router(orders.router)
+
+
+@app.middleware("http")
+async def instance_header(request: Request, call_next):
+    """Which instance answered: shows Kong spreading the calls, and the failover (ci/load/failover.js)."""
+    response = await call_next(request)
+    response.headers["X-Instance"] = settings.instance_id
+    return response

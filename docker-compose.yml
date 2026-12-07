@@ -172,17 +172,35 @@ services:
       OTEL_SERVICE_NAME: auth-service
       DATABASE_URL: postgresql+psycopg://auth_svc:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
 
-  orders-service:
+  # orders-service runs twice (high availability): Kong spreads the calls over both instances and stops
+  # sending to one that fails its health check (gateway/kong.yml.tmpl, upstream orders-upstream).
+  # Both share the database; Saga recovery and the outbox relay are safe with several instances
+  # (docs/haute-disponibilite.md). Test: make failover (ci/load/failover.sh).
+  orders-service: &orders-service
     <<: *service
     build: { context: ., dockerfile: services/orders-service/Dockerfile }
-    environment:
+    image: market-orders-service   # same image for both instances (same build, cached the second time)
+    environment: &orders-env
       <<: *service-env
       OTEL_SERVICE_NAME: orders-service
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-1
+      INSTANCE_ID: orders-1                # X-Instance header: which instance answered
       DATABASE_URL: postgresql+psycopg://orders_svc:${ORDERS_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
       AUTH_URL: http://auth-service:8000
       CATALOG_URL: http://catalog-service:8000
       STOCK_URL: http://stock-service:8000
       PAYMENT_URL: http://payment-service:8000
+
+  # second instance: starts once the first is healthy, so only one runs the migrations and the demo seed
+  orders-service-2:
+    <<: *orders-service
+    depends_on:
+      orders-service:
+        condition: service_healthy
+    environment:
+      <<: *orders-env
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-2
+      INSTANCE_ID: orders-2
 
   stock-service:
     <<: *service

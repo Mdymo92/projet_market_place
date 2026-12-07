@@ -246,7 +246,7 @@ try {
 } catch { Log "Prometheus targets: $($_.Exception.Message)" }
 $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
 $health = Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM
-Check 'services health as admin: 6 services, none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '6 0'
+Check 'services health as admin: 7 services (2 orders instances), none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '7 0'
 
 # ---------------------------------------------------------------- summary
 Run 'containers' { docker compose --profile data --profile obs ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' } | Out-Null
