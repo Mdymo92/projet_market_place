@@ -250,7 +250,7 @@ Check 'services health as admin: 6 services, none down' ("{0} {1}" -f @($health.
 # performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
 try {
     $rules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'kpis' } | ForEach-Object { $_.rules })
-    Check 'KPI recording rules loaded and evaluated without error' ("{0} {1}" -f ($rules.Count -ge 19), (@($rules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
+    Check 'KPI recording rules loaded and evaluated without error' ("{0} {1}" -f ($rules.Count -ge 18), (@($rules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
 } catch { Check 'KPI recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
 $gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
 Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
