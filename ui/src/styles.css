@@ -518,3 +518,237 @@ button.link {
     padding-right: 16px;
   }
 }
+
+/* forms (tabs 2 and 3) */
+select,
+textarea {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+textarea {
+  resize: vertical;
+}
+.mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.85rem;
+}
+button.secondary {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+button.danger {
+  background: var(--critical);
+}
+button.danger-text {
+  color: var(--critical);
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.8rem;
+}
+section.filters {
+  flex-direction: row;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.field input,
+.field select,
+.field textarea {
+  color: var(--text);
+}
+.field-grow {
+  flex: 1 1 220px;
+}
+.field-wide {
+  grid-column: 1 / -1;
+}
+.field-error {
+  color: var(--critical);
+  font-size: 0.8rem;
+}
+[aria-invalid='true'] {
+  border-color: var(--critical);
+}
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.8rem;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.8rem;
+}
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.notice-ok {
+  background: var(--info-bg);
+  border-left: 3px solid var(--good);
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+/* lists you can click (orders, products) */
+.grid-orders {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+  align-items: start;
+}
+.table-click tbody tr {
+  cursor: pointer;
+}
+.table-click tbody tr:hover {
+  background: var(--bg);
+}
+.row-selected,
+.table-click tbody tr.row-selected {
+  background: var(--info-bg);
+}
+.table tfoot td {
+  border-bottom: 0;
+  padding-top: 0.6rem;
+}
+.table caption {
+  text-align: left;
+  padding-bottom: 0.3rem;
+}
+.table th[scope='row'] {
+  width: 40%;
+  text-transform: capitalize;
+}
+.badge-good {
+  background: color-mix(in srgb, var(--good) 15%, transparent);
+  color: var(--good);
+}
+.badge-warning {
+  background: var(--warning-bg);
+  color: var(--text);
+}
+.badge-neutral {
+  background: var(--bg);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+td > .badge:first-child,
+.panel-actions > .badge {
+  margin-left: 0;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+}
+.tag {
+  font-size: 0.78rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+/* Saga trace (tab 2) */
+.saga {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.saga-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.saga-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.saga-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.saga-stage {
+  display: flex;
+  gap: 0.7rem;
+  position: relative;
+  padding-bottom: 0.8rem;
+}
+/* the line between two steps */
+.saga-stage:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 0.75rem;
+  top: 1.6rem;
+  bottom: 0.1rem;
+  width: 2px;
+  background: var(--border);
+}
+.saga-icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+}
+.saga-ok .saga-icon {
+  border-color: var(--good);
+  color: var(--good);
+}
+.saga-failed .saga-icon {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+.saga-compensated .saga-icon,
+.saga-retrying .saga-icon {
+  border-color: var(--warning);
+  color: var(--text);
+}
+.saga-skipped,
+.saga-todo {
+  opacity: 0.6;
+}
+.saga-body {
+  min-width: 0;
+}
+.saga-title {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.saga-entry {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+.saga-entry time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
