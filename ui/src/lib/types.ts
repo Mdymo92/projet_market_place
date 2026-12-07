@@ -166,3 +166,33 @@ export interface ProductInput {
   description: string | null
   attributes: Record<string, unknown> | null
 }
+
+// contracts/openapi/dashboard.yaml, tab 5 (admin)
+export interface ServiceHealth {
+  service: string
+  status: 'ok' | 'degraded' | 'down'
+  p95_latency_ms: number | null
+  error_rate: number | null
+  requests_per_s: number | null
+}
+
+export type KpiGroup = 'throughput' | 'latency' | 'health'
+export type KpiUnit = 'per_s' | 'ms' | 's' | 'count' | 'ratio'
+
+export interface Indicator {
+  id: string
+  label: string
+  group: KpiGroup
+  unit: KpiUnit
+  objective: number | null
+  value: number | null
+  ok: boolean | null
+  values: (number | null)[]
+}
+
+export interface Performance {
+  minutes: number
+  step_s: number
+  times: string[]
+  indicators: Indicator[]
+}

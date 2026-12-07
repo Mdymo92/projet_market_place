@@ -6,9 +6,9 @@ import { useSession } from './lib/session'
 import { Catalogue } from './pages/Catalogue'
 import { Login } from './pages/Login'
 import { Logistics } from './pages/Logistics'
+import { Observability } from './pages/Observability'
 import { Orders } from './pages/Orders'
 import { Overview } from './pages/Overview'
-import { Placeholder } from './pages/Placeholder'
 
 /** The tab lives in the URL hash (#logistics) so a link or a reload lands on it after login. */
 function useHashTab(): [string, (id: TabId) => void] {
@@ -55,7 +55,7 @@ export default function App() {
         {tab?.id === 'orders' && <Orders roles={session.roles} />}
         {tab?.id === 'catalog' && <Catalogue roles={session.roles} />}
         {tab?.id === 'logistics' && <Logistics />}
-        {tab?.id === 'observability' && <Placeholder tab={tab} />}
+        {tab?.id === 'observability' && <Observability />}
       </main>
     </div>
   )
