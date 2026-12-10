@@ -16,6 +16,7 @@ from app.schemas.dashboard import (
     HourPoint,
     LowStockLine,
     MinuteKpis,
+    Performance,
     ServiceHealth,
     Summary,
     TopProduct,
@@ -31,6 +32,10 @@ router = APIRouter(prefix="/v1/dashboard", tags=["dashboard"])
 def _shared() -> tuple:
     # one of each for the whole process: their caches and circuit breakers last between requests
     return LakeRepository(), StockClient(), CatalogClient(), PrometheusClient()
+
+
+def shared_lake() -> LakeRepository:
+    return _shared()[0]
 
 
 def get_dashboard_service() -> DashboardService:
@@ -140,3 +145,12 @@ async def services_health(
     _: Principal = Depends(require("observability:read")), service: DashboardService = Depends(get_dashboard_service)
 ):
     return await service.services_health()
+
+
+@router.get("/performance", response_model=Performance)
+async def performance(
+    minutes: int = Query(30, ge=5, le=360),
+    _: Principal = Depends(require("observability:read")),
+    service: DashboardService = Depends(get_dashboard_service),
+):
+    return await service.performance(minutes)

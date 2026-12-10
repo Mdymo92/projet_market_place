@@ -1,6 +1,6 @@
 # Market web app
 
-React + Vite + TypeScript, rebuilt from the maquette. Owners: Philip for tabs 2-3, Ilyes for tabs 1 and 4, tab 5 shared. The shell (login, tabs per role, API client) is done; tabs 1 to 4 are done; tab 5 shows a placeholder.
+React + Vite + TypeScript, rebuilt from the maquette. The shell (login, tabs per role, API client) and the 5 tabs are done.
 
 ## Run
 
@@ -29,7 +29,7 @@ Log in with a test account of `make seed` (passwords in `.env`): `admin@market.l
 | 2 Commandes | admin, analyst, logistics, customer (own orders) | `GET /v1/orders` (filters, cursor `before`), `GET /v1/orders/{id}` (lines + Saga trace, followed every 3 s while pending), `POST /v1/orders` with an `Idempotency-Key` (admin, customer), product names from `POST /graphql` |
 | 3 Catalogue | every logged-in role | `POST /graphql`: `products` (search, category, status, max price, pages of 20), `categories`; for admin and catalog_manager `createProduct`, `updateProduct` (changed fields only), `archiveProduct`, `deleteProduct` |
 | 4 Logistique | admin, analyst, logistics | `/v1/dashboard/warehouses` (live fill rate from the Stock API + units shipped today from the lake), `/low-stock?threshold=`, alerts `warehouse_saturation` and `low_stock` + `/alerts/stream` |
-| 5 Observabilité | admin | `/v1/dashboard/services-health` + link to Grafana (to do) |
+| 5 Observabilité | admin | `/v1/dashboard/performance` (KPIs against their objectives + trends, from Prometheus), `/v1/dashboard/services-health`, links to Grafana, Prometheus and Jaeger |
 
 ## Live alerts
 
@@ -62,7 +62,7 @@ src/
   lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats, Saga stages, product form (+ *.test.ts)
   hooks/               useApi (GET + refresh every n s), useGraphql (catalog queries), useAlerts (history + live stream)
   components/          Panel (loading / error / 403 / empty), Kpi, BarChart, LineChart, AlertList, LowStockTable
-  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Placeholder (tab 5)
+  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Observability (tab 5)
 ```
 
 Charts are plain SVG (no chart library): one series per bar chart, a legend and direct labels on the line chart, a tooltip on hover.

@@ -1,0 +1,83 @@
+# Performance KPIs of the platform, defined once here (recording rules, evaluated every 5 s).
+# Read by Grafana (dashboard "Market · KPIs de performance"), by the Dashboard API (tab 5 of the web app,
+# GET /v1/dashboard/performance and /services-health) and by the alerts of alerts.yml: one definition, three readers.
+# Objectives and reasons: docs/performance.md (section "Suivi en direct").
+#
+# Names follow the Prometheus convention level:metric:operation (level = what the result is grouped by,
+# market = the whole platform). Latencies are in milliseconds, rates per second over the last minute.
+# The live alert stream (/v1/dashboard/alerts/stream, Server-Sent Events) is left out of the latencies:
+# one request lasts as long as the browser stays on the page.
+
+groups:
+  - name: kpis
+    rules:
+      # ------------------------------------------------------------ services (measured by each service)
+      - record: instance:http_requests:rate1m
+        expr: sum by (instance) (rate(http_requests_total{job="services"}[1m]))
+
+      - record: instance:http_errors:ratio_rate1m
+        expr: |
+          sum by (instance) (rate(http_requests_total{job="services", status="5xx"}[1m]))
+            / sum by (instance) (rate(http_requests_total{job="services"}[1m]))
+
+      - record: instance:http_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le, instance) (
+            rate(http_request_duration_seconds_bucket{job="services", handler!~".*/stream"}[1m])))
+
+      - record: market:http_requests:rate1m
+        expr: sum(rate(http_requests_total{job="services"}[1m]))
+
+      - record: market:http_errors:ratio_rate1m
+        expr: |
+          sum(rate(http_requests_total{job="services", status="5xx"}[1m]))
+            / sum(rate(http_requests_total{job="services"}[1m]))
+
+      # orders placed (the whole Saga: catalog, stock reservation, payment, confirmation), answered 2xx
+      - record: market:orders_created:rate1m
+        expr: sum(rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m]))
+
+      - record: market:orders_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])))
+
+      # every read of every service (lists, details, dashboard, stock), the stream excepted
+      - record: market:reads_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", method="GET", handler!~".*/stream"}[1m])))
+
+      # ------------------------------------------------------------ gateway (Kong, what the client sees)
+      - record: market:gateway_requests:rate1m
+        expr: sum(rate(kong_http_requests_total[1m]))
+
+      - record: market:gateway_rejected:rate1m   # 429: the quota of 600 calls per minute per consumer
+        expr: sum(rate(kong_http_requests_total{code="429"}[1m])) or vector(0)
+
+      - record: market:gateway_latency_ms:p95_1m
+        expr: histogram_quantile(0.95, sum by (le) (rate(kong_request_latency_ms_bucket[1m])))
+
+      # ------------------------------------------------------------ Kafka and the outbox (data transfer)
+      - record: topic:kafka_messages:rate1m
+        expr: sum by (topic) (rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))
+
+      - record: market:kafka_messages:rate1m
+        expr: sum(rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))
+
+      - record: consumergroup:kafka_lag:sum
+        expr: sum by (consumergroup) (kafka_consumergroup_lag)
+
+      - record: market:kafka_lag:sum
+        expr: sum(kafka_consumergroup_lag) or vector(0)
+
+      # events written by orders, stock and payments and not yet published to Kafka
+      - record: market:outbox_pending:sum
+        expr: sum(outbox_pending_events)
+
+      # ------------------------------------------------------------ streaming pipeline (from the lake, via dashboard-api)
+      - record: market:pipeline_ingest_latency_ms:max
+        expr: max(market_pipeline_ingest_latency_ms{stat="max"})
+
+      - record: market:pipeline_freshness_seconds:max
+        expr: max(market_pipeline_last_minute_age_seconds)

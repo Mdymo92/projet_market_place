@@ -8,6 +8,7 @@
   --accent: #257de0;
   --series-1: #257de0;
   --series-2: #f47230;
+  --series-3: #8e5bd6;
   /* status colors: never used for a series, always with an icon or a label */
   --good: #0aac23;
   --warning: #fbb315;
@@ -33,6 +34,7 @@
     --accent: #338ced;
     --series-1: #338ced;
     --series-2: #e76624;
+    --series-3: #a27ce6;
     --critical-bg: #3a1a1a;
     --warning-bg: #3a2f12;
     --info-bg: #14263b;
@@ -751,4 +753,47 @@ td > .badge:first-child,
 .saga-entry time {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
+}
+
+/* tab 5, Observabilité */
+.series-3 .line {
+  stroke: var(--series-3);
+}
+.series-3 .dot {
+  fill: var(--series-3);
+}
+.swatch.series-3 {
+  background: var(--series-3);
+}
+.threshold line {
+  stroke: var(--critical);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+.threshold text {
+  fill: var(--critical);
+  font-size: 11px;
+}
+.kpi-group + .kpi-group {
+  margin-top: 1rem;
+}
+.kpi-group h3 {
+  font-size: 0.85rem;
+  color: var(--text-2);
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.kpi .badge {
+  margin-left: 0;
+  align-self: flex-start;
+}
+.tool-links {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }

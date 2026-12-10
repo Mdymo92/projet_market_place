@@ -85,3 +85,21 @@ class ServiceHealth(BaseModel):
     p95_latency_ms: float | None = None
     error_rate: float | None = None
     requests_per_s: float | None = None
+
+
+class Indicator(BaseModel):
+    id: str
+    label: str
+    group: Literal["throughput", "latency", "health"]
+    unit: Literal["per_s", "ms", "s", "count", "ratio"]
+    objective: float | None = None  # highest value allowed
+    value: float | None = None  # now
+    ok: bool | None = None
+    values: list[float | None]  # one per Performance.times
+
+
+class Performance(BaseModel):
+    minutes: int
+    step_s: int
+    times: list[datetime]
+    indicators: list[Indicator]

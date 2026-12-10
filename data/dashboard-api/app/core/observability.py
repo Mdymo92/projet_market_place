@@ -9,6 +9,10 @@ from app.core.logging import setup_logging
 
 log = logging.getLogger(__name__)
 
+# Buckets of http_request_duration_seconds (per route). The library default (0.1, 0.5, 1 s) is too coarse for a p95:
+# a route answering in 20 ms and one answering in 90 ms land in the same bucket. These go from 5 ms to 10 s.
+LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2.5, 5, 10)
+
 
 def setup_observability(app: FastAPI, service: str, log_format: str = "json", otel_endpoint: str | None = None) -> None:
     setup_logging(service, log_format)
@@ -17,7 +21,9 @@ def setup_observability(app: FastAPI, service: str, log_format: str = "json", ot
     def health() -> dict:
         return {"status": "ok", "service": service}
 
-    Instrumentator(excluded_handlers=["/health", "/metrics"]).instrument(app).expose(app, include_in_schema=False)
+    Instrumentator(excluded_handlers=["/health", "/metrics"]).instrument(
+        app, latency_lowr_buckets=LATENCY_BUCKETS
+    ).expose(app, include_in_schema=False)
 
     if otel_endpoint:
         _setup_tracing(app, service, otel_endpoint)

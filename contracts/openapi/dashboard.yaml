@@ -226,6 +226,50 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /v1/dashboard/performance:
+    get:
+      summary: Performance KPIs, current value and the last minutes (tab Observabilite)
+      description: |
+        Roles: admin. Read from Prometheus (recording rules of observability/prometheus/kpis.yml, the same ones
+        Grafana shows). Each indicator has its objective when it has one (`ok` = value within the objective,
+        null without objective or without data). `values` follow `times`; null = no data at that time
+        (no traffic, or the component was down). 503 if Prometheus cannot be reached.
+      parameters:
+        - { name: minutes, in: query, schema: { type: integer, default: 30, minimum: 5, maximum: 360 } }
+      responses:
+        "200":
+          description: Indicators on one time grid
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [minutes, step_s, times, indicators]
+                properties:
+                  minutes: { type: integer }
+                  step_s: { type: integer, description: Seconds between two points }
+                  times:
+                    type: array
+                    items: { type: string, format: date-time }
+                  indicators:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, label, group, unit, values]
+                      properties:
+                        id: { type: string, example: orders_p95_ms }
+                        label: { type: string }
+                        group: { type: string, enum: [throughput, latency, health] }
+                        unit: { type: string, enum: [per_s, ms, s, count, ratio] }
+                        objective: { type: number, nullable: true, description: Highest value allowed }
+                        value: { type: number, nullable: true, description: Last value (now) }
+                        ok: { type: boolean, nullable: true }
+                        values:
+                          type: array
+                          items: { type: number, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { description: Prometheus unavailable }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

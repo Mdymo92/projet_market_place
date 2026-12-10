@@ -93,8 +93,8 @@ def test_services_health_status_rules():
         data = {
             "up": {"auth-service:8000": 1, "orders-service:8000": 1, "stock-service:8000": 0},
             "rps": {"auth-service:8000": 2.0, "orders-service:8000": 1.0},
-            "errors": {"orders-service:8000": 0.5},
-            "p95": {"auth-service:8000": 0.042},
+            "error_ratio": {"orders-service:8000": 0.5},
+            "p95_ms": {"auth-service:8000": 42.0},
         }
 
         async def instant(self, name):

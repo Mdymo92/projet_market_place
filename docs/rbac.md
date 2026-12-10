@@ -26,7 +26,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 | Read payments | ✓ | | ✓ | | | | |
 | Dashboard KPIs (tab 1) | ✓ | ✓ | ✓ | ✓ | | | |
 | Alerts, low stock, logistics (tabs 1, 4) | ✓ | | ✓ | ✓ | | | |
-| Services health (tab 5) | ✓ | | | | | | |
+| Services health and performance KPIs (tab 5) | ✓ | | | | | | |
 
 "Own" is checked by the orders service, not only by the role: the customer is found from the token (`sub` = auth user id, linked to `orders.customers.user_id`), never from the request. A `customer_id` sent by a customer is ignored when reading and refused (403) when ordering for someone else; reading another customer's order is refused (403).
 

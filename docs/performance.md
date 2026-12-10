@@ -2,7 +2,7 @@
 
 Ce que l'on mesure, comment, quel objectif on s'est fixé et ce que la dernière mesure a donné. Toutes les valeurs viennent de mesures faites par la plateforme elle-même (journaux des jobs, tables du lake, smoke test), jamais d'estimations.
 
-Critères de la grille couverts : 25 (techniques d'intégration et de staging qui atteignent des objectifs de performance), 27 (accès rapide aux données), 28 (indicateurs qui mesurent la performance du transfert de données), 4 (tests de charge qui confirment l'intégrité et la performance des bases, section 7) et 12 (résilience aux pannes testée, section 8). Voir aussi 8 (KPIs de performance définis et suivis).
+Critères de la grille couverts : 25 (techniques d'intégration et de staging qui atteignent des objectifs de performance), 27 (accès rapide aux données), 28 (indicateurs qui mesurent la performance du transfert de données), 4 (tests de charge qui confirment l'intégrité et la performance des bases, section 7) et 12 (résilience aux pannes testée, section 8). 8 et 28 aussi pour le suivi en direct (KPIs définis une fois, suivis dans Grafana et l'onglet 5, section 9).
 
 ## 1. Les indicateurs
 
@@ -12,7 +12,7 @@ Critères de la grille couverts : 25 (techniques d'intégration et de staging qu
 | I2 | Débit par table | Lignes traitées par seconde, pour chaque extraction et chaque table de staging | `raw/postgres/_runs`, `raw/mongo/_runs`, `staging/_runs` (colonne `seconds`), journal de chaque job (`… in 1.2s (250 rows/s)`) | Suivi, pas de seuil : il sert à repérer une régression d'un lancement à l'autre | 213 lignes/s pour les clics (3 361 lignes en 15,8 s) |
 | I3 | Latence événement → Kafka | `kafka_ts - occurred_at`, moyenne et maximum par minute | `consumption/realtime_kpis` (`avg_ingest_latency_ms`, `max_ingest_latency_ms`) | < 1 s | max 0 à 2 ms |
 | I4 | Latence événement → alerte | `detected_at - at` pour chaque alerte | `consumption/alerts` (`latency_ms`) | saturation < 10 s ; pic de commandes ≈ 1 min ; panier abandonné ≈ 4 min | 0 s ; 37 à 62 s ; 262 à 278 s (médianes) |
-| I5 | Temps de réponse de l'API | Médiane et 95e centile de 20 appels à travers Kong | Smoke test ; en continu : Prometheus `http_request_duration_seconds` (Grafana, tableau « platform health », p95 par service) | médiane < 300 ms pour `/v1/dashboard/summary` | 2 ms |
+| I5 | Temps de réponse de l'API | Médiane et 95e centile de 20 appels à travers Kong | Smoke test ; en continu : Prometheus (Grafana « KPIs de performance » et onglet 5, section 9) | médiane < 300 ms pour `/v1/dashboard/summary` | 2 ms |
 | I6 | Fraîcheur | Âge de la donnée affichée : `data_as_of` / `computed_at` pour le batch, fenêtre de la minute pour le temps réel | Réponse de `/v1/dashboard/summary` ; `data/lake/tools/lake_perf.py` | batch : le dernier `make lake` ; temps réel : ≤ 10 s (déclencheur Spark) | `data_as_of` renvoyé par l'API à chaque appel |
 | I7 | Débit Kafka et retard des consommateurs | Messages par seconde par topic, retard (`lag`) par groupe | Prometheus via kafka-exporter (Grafana) | lag qui revient à 0 après un pic | suivi en direct |
 
@@ -186,3 +186,33 @@ Le smoke test arrête de vrais conteneurs pendant des commandes :
 **Panne d'une instance du service commandes.** Testée à part, sous charge et à travers Kong (arrêt propre puis plantage, `make failover`) : voir `docs/haute-disponibilite.md`.
 
 **Limite.** Si le paiement reste en panne longtemps, la commande garde son stock réservé jusqu'au retour du service. En production on ajouterait un délai maximum : passé ce délai, libérer le stock et annuler, avec remboursement si le paiement était en fait passé.
+
+## 9. Suivi en direct : onglet 5 et Grafana (critères 8 et 28)
+
+Les sections 4 et 7 mesurent la plateforme à un instant (smoke test, test de charge). Cette section décrit comment les mêmes indicateurs sont **suivis en continu**, pendant que la plateforme tourne.
+
+**Une seule définition.** Chaque KPI est une règle d'enregistrement Prometheus dans `observability/prometheus/kpis.yml`, recalculée toutes les 5 s. Trois lecteurs s'en servent, sans réécrire le calcul : le tableau Grafana « Market · KPIs de performance » (`http://localhost:3000/d/market-kpis`, rafraîchi toutes les 5 s), l'onglet 5 de l'application (`GET /v1/dashboard/performance`, rôle admin, rafraîchi toutes les 10 s) et les alertes de `alerts.yml`. Un test (`ci/tests/test_observability.py`) échoue si Grafana, l'API ou une alerte lit un KPI que `kpis.yml` ne définit pas.
+
+| KPI (onglet 5) | Règle Prometheus | Source | Objectif | Pourquoi ce seuil |
+| --- | --- | --- | --- | --- |
+| Requêtes par seconde à travers Kong | `market:gateway_requests:rate1m` | Kong (plugin prometheus) | suivi | Capacité, pas une limite |
+| Commandes passées par seconde | `market:orders_created:rate1m` | service commandes, `POST /v1/orders` en 2xx | suivi | 12/s tenues au test de charge, saturation vers 25/s sur la machine CI |
+| Messages Kafka par seconde (I7) | `market:kafka_messages:rate1m` | kafka-exporter | suivi | Débit du transfert vers Kafka |
+| Commande (Saga complet), p95 | `market:orders_latency_ms:p95_1m` | service commandes | ≤ 1 s | Même budget que `make load` |
+| Lectures des services, p95 | `market:reads_latency_ms:p95_1m` | les 6 services, `GET` | ≤ 500 ms | Même budget que `make load` |
+| Réponse à travers Kong, p95 | `market:gateway_latency_ms:p95_1m` | Kong | ≤ 1 s | Ce que le client voit, passerelle comprise |
+| Événement → Kafka, max par minute (I3) | `market:pipeline_ingest_latency_ms:max` | lake (`realtime_kpis`), via la Dashboard API | ≤ 1 s | Objectif I3 |
+| Réponses en erreur (5xx) | `market:http_errors:ratio_rate1m` | les 6 services | ≤ 1 % | Seuil de l'alerte `ServiceDegradedErrors` |
+| Retard des consommateurs Kafka (I7) | `market:kafka_lag:sum` | kafka-exporter | ≤ 1000 | Seuil de l'alerte `KafkaConsumerLagHigh` |
+| Événements en attente dans les outbox | `market:outbox_pending:sum` | services commandes, stock, paiement | suivi | Doit revenir à 0 : sinon Kafka ne reçoit plus les événements |
+| Âge de la dernière minute temps réel (I6) | `market:pipeline_freshness_seconds:max` | lake (`realtime_kpis`), via la Dashboard API | ≤ 90 s | Une minute se remplit en 60 s et le job écrit toutes les 10 s : au-delà, le flux est arrêté |
+
+Grafana montre en plus le débit et le p95 par service, les messages par topic, les refus de quota (429), le retard par groupe de consommateurs et la latence événement → alerte par type d'alerte (I4).
+
+**Les mesures du pipeline temps réel dans Prometheus.** Le job Spark streaming écrit ses latences dans le lake, pas dans Prometheus. La Dashboard API les relit à chaque collecte de Prometheus et les publie sur son `/metrics` (`app/services/pipeline_metrics.py`) : `market_pipeline_ingest_latency_ms`, `market_pipeline_events_per_minute`, `market_pipeline_last_minute_age_seconds` et `market_pipeline_alert_latency_seconds` (médiane des 20 dernières alertes de chaque type). Si MinIO ne répond pas, ces mesures disparaissent (et l'onglet 5 affiche « Pas de donnée ») sans faire échouer la collecte des autres.
+
+**Deux corrections faites en route.**
+- Les histogrammes de latence avaient les intervalles par défaut de la bibliothèque (0,1 s, 0,5 s et 1 s) : une route à 20 ms et une à 90 ms tombaient dans le même intervalle, et le p95 affiché était une interpolation sans valeur. Le kit commun utilise maintenant 14 intervalles de 5 ms à 10 s.
+- Le flux d'alertes en direct (Server-Sent Events) restait ouvert tant que le navigateur était sur la page, et chaque connexion fermée comptait comme une « requête » de plusieurs minutes dans le p95 de la Dashboard API. Les KPI de latence l'excluent.
+
+**Vérifié par le smoke test** : les 18 règles sont chargées et évaluées sans erreur, Grafana a le tableau, la route renvoie les 11 indicateurs avec du trafic mesuré, un analyste reçoit 403 ; après le test de charge, le rapport imprime les pics vus par Prometheus pendant la charge et vérifie qu'il a vu plus de 5 commandes par seconde.

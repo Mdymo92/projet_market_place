@@ -247,6 +247,18 @@ try {
 $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
 $health = Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM
 Check 'services health as admin: 7 services (2 orders instances), none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '7 0'
+# performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
+try {
+    $rules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'kpis' } | ForEach-Object { $_.rules })
+    Check 'KPI recording rules loaded and evaluated without error' ("{0} {1}" -f ($rules.Count -ge 18), (@($rules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
+} catch { Check 'KPI recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
+$gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
+Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
+# Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
+WaitFor 'gateway traffic in the KPIs' { @(((Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM).body | ConvertFrom-Json).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 } 90 | Out-Null
+$perf = Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM
+$ind = @(($perf.body | ConvertFrom-Json).indicators)
+Check 'performance KPIs as admin: 11 indicators, gateway traffic measured' ("{0} {1}" -f $ind.Count, (@($ind | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1)) '11 True'
 
 # ---------------------------------------------------------------- catalog mutations
 # At the end on purpose: the lake checks above count the 198 mice. Product 18 is in 3 seed orders.
