@@ -1,6 +1,6 @@
 {
   "uid": "market-kpis",
-  "title": "Market · KPIs de performance",
+  "title": "Clic & Frag · KPIs de performance",
   "description": "Latence, débit et santé du transfert de données, en direct. Définitions : observability/prometheus/kpis.yml ; objectifs : docs/performance.md.",
   "tags": [
     "market",

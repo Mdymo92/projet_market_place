@@ -33,7 +33,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Market</span>
+        <span className="brand">Clic &amp; Frag</span>
         <nav className="tabs" aria-label="Onglets">
           {tabs.map((t) => (
             <a key={t.id} href={`#${t.id}`} className={t.id === tab?.id ? 'tab tab-active' : 'tab'} aria-current={t.id === tab?.id ? 'page' : undefined} onClick={() => go(t.id)}>
