@@ -122,6 +122,12 @@ jobs:
           migrate payment-service payments_svc ci-payments
           psql -d market -c "SELECT (SELECT count(*) FROM orders.orders) AS orders, (SELECT count(*) FROM inventory.stock) AS stock_lines, (SELECT count(*) FROM auth.roles) AS roles"
 
+      - name: Two outbox relays (two orders-service instances) send each event once, in order
+        run: |
+          cd services/orders-service
+          OUTBOX_TEST_DATABASE_URL=postgresql+psycopg://orders_svc:ci-orders@localhost:5432/market \
+            python -m pytest -q -p no:cacheprovider tests/test_outbox_relay.py
+
       - name: Each service only sees its own schema
         run: |
           PGPASSWORD=ci-orders psql -h localhost -U orders_svc -d market -c "SELECT count(*) FROM customers"

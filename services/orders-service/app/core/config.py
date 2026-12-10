@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     saga_resume_after_s: int = 15
     saga_recovery_every_s: float = 5.0
 
+    # name of this instance (orders-1, orders-2: two run behind Kong), sent in the X-Instance header
+    instance_id: str = "orders"
+
 
 @lru_cache
 def get_settings() -> Settings:

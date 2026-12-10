@@ -54,7 +54,18 @@ def add_event(session, topic: str, key, event: dict) -> None:
 
 
 class OutboxRelay:
-    """Publish the outbox to Kafka, oldest first (keeps the order of events of one key)."""
+    """Publish the outbox to Kafka, oldest first (keeps the order of events of one key).
+
+    Several instances of a service can run (orders-service has two behind Kong): each runs a relay, but
+    only one publishes at a time. A round takes a PostgreSQL advisory lock for its transaction
+    (pg_try_advisory_xact_lock); a relay that does not get it skips the round. Two relays reading the same
+    rows would send every event twice and could interleave the events of one order. If the instance holding
+    the lock dies, PostgreSQL ends its transaction and the lock with it: the other relay takes over at its
+    next round, and rows sent but not yet marked are sent again (at least once, deduplicated on event_id).
+    """
+
+    # one lock per schema: orders, inventory and payments relays never wait for each other
+    LOCK = "SELECT pg_try_advisory_xact_lock(hashtext(current_schema() || '.outbox_relay'))"
 
     def __init__(self, engine_factory, bootstrap: str, interval_s: float = 0.5, batch_size: int = 500):
         self.engine_factory = engine_factory
@@ -63,26 +74,57 @@ class OutboxRelay:
         self.batch_size = batch_size
         self.producer = None
 
-    def _fetch(self) -> list[tuple[int, str, str, str]]:
+    def _claim(self):
+        """A connection holding the relay lock in an open transaction, or None (no event, or another relay)."""
         from sqlalchemy import text
 
-        with self.engine_factory().connect() as conn:
+        conn = self.engine_factory().connect()
+        try:
             pending = conn.execute(text("SELECT count(*) FROM outbox WHERE published_at IS NULL")).scalar()
             if OUTBOX_PENDING is not None:
                 OUTBOX_PENDING.set(pending)
-            if not pending:
-                return []
-            rows = conn.execute(
-                text("SELECT id, topic, key, value::text FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT :n"),
-                {"n": self.batch_size},
-            )
-            return [tuple(r) for r in rows]
+            if pending and conn.execute(text(self.LOCK)).scalar():
+                return conn
+            conn.rollback()
+        except Exception:
+            conn.close()
+            raise
+        conn.close()
+        return None
 
-    def _mark(self, ids: list[int]) -> None:
+    def _fetch(self, conn) -> list[tuple[int, str, str, str]]:
         from sqlalchemy import text
 
-        with self.engine_factory().begin() as conn:
-            conn.execute(text("UPDATE outbox SET published_at = now() WHERE id = ANY(:ids)"), {"ids": ids})
+        rows = conn.execute(
+            text("SELECT id, topic, key, value::text FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT :n"),
+            {"n": self.batch_size},
+        )
+        return [tuple(r) for r in rows]
+
+    def _mark(self, conn, ids: list[int]) -> None:
+        from sqlalchemy import text
+
+        conn.execute(text("UPDATE outbox SET published_at = now() WHERE id = ANY(:ids)"), {"ids": ids})
+        conn.commit()  # also releases the lock
+
+    async def publish_once(self) -> int:
+        """Send one batch; returns how many events were published (0 if another relay holds the lock)."""
+        conn = await asyncio.to_thread(self._claim)
+        if conn is None:
+            return 0
+        try:
+            rows = await asyncio.to_thread(self._fetch, conn)
+            if rows:
+                if self.producer is None:
+                    await self._connect()
+                futures = [
+                    await self.producer.send(topic, value.encode(), key=key.encode()) for _, topic, key, value in rows
+                ]
+                await asyncio.gather(*futures)  # every event acknowledged by Kafka before it is marked
+                await asyncio.to_thread(self._mark, conn, [row[0] for row in rows])
+            return len(rows)
+        finally:
+            await asyncio.to_thread(conn.close)  # rolls back (and unlocks) if the round failed
 
     async def _connect(self) -> None:
         from aiokafka import AIOKafkaProducer
@@ -91,18 +133,6 @@ class OutboxRelay:
         await producer.start()
         self.producer = producer
         log.info("outbox relay connected to kafka %s", self.bootstrap)
-
-    async def publish_once(self) -> int:
-        """Send one batch; returns how many events were published."""
-        rows = await asyncio.to_thread(self._fetch)
-        if not rows:
-            return 0
-        if self.producer is None:
-            await self._connect()
-        futures = [await self.producer.send(topic, value.encode(), key=key.encode()) for _, topic, key, value in rows]
-        await asyncio.gather(*futures)  # every event acknowledged by Kafka before it is marked
-        await asyncio.to_thread(self._mark, [row[0] for row in rows])
-        return len(rows)
 
     async def run(self) -> None:
         while True:

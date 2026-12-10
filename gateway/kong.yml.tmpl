@@ -34,6 +34,30 @@ plugins:
       headers: ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"]
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
+# Orders-service runs as two containers. Kong balances the calls between them (round robin) and checks them:
+#  - active: GET /health on each instance every 2 s; 2 failures (refused, timeout or bad status) take it out
+#    of the rotation, 2 successes put it back;
+#  - passive: a connection refused or a timeout on a real call takes it out at once, without waiting for
+#    the next probe. HTTP 5xx answers do not count: a 503 means a dependency of the Saga is down
+#    (payment, stock), and the other instance would answer the same.
+upstreams:
+  - name: orders-upstream
+    algorithm: round-robin
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        timeout: 1
+        healthy: { interval: 2, successes: 2 }
+        unhealthy: { interval: 2, http_failures: 2, tcp_failures: 2, timeouts: 2 }
+      passive:
+        type: http
+        healthy: { successes: 1 }        # Kong requires a positive value; only the probes bring an instance back
+        unhealthy: { http_failures: 0, tcp_failures: 1, timeouts: 1 }
+    targets:   # fixed IPs of orders-service and orders-service-2 (docker-compose.yml: why not their names)
+      - target: 10.213.200.11:8000
+      - target: 10.213.200.12:8000
+
 services:
   # ---- public: login, refresh, customer sign-up
   - name: auth-public
@@ -62,8 +86,14 @@ services:
       - name: rate-limiting
         config: { minute: 600, policy: local }
 
+  # two instances behind the upstream below (high availability, docs/haute-disponibilite.md)
   - name: orders
-    url: http://orders-service:8000
+    host: orders-upstream
+    port: 8000
+    protocol: http
+    connect_timeout: 2000   # a stopped instance must not hold a call 60 s (default): fail fast, try the other
+    retries: 3              # connection refused or timed out -> next instance (Kong never resends a POST
+                            # once the request reached a service; the Idempotency-Key covers the client retry)
     routes:
       - name: orders
         paths: ["/v1/orders"]

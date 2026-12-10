@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load test smoke lint fmt ui ui-test backup restore
+.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -57,6 +57,9 @@ black-friday: ## Demo: 90 s of black friday traffic (x10), the streaming job rai
 
 load: ## Load test of the order Saga (k6, 60 s), then the integrity checks in PostgreSQL (see docs/performance.md)
 	bash ci/load/run.sh
+
+failover: ## High availability: orders through Kong while an orders instance is stopped, then killed (docs/haute-disponibilite.md)
+	bash ci/load/failover.sh
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh

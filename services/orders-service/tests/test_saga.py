@@ -129,3 +129,9 @@ def test_order_events_follow_the_contract(saga):
     assert len(saga.repo.events) == 6
     for event in saga.repo.events:
         jsonschema.validate(event, ORDER_CONTRACT)
+
+
+def test_every_answer_names_the_instance(client):
+    """Two instances run behind Kong: the X-Instance header says which one answered (failover test)."""
+    resp = client.get("/health")
+    assert resp.headers["X-Instance"] == "orders"
