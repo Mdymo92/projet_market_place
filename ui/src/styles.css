@@ -1163,3 +1163,330 @@ textarea:focus {
   color: var(--accent);
   letter-spacing: 0.08em;
 }
+
+/* ---------- tab 3: product cards ---------- */
+.chips,
+.view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+button.chip {
+  clip-path: none;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+button.chip:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+button.chip.chip-on {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
+}
+.catalog-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .catalog-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.product-sheet {
+  position: sticky;
+  top: 4.5rem;
+}
+.pgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+button.pcard {
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  text-align: left;
+  font-weight: 400;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+button.pcard:not(:disabled):hover {
+  filter: none;
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+button.pcard.pcard-on {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 1px var(--accent-strong), 0 0 22px var(--accent-soft);
+}
+.pcard-archived .pcard-name,
+.pcard-archived .pcard-price {
+  opacity: 0.6;
+}
+.pcard-visual {
+  position: relative;
+  display: block;
+  background:
+    linear-gradient(transparent 0 calc(100% - 1px), var(--border) 0),
+    radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--surface) 40%, transparent), transparent 70%),
+    var(--surface);
+  padding: 0.6rem 0.4rem 0.2rem;
+}
+.mouse-visual {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 120px;
+}
+.mouse-shell-a {
+  stop-color: color-mix(in srgb, var(--text) 22%, var(--surface));
+}
+.mouse-shell-b {
+  stop-color: color-mix(in srgb, var(--text) 6%, var(--bg));
+}
+.mouse-body {
+  stroke: color-mix(in srgb, var(--text) 35%, transparent);
+  stroke-width: 1.5;
+}
+.mouse-line {
+  stroke: color-mix(in srgb, var(--text) 30%, transparent);
+  stroke-width: 1.5;
+  fill: none;
+}
+.mouse-cable {
+  stroke: color-mix(in srgb, var(--text) 35%, transparent);
+  stroke-width: 2;
+  fill: none;
+}
+.mouse-waves {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.mouse-dimmed {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.pcard-flags {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.pcard-flags .badge {
+  margin: 0;
+}
+.flag {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.12rem 0.4rem;
+  background: color-mix(in srgb, var(--series-3) 18%, var(--surface));
+  color: var(--series-3);
+  border: 1px solid color-mix(in srgb, var(--series-3) 40%, transparent);
+}
+.flag-accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.pcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem 0.75rem;
+  flex: 1;
+}
+.pcard-brand {
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+.pcard-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.pcard-specs {
+  font-size: 0.78rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.pcard-foot {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.pcard-price {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* stock badge */
+.stock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.stock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.stock-ok .stock-dot {
+  background: var(--good);
+  box-shadow: 0 0 6px var(--good);
+}
+.stock-low {
+  color: var(--warning);
+}
+.stock-low .stock-dot {
+  background: var(--warning);
+}
+.stock-out {
+  color: var(--critical);
+}
+.stock-out .stock-dot {
+  background: var(--critical);
+}
+.stock-count {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* product sheet */
+.sheet-hero {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  gap: 0.8rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 0.6rem 0.9rem;
+}
+.sheet-hero .mouse-visual {
+  max-height: 150px;
+}
+.sheet-buy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.sheet-price {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.sheet-desc {
+  margin: 0;
+  color: var(--text-2);
+}
+.gauges {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.gauge-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.gauge-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.gauge-value {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+.gauge-track {
+  height: 6px;
+  margin-top: 0.25rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.gauge-bar {
+  height: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-strong) 40%, transparent), var(--accent-strong));
+  box-shadow: 0 0 8px var(--accent-soft);
+}
+.gauge-hint {
+  font-size: 0.7rem;
+  color: var(--text-2);
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+.facts div {
+  border-left: 2px solid var(--border);
+  padding-left: 0.6rem;
+}
+.facts dt {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.facts dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.9rem;
+}
+.tag-accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.sheet-link {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.raw-doc summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.raw-doc[open] summary {
+  margin-bottom: 0.4rem;
+}
