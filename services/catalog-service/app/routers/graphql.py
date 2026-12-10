@@ -3,7 +3,8 @@
 Catalog reads are public (teacher's note: customers browse before logging in). Kong lets a request without a
 token through as "anonymous"; a token, when sent, must be valid (else 401). Each resolver checks the role
 (read: everyone including anonymous, write: admin, catalog_manager). Visitors and customers see active products only.
-Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, NOT_IMPLEMENTED.
+Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, BAD_USER_INPUT,
+DEPENDENCY_UNAVAILABLE (stock, orders or auth service down during a create or a delete).
 """
 
 from pathlib import Path
@@ -54,11 +55,25 @@ def _shop_view(info) -> bool:
     return set(info.context["principal"].roles) <= {ANONYMOUS, CUSTOMER}
 
 
+CODES = {"invalid_request": "BAD_USER_INPUT"}  # the GraphQL name of the contract, else the REST code in capitals
+
+
+def _error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.detail, extensions={"code": CODES.get(exc.code, exc.code.upper())})
+
+
 def _run(fn, *args):
     try:
         return fn(*args)
     except AppError as exc:
-        raise GraphQLError(exc.detail, extensions={"code": exc.code.upper()}) from exc
+        raise _error(exc) from exc
+
+
+async def _run_async(fn, *args):
+    try:
+        return await fn(*args)
+    except AppError as exc:
+        raise _error(exc) from exc
 
 
 @query.field("products")
@@ -80,9 +95,9 @@ def resolve_categories(_, info):
 
 
 @mutation.field("createProduct")
-def resolve_create(_, info, input):
+async def resolve_create(_, info, input):
     _check(info, "catalog:write")
-    return _run(_service().create_product, input)
+    return await _run_async(_service().create_product, input)
 
 
 @mutation.field("updateProduct")
@@ -98,9 +113,9 @@ def resolve_archive(_, info, productId):
 
 
 @mutation.field("deleteProduct")
-def resolve_delete(_, info, productId):
+async def resolve_delete(_, info, productId):
     _check(info, "catalog:write")
-    return _run(_service().delete_product, productId)
+    return await _run_async(_service().delete_product, productId)
 
 
 schema = make_executable_schema(load_schema_from_path(str(SCHEMA_PATH)), query, mutation, json_scalar, datetime_scalar)
