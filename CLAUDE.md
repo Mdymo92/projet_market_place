@@ -51,7 +51,7 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 
 - Tokens live 15 minutes: long scripts log in again (see `login()` in `ci/smoke-test.sh`).
 - Kong re-resolves service names every 5 s (`KONG_DNS_VALID_TTL`): a recreated container gets a new IP.
-- Kong reaches the two orders-service instances by fixed IP (10.213.200.11 and .12, network `market` 10.213.0.0/16), not by name: Kong 3.7 retries a failed DNS name only every 30 s. An existing stack needs `docker compose down` once to get the new subnet.
+- Kong reaches the two orders-service instances by fixed IP (10.213.200.11 and .12, network `market` 10.213.0.0/16), not by name: Kong 3.7 retries a failed DNS name only every 30 s. An existing stack needs `make down` once (or `docker compose --profile data --profile obs --profile ui --profile load down --remove-orphans` on Windows: every profile, else the data/obs/ui containers keep the old network and Kafka fails with `UnknownHostException: kafka`).
 - Kong runs 2 workers (`KONG_NGINX_WORKER_PROCESSES`): one per CPU did not fit in its 384 MB on a many-core laptop (workers killed by signal 9, empty replies).
 - `minio/minio` images left Docker Hub: MinIO is `cgr.dev/chainguard/minio`, buckets are made by `data/lake/tools` (ADR-004).
 - The generator only sends clicks and shipments; order, payment and stock events come from the services (Saga), through an outbox table per service (`app/core/events.py`): write the event with `add_event()` in the same transaction as the change, never send to Kafka from a request.

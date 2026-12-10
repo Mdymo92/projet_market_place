@@ -51,7 +51,7 @@ Le rapport affiche aussi ce que Kong voit de chaque instance juste après chaque
 
 À compléter avec le premier passage du smoke test sur GitHub Actions et un passage sur le portable (`bash ci/load/failover.sh`) : commandes payées / refusées, renvois absorbés, p95, intégrité.
 
-**Après avoir récupéré cette version**, une stack déjà lancée doit faire une fois `docker compose down` (sans `-v` : les données restent) puis `up -d --build`, pour que Docker recrée le réseau avec son sous-réseau fixe.
+**Après avoir récupéré cette version**, une stack déjà lancée doit faire une fois `make down`, ou sous Windows `docker compose --profile data --profile obs --profile ui --profile load down --remove-orphans` (tous les profils, sans `-v` : les données restent ; avec un simple `docker compose down`, les conteneurs des profils data, obs et ui gardent l'ancien réseau et Kafka ne trouve plus son propre nom, `UnknownHostException: kafka`), puis `up -d --build`, pour que Docker recrée le réseau avec son sous-réseau fixe.
 
 ## 5. Limites
 
