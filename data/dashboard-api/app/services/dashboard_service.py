@@ -9,6 +9,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -24,8 +25,10 @@ from app.repositories.lake_repository import LakeRepository
 from app.schemas.dashboard import (
     Alert,
     HourPoint,
+    Indicator,
     LowStockLine,
     MinuteKpis,
+    Performance,
     ServiceHealth,
     Summary,
     TopProduct,
@@ -36,6 +39,66 @@ DOWN_ERRORS = (CircuitOpen, httpx.HTTPError)
 DEGRADED_ERROR_RATE = 0.05  # more than 5 % of answers in 5xx
 DEGRADED_P95_MS = 1000.0
 KEEP_ALIVE_S = 15.0
+
+
+@dataclass(frozen=True)
+class KpiDefinition:
+    """One performance KPI of tab 5: a recording rule of observability/prometheus/kpis.yml and its objective."""
+
+    id: str
+    label: str
+    group: str  # throughput, latency, health
+    unit: str  # per_s, ms, s, count, ratio
+    expr: str
+    objective: float | None = None  # highest value allowed; None = followed without a threshold
+
+
+# Objectives and their reasons: docs/performance.md, section "Suivi en direct".
+PERFORMANCE_KPIS = [
+    KpiDefinition(
+        "gateway_rps", "Requêtes par seconde à travers Kong", "throughput", "per_s", "market:gateway_requests:rate1m"
+    ),
+    KpiDefinition(
+        "orders_per_s", "Commandes passées par seconde", "throughput", "per_s", "market:orders_created:rate1m"
+    ),
+    KpiDefinition(
+        "kafka_msgs_per_s", "Messages Kafka par seconde", "throughput", "per_s", "market:kafka_messages:rate1m"
+    ),
+    KpiDefinition(
+        "orders_p95_ms", "Commande (Saga complet), p95", "latency", "ms", "market:orders_latency_ms:p95_1m", 1000
+    ),
+    KpiDefinition("reads_p95_ms", "Lectures des services, p95", "latency", "ms", "market:reads_latency_ms:p95_1m", 500),
+    KpiDefinition(
+        "gateway_p95_ms", "Réponse à travers Kong, p95", "latency", "ms", "market:gateway_latency_ms:p95_1m", 1000
+    ),
+    KpiDefinition(
+        "ingest_latency_ms",
+        "Événement → Kafka, max par minute",
+        "latency",
+        "ms",
+        "market:pipeline_ingest_latency_ms:max",
+        1000,
+    ),
+    KpiDefinition(
+        "error_ratio", "Réponses en erreur (5xx)", "health", "ratio", "market:http_errors:ratio_rate1m", 0.01
+    ),
+    KpiDefinition("kafka_lag", "Retard des consommateurs Kafka", "health", "count", "market:kafka_lag:sum", 1000),
+    KpiDefinition(
+        "outbox_pending", "Événements en attente dans les outbox", "health", "count", "market:outbox_pending:sum"
+    ),
+    KpiDefinition(
+        "stream_freshness_s",
+        "Âge de la dernière minute temps réel",
+        "health",
+        "s",
+        "market:pipeline_freshness_seconds:max",
+        90,
+    ),
+]
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 4 if abs(value) < 1 else 1)
 
 
 def wall_clock(ts: datetime) -> datetime:
@@ -168,14 +231,14 @@ class DashboardService:
 
     async def services_health(self) -> list[ServiceHealth]:
         try:
-            up, rps, errors, p95 = [await self.prometheus.instant(q) for q in ("up", "rps", "errors", "p95")]
+            up, rps, errors, p95 = [await self.prometheus.instant(q) for q in ("up", "rps", "error_ratio", "p95_ms")]
         except DOWN_ERRORS as exc:
             raise DependencyUnavailable("prometheus unavailable, retry later") from exc
         out = []
         for instance in get_settings().services:
             rate = rps.get(instance)
-            error_rate = (errors.get(instance, 0.0) / rate) if rate else None
-            p95_ms = p95[instance] * 1000 if instance in p95 else None
+            error_rate = errors.get(instance, 0.0) if rate else None
+            p95_ms = p95.get(instance)
             if up.get(instance, 0.0) < 1:
                 status = "down"
             elif (error_rate or 0) > DEGRADED_ERROR_RATE or (p95_ms or 0) > DEGRADED_P95_MS:
@@ -192,6 +255,38 @@ class DashboardService:
                 )
             )
         return out
+
+    async def performance(self, minutes: int) -> Performance:
+        """The KPIs of PERFORMANCE_KPIS over the last `minutes`, on one time grid (about 120 points)."""
+        step = max(15, minutes * 60 // 120)
+        end = int(self.now().timestamp())  # the last point is now: the value shown is the current one
+        start = end - minutes * 60
+        grid = list(range(start, end + 1, step))
+        as_dt = [datetime.fromtimestamp(t, timezone.utc) for t in grid]  # noqa: UP017
+        try:
+            ranges = await asyncio.gather(
+                *(self.prometheus.range(k.expr, as_dt[0], as_dt[-1], step) for k in PERFORMANCE_KPIS)
+            )
+        except DOWN_ERRORS as exc:
+            raise DependencyUnavailable("prometheus unavailable, retry later") from exc
+        indicators = []
+        for kpi, points in zip(PERFORMANCE_KPIS, ranges, strict=True):
+            values = [_round(points.get(t)) for t in grid]
+            value = values[-1]
+            ok = None if kpi.objective is None or value is None else value <= kpi.objective
+            indicators.append(
+                Indicator(
+                    id=kpi.id,
+                    label=kpi.label,
+                    group=kpi.group,
+                    unit=kpi.unit,
+                    objective=kpi.objective,
+                    value=value,
+                    ok=ok,
+                    values=values,
+                )
+            )
+        return Performance(minutes=minutes, step_s=step, times=as_dt, indicators=indicators)
 
     # ------------------------------------------------------------ streaming (spark-alerts)
 

@@ -326,6 +326,14 @@ check "all service targets up" "$DOWN" 0
 # tab 5 reads the same Prometheus through the Dashboard API (admin only)
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 check "services health as admin: 7 services (2 orders instances), none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "7 [True]"
+# performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
+curl -s --max-time 15 http://localhost:9090/api/v1/rules > /tmp/smoke_rules
+check "KPI recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="kpis"];r=g[0]["rules"] if g else [];print(len(r) >= 18, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
+check "Grafana has the KPI dashboard" "$(curl -s -o /dev/null -w '%{http_code}' -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/market-kpis)" 200
+# Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
+wait_for "gateway traffic in the KPIs" 90 bash -c "curl -s -H '$ADM' '$GW/v1/dashboard/performance?minutes=5' | python3 -c 'import json,sys;sys.exit(0 if any(i[\"id\"]==\"gateway_rps\" and (i[\"value\"] or 0) > 0 for i in json.load(sys.stdin)[\"indicators\"]) else 1)'"
+check "performance KPIs as admin: 11 indicators, gateway traffic measured" "$(code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"))["indicators"];print(len(r), any(i["id"]=="gateway_rps" and (i["value"] or 0) > 0 for i in r))' 2>/dev/null)" "11 True"
+check "performance KPIs as analyst -> 403" "$(code GET $GW/v1/dashboard/performance "$A")" 403
 
 # ---------------------------------------------------------------- 4. Saga, load, failures
 # After the lake checks on purpose: they count the 60 seed orders.
@@ -370,6 +378,17 @@ log "load test took $((SECONDS - T)) s"
 check "k6 thresholds met (p95, errors, sold out, gateway quota)" "$(echo "$LOAD" | grep -oE 'k6 exit code: [0-9]+')" "k6 exit code: 0"
 check "integrity after the load test: 0 violations" "$(echo "$LOAD" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
 check "load test passed" "$LOAD_RC" 0
+# the same load seen live by Prometheus (tab 5 and Grafana): peaks of the last 5 minutes
+ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
+code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null
+python3 - <<'EOF' 2>/dev/null | tee -a "$REPORT"
+import json
+for i in json.load(open("/tmp/smoke_body"))["indicators"]:
+    known = [v for v in i["values"] if v is not None]
+    peak = max(known) if known else None
+    print(f'live KPI {i["id"]:<20} peak {peak!s:>10} {i["unit"]:<6} objective {i["objective"]}')
+EOF
+check "Prometheus saw the load: more than 5 orders/s at the peak" "$(python3 -c 'import json;r={i["id"]:i for i in json.load(open("/tmp/smoke_body"))["indicators"]};print(max(v or 0 for v in r["orders_per_s"]["values"]) > 5)' 2>/dev/null)" True
 # the KPI query of spark-alerts runs 1 to 3 min behind on the CI runner (see the order_spike latency above):
 # the alert came 84 s after the load test in a passing run, so 120 s was too tight
 wait_for "payment_failure alert" 300 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure" || {
