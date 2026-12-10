@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError, login } from '../api'
+import { LogoMark } from '../components/Logo'
 
 export function Login() {
   const [email, setEmail] = useState('')
@@ -26,8 +27,13 @@ export function Login() {
   return (
     <main className="login">
       <form className="login-card" onSubmit={submit}>
-        <h1>Clic &amp; Frag</h1>
-        <p className="muted">La boutique de souris gaming, côté données</p>
+        <div className="login-brand">
+          <LogoMark size={56} />
+          <h1 className="logo-word">
+            Clic <span className="logo-amp">&amp;</span> Frag
+          </h1>
+          <p className="muted">La boutique de souris gaming, côté données</p>
+        </div>
         <label>
           Email
           <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
