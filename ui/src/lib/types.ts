@@ -100,3 +100,69 @@ export interface Alert {
   detected_at?: string | null
   latency_ms?: number | null
 }
+
+// contracts/openapi/orders.yaml
+export const ORDER_STATUSES = ['pending', 'paid', 'preparing', 'payment_failed', 'delivered', 'cancelled'] as const
+export type OrderStatus = (typeof ORDER_STATUSES)[number]
+
+export interface Order {
+  id: number
+  reference: string
+  customer_id: number
+  customer_name?: string | null
+  status: OrderStatus
+  total_cents: number
+  created_at: string
+}
+
+export interface OrderItem {
+  product_id: number
+  quantity: number
+  unit_price_cents: number
+}
+
+export type SagaStepName = 'reserve_stock' | 'pay' | 'release_stock' | 'confirm'
+export type SagaOutcome = 'ok' | 'failed' | 'compensated'
+
+export interface SagaStep {
+  step: SagaStepName
+  outcome: SagaOutcome
+  detail?: string | null
+  at: string
+}
+
+export interface OrderDetail extends Order {
+  items: OrderItem[]
+  saga: SagaStep[]
+}
+
+// contracts/graphql/schema.graphql
+export type ProductStatus = 'active' | 'inactive'
+
+export interface Product {
+  productId: number
+  name: string
+  category: string
+  priceCents: number
+  status: ProductStatus
+  tags: string[]
+  description?: string | null
+  attributes?: Record<string, unknown> | null
+  stock?: number | null
+  indexedAt?: string | null
+}
+
+export interface ProductPage {
+  items: Product[]
+  total: number
+}
+
+export interface ProductInput {
+  name: string
+  category: string
+  priceCents: number
+  status: ProductStatus
+  tags: string[]
+  description: string | null
+  attributes: Record<string, unknown> | null
+}

@@ -104,7 +104,8 @@ Inside each Python service:
 | Data catalog: one sheet per lake table, in French (`data/lake/catalogue/`) | done, checked by `ci/tests/test_data_catalog.py` |
 | Data quality: rules per table, objectives, report built from the lake (`docs/qualite-donnees.md`, `data/lake/tools/lake_quality.py`, smoke test sends bad messages on purpose) | done, checked by the smoke test |
 | UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
-| UI tabs 2, 3, 5 | TODO |
+| UI tab 2 (orders, Saga trace of each order, new order) and tab 3 (catalog search, product sheet, create / edit / archive / delete form) | done, unit tested (`make ui-test`); catalog writes wait for the catalog mutations |
+| UI tab 5 | TODO |
 
 ## Tests
 

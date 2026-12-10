@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react'
 import { logout } from './api'
 import { ROLE_LABELS, tabsFor, type TabId } from './lib/rbac'
 import { useSession } from './lib/session'
+import { Catalogue } from './pages/Catalogue'
 import { Login } from './pages/Login'
 import { Logistics } from './pages/Logistics'
+import { Orders } from './pages/Orders'
 import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
 
@@ -50,8 +52,10 @@ export default function App() {
       <main className="content">
         {!tab && <p className="notice notice-forbidden">Votre rôle n'a accès à aucun onglet.</p>}
         {tab?.id === 'overview' && <Overview roles={session.roles} />}
+        {tab?.id === 'orders' && <Orders roles={session.roles} />}
+        {tab?.id === 'catalog' && <Catalogue roles={session.roles} />}
         {tab?.id === 'logistics' && <Logistics />}
-        {tab && tab.id !== 'overview' && tab.id !== 'logistics' && <Placeholder tab={tab} />}
+        {tab?.id === 'observability' && <Placeholder tab={tab} />}
       </main>
     </div>
   )

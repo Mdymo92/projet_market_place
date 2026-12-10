@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ApiError } from '../api'
+import { ApiError, GraphqlError } from '../api'
 
 interface PanelProps {
   title: string
@@ -36,8 +36,13 @@ export function Panel({ title, subtitle, actions, error, loading, empty, emptyTe
 
 export function ErrorText({ error }: { error: Error }) {
   const status = error instanceof ApiError ? error.status : 0
+  const code = error instanceof GraphqlError ? error.code : undefined
   const text =
-    status === 403
+    code === 'NOT_IMPLEMENTED'
+      ? `Pas encore disponible dans le service catalogue (${error.message}).`
+      : code && status !== 403
+        ? `${code} : ${error.message}`
+        : status === 403
       ? "Votre rôle ne permet pas de voir ces données."
       : status === 503
         ? 'Service momentanément indisponible, nouvel essai automatique.'

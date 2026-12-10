@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { formatDuration, ordersPath, sagaDurationMs, sagaStages } from './orders'
+import type { OrderStatus, SagaStep } from './types'
+
+const at = (s: number) => new Date(Date.UTC(2026, 11, 6, 12, 0, s)).toISOString()
+const step = (name: SagaStep['step'], outcome: SagaStep['outcome'], s = 1): SagaStep => ({ step: name, outcome, detail: null, at: at(s) })
+const states = (status: OrderStatus, saga: SagaStep[]) => sagaStages({ status, saga }).map((s) => `${s.step}:${s.state}`)
+
+describe('sagaStages', () => {
+  it('paid order: three steps ok, no compensation', () => {
+    expect(states('paid', [step('reserve_stock', 'ok'), step('pay', 'ok'), step('confirm', 'ok')])).toEqual([
+      'reserve_stock:ok',
+      'pay:ok',
+      'confirm:ok',
+    ])
+  })
+
+  it('payment refused: stock released, never confirmed', () => {
+    expect(states('payment_failed', [step('reserve_stock', 'ok'), step('pay', 'failed'), step('release_stock', 'compensated')])).toEqual([
+      'reserve_stock:ok',
+      'pay:failed',
+      'release_stock:compensated',
+      'confirm:skipped',
+    ])
+  })
+
+  it('not enough stock: cancelled at the first step', () => {
+    expect(states('cancelled', [step('reserve_stock', 'failed')])).toEqual(['reserve_stock:failed', 'pay:skipped', 'confirm:skipped'])
+  })
+
+  it('payment service down: the order waits and will be resumed', () => {
+    expect(states('pending', [step('reserve_stock', 'ok'), step('pay', 'failed')])).toEqual(['reserve_stock:ok', 'pay:retrying', 'confirm:todo'])
+  })
+
+  it('resumed Saga: the last outcome of a step wins, every line is kept', () => {
+    const stages = sagaStages({ status: 'paid', saga: [step('reserve_stock', 'ok'), step('pay', 'failed', 2), step('pay', 'ok', 20), step('confirm', 'ok', 21)] })
+    expect(stages[1]).toMatchObject({ step: 'pay', state: 'ok' })
+    expect(stages[1].entries).toHaveLength(2)
+  })
+})
+
+describe('saga duration', () => {
+  it('from the order to its last step', () => {
+    expect(sagaDurationMs({ created_at: at(0), saga: [step('reserve_stock', 'ok', 1), step('confirm', 'ok', 3)] })).toBe(3000)
+    expect(sagaDurationMs({ created_at: at(0), saga: [] })).toBeNull()
+  })
+  it('formats ms, s and min', () => {
+    expect(formatDuration(240)).toBe('240 ms')
+    expect(formatDuration(1500)).toBe('1,5 s')
+    expect(formatDuration(75_000)).toBe('1 min 15 s')
+  })
+})
+
+describe('ordersPath', () => {
+  it('keeps only the filters set, and a numeric customer id', () => {
+    expect(ordersPath({ status: '', customerId: '' }, 50)).toBe('/v1/orders?limit=50')
+    expect(ordersPath({ status: 'paid', customerId: ' 36 ' }, 20, '2026-12-06T10:00:00Z')).toBe(
+      '/v1/orders?limit=20&status=paid&customer_id=36&before=2026-12-06T10%3A00%3A00Z',
+    )
+    expect(ordersPath({ status: '', customerId: 'abc' }, 50)).toBe('/v1/orders?limit=50')
+  })
+})
