@@ -8,6 +8,7 @@ Le service commandes porte le Saga (prix, réservation du stock, paiement, confi
 | --- | --- | --- |
 | `orders-service` et `orders-service-2` | `docker-compose.yml` | Même image, même base. La deuxième démarre quand la première est saine : une seule joue les migrations Alembic et les données de démo. Chaque instance signe ses réponses (en-tête `X-Instance: orders-1` ou `orders-2`) et ses traces (`service.instance.id`). |
 | Upstream `orders-upstream` | `gateway/kong.yml.tmpl` | Kong répartit les appels à tour de rôle (round robin) entre les deux cibles. |
+| Adresses fixes | `docker-compose.yml` (réseau `market` en 10.213.0.0/16) | Les cibles de l'upstream sont les IP fixes des deux instances (10.213.200.11 et .12), pas leurs noms. Un conteneur arrêté disparaît du DNS de Docker, et Kong 3.7 ne redemande un nom en échec que toutes les 30 s (`REQUERY_INTERVAL`, codé en dur) : dans le smoke test, une instance redémarrée est restée hors rotation plus de 40 s, et tuer l'autre pendant ce temps a laissé Kong sans instance (47 commandes en échec). Avec une IP, seules les sondes décident : l'instance revient dès que `/health` répond. |
 | Health checks actifs | idem | `GET /health` sur chaque instance toutes les 2 s. 2 échecs (refus, délai de 1 s dépassé, mauvais statut) la sortent de la rotation, 2 succès l'y remettent. |
 | Health checks passifs | idem | Une connexion refusée ou un délai dépassé sur un vrai appel la sortent tout de suite, sans attendre la sonde. Les réponses 5xx ne comptent pas : un 503 veut dire qu'une dépendance du Saga (paiement, stock) est en panne, et l'autre instance répondrait la même chose. |
 | `connect_timeout: 2000`, `retries: 3` | service `orders` de Kong | Une instance arrêtée ne bloque pas un appel 60 s (valeur par défaut) : Kong abandonne en 2 s et essaie l'autre. |
@@ -40,6 +41,7 @@ Le client se comporte comme une application soigneuse : sans réponse, ou sur 50
 **Règles pour réussir :**
 - aucune commande ni lecture sans réponse finale (`failed_after_retries == 0`) ;
 - les deux instances ont répondu (`answers_by_instance{instance:orders-1}` et `orders-2` > 0) ;
+- l'instance arrêtée est revenue dans la rotation (18 s au plus après son redémarrage) avant que l'autre soit tuée ; sinon le script ne tue pas la seconde et échoue ;
 - les deux instances sont de nouveau `HEALTHY` pour Kong à la fin (API d'admin, `/upstreams/orders-upstream/health`) ;
 - les 11 règles d'intégrité de `ci/load/integrity.sql` à 0 : aucune commande restée `pending`, aucun double paiement, stock jamais négatif ni survendu, un `order_created` et un événement final par commande, outbox vide.
 
@@ -49,7 +51,11 @@ Le rapport affiche aussi ce que Kong voit de chaque instance juste après chaque
 
 À compléter avec le premier passage du smoke test sur GitHub Actions et un passage sur le portable (`bash ci/load/failover.sh`) : commandes payées / refusées, renvois absorbés, p95, intégrité.
 
+**Après avoir récupéré cette version**, une stack déjà lancée doit faire une fois `docker compose down` (sans `-v` : les données restent) puis `up -d --build`, pour que Docker recrée le réseau avec son sous-réseau fixe.
+
 ## 5. Limites
+
+- **Adresses fixes.** Elles remplacent ici un service discovery, que Docker Compose ne fournit pas pour un upstream Kong. Si le sous-réseau 10.213.0.0/16 est déjà pris sur une machine (VPN), on le change dans `docker-compose.yml` et dans `gateway/kong.yml.tmpl`. Sur Kubernetes, l'upstream pointerait vers le Service, et l'état des pods viendrait des readiness probes.
 
 - **Le reste n'est pas répliqué.** PostgreSQL, Kafka, MinIO et Kong lui-même ont un seul nœud (voir `docs/architecture/justification.md`, « Un seul nœud »). Le test montre la bascule d'un service sans état, pas d'une base. En production : PostgreSQL avec un réplica en streaming et bascule automatique (Patroni), 3 brokers Kafka avec `min.insync.replicas=2`, deux nœuds Kong derrière un répartiteur.
 - **Un plantage coupe les appels en cours.** Kong ne renvoie jamais seul un POST déjà transmis à une instance (il pourrait créer une commande deux fois) : c'est au client de le renvoyer avec la même clé, et c'est pour cela que la clé est obligatoire. Un arrêt propre, lui, ne coupe rien.

@@ -190,6 +190,11 @@ services:
       CATALOG_URL: http://catalog-service:8000
       STOCK_URL: http://stock-service:8000
       PAYMENT_URL: http://payment-service:8000
+    # fixed address: Kong's upstream targets are IPs, not names. A stopped container leaves Docker's DNS,
+    # and Kong 3.7 asks again for a failed name only every 30 s (REQUERY_INTERVAL, not configurable):
+    # a restarted instance stayed out of the rotation 20 to 45 s. With an IP, the health checks alone decide.
+    networks:
+      market: { ipv4_address: 10.213.200.11 }
 
   # second instance: starts once the first is healthy, so only one runs the migrations and the demo seed
   orders-service-2:
@@ -201,6 +206,8 @@ services:
       <<: *orders-env
       OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-2
       INSTANCE_ID: orders-2
+    networks:
+      market: { ipv4_address: 10.213.200.12 }
 
   stock-service:
     <<: *service
@@ -474,7 +481,14 @@ services:
     networks: [market]
 
 networks:
-  market: {}
+  market:
+    # fixed subnet for the two fixed orders-service addresses (10.213.200.x, outside the range given to
+    # the other containers). After pulling this change, an existing stack needs `docker compose down` once
+    # (volumes kept) so that the network is created again with this subnet.
+    ipam:
+      config:
+        - subnet: 10.213.0.0/16
+          ip_range: 10.213.0.0/17
 
 volumes:
   pg-data:

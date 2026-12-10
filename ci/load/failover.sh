@@ -19,13 +19,15 @@ HOT=42
 mkdir -p ci/load/results
 log() { echo "[$(date +%T)] $*"; }
 
-# what Kong thinks of each instance: "orders-service:8000=HEALTHY orders-service-2:8000=UNHEALTHY"
+# what Kong thinks of each instance: "orders-1=HEALTHY orders-2=UNHEALTHY"
+# (targets are the fixed IPs of docker-compose.yml, shown here by instance name)
 health() {
   curl -s "$ADMIN/upstreams/orders-upstream/health" | python3 -c '
 import json, sys
-print(" ".join("%s=%s" % (t["target"], t["health"]) for t in sorted(json.load(sys.stdin)["data"], key=lambda t: t["target"])))' 2>&1
+names = {"10.213.200.11:8000": "orders-1", "10.213.200.12:8000": "orders-2"}
+print(" ".join(sorted("%s=%s" % (names.get(t["target"], t["target"]), t["health"]) for t in json.load(sys.stdin)["data"])))' 2>&1
 }
-both_healthy() { [ "$(health)" = "orders-service-2:8000=HEALTHY orders-service:8000=HEALTHY" ]; }
+both_healthy() { [ "$(health)" = "orders-1=HEALTHY orders-2=HEALTHY" ]; }
 wait_healthy() {  # $1 = max seconds
   for _ in $(seq "$1"); do both_healthy && return 0; sleep 1; done
   return 1
@@ -51,13 +53,17 @@ docker compose stop orders-service > /dev/null 2>&1
 at 26; log "t=$((SECONDS - T0)) s: Kong sees $(health)"
 at 35; log "t=$((SECONDS - T0)) s: docker compose start orders-service"
 docker compose start orders-service > /dev/null 2>&1
-if wait_healthy 18; then log "t=$((SECONDS - T0)) s: back in the rotation: $(health)"
-else log "t=$((SECONDS - T0)) s: not back in the rotation yet: $(health)"; fi
-at 55; log "t=$((SECONDS - T0)) s: docker compose kill orders-service-2 (crash, SIGKILL)"
-docker compose kill orders-service-2 > /dev/null 2>&1
-at 61; log "t=$((SECONDS - T0)) s: Kong sees $(health)"
-at 70; log "t=$((SECONDS - T0)) s: docker compose start orders-service-2"
-docker compose start orders-service-2 > /dev/null 2>&1
+# killing the other one while this one is still out would leave no instance: that is not failover, stop there
+RETURNED=1
+if wait_healthy 18; then RETURNED=0; log "t=$((SECONDS - T0)) s: back in the rotation: $(health)"
+else log "t=$((SECONDS - T0)) s: FAIL orders-1 not back in the rotation 18 s after its start: $(health); orders-2 is not killed"; fi
+if [ "$RETURNED" = 0 ]; then
+  at 55; log "t=$((SECONDS - T0)) s: docker compose kill orders-service-2 (crash, SIGKILL)"
+  docker compose kill orders-service-2 > /dev/null 2>&1
+  at 61; log "t=$((SECONDS - T0)) s: Kong sees $(health)"
+  at 70; log "t=$((SECONDS - T0)) s: docker compose start orders-service-2"
+  docker compose start orders-service-2 > /dev/null 2>&1
+fi
 
 wait $K6_PID; K6=$?
 grep -v 'level=warn' ci/load/results/failover-k6.txt
@@ -80,4 +86,4 @@ OUT=$($PSQL -v since="$SINCE" -v hot="$HOT" -v hot_initial="$HOT_BEFORE" -f - < 
 echo "$OUT"
 BAD=$(echo "$OUT" | awk -F'|' '/^ [0-9][0-9]\./ { s += $2 } END { print s + 0 }')
 echo "integrity: $BAD violations"
-[ "$K6" = 0 ] && [ "$BACK" = 0 ] && [ "$BAD" = 0 ]
+[ "$K6" = 0 ] && [ "$RETURNED" = 0 ] && [ "$BACK" = 0 ] && [ "$BAD" = 0 ]

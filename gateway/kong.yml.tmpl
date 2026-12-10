@@ -54,9 +54,9 @@ upstreams:
         type: http
         healthy: { successes: 1 }        # Kong requires a positive value; only the probes bring an instance back
         unhealthy: { http_failures: 0, tcp_failures: 1, timeouts: 1 }
-    targets:
-      - target: orders-service:8000
-      - target: orders-service-2:8000
+    targets:   # fixed IPs of orders-service and orders-service-2 (docker-compose.yml: why not their names)
+      - target: 10.213.200.11:8000
+      - target: 10.213.200.12:8000
 
 services:
   # ---- public: login, refresh, customer sign-up

@@ -458,7 +458,8 @@ log "failover test took $((SECONDS - T)) s"
 echo "$FO" | grep -E "^\[|^orders:|^answers by|^gateway errors|^POST|^integrity" | tee -a "$REPORT"
 check "no order failed while an instance was stopped, then killed" "$(echo "$FO" | grep -oE 'FAILED [0-9]+; reads FAILED [0-9]+')" "FAILED 0; reads FAILED 0"
 check "Kong used both instances" "$(echo "$FO" | grep -oE 'answers_by_instance\{instance:orders-[12]\} ok' | wc -l | tr -d ' ')" 2
-check "both instances healthy again in Kong" "$(echo "$FO" | grep -c 'after: orders-service-2:8000=HEALTHY orders-service:8000=HEALTHY')" 1
+check "the stopped instance is back in Kong's rotation before the other is killed" "$(echo "$FO" | grep -c 'back in the rotation: orders-1=HEALTHY orders-2=HEALTHY')" 1
+check "both instances healthy again in Kong" "$(echo "$FO" | grep -c 'after: orders-1=HEALTHY orders-2=HEALTHY')" 1
 check "integrity after the failover test: 0 violations" "$(echo "$FO" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
 check "failover test passed" "$FO_RC" 0
 
