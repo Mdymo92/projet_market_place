@@ -1,4 +1,4 @@
-# Projet Market : où on en est, ce qui reste, pourquoi ces choix
+# Projet Clic & Frag (Market) : où on en est, ce qui reste, pourquoi ces choix
 
 Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce fichier dit ce qui est fait, ce qui reste et pourquoi on a fait ces choix. Mis à jour le 4 décembre 2026.
 

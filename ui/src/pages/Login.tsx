@@ -26,8 +26,8 @@ export function Login() {
   return (
     <main className="login">
       <form className="login-card" onSubmit={submit}>
-        <h1>Market</h1>
-        <p className="muted">Tableau de bord de la place de marché</p>
+        <h1>Clic &amp; Frag</h1>
+        <p className="muted">La boutique de souris gaming, côté données</p>
         <label>
           Email
           <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />

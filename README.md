@@ -1,4 +1,6 @@
-# Market platform
+# Clic & Frag
+
+Clic & Frag is a web shop of gaming mice (198 models). This repository is its data and e-commerce platform; the code and infrastructure keep the short name `market`.
 
 What is done, what is left and why: [`docs/projet.md`](docs/projet.md) (French).
 
