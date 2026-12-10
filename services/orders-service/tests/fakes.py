@@ -138,10 +138,11 @@ def make_order(order_id: int, customer_id: int, status="delivered", items=(), to
 
 
 class FakeRepository:
-    """Customer 1 (client1@example.com) has orders 10 and 11, customer 2 has order 20."""
+    """Customer 1 (client1@example.com) has orders 10 and 11, customer 2 has order 20 (one line of product 3)."""
 
     def __init__(self):
-        self.orders = [make_order(10, 1), make_order(11, 1), make_order(20, 2)]
+        line = SimpleNamespace(product_id=3, quantity=1, unit_price_cents=15999)
+        self.orders = [make_order(10, 1), make_order(11, 1), make_order(20, 2, items=[line])]
         self.customers = {
             1: SimpleNamespace(id=1, name="Client 1", email="client1@example.com", user_id=None),
             2: SimpleNamespace(id=2, name="Client 2", email="client2@example.com", user_id=None),
@@ -153,9 +154,14 @@ class FakeRepository:
         self.released = 0  # release_connection() calls: a request must not keep its connection
         self._ids = count(100)
 
-    def list_recent(self, status, customer_id, limit, before):
+    def list_recent(self, status, customer_id, limit, before, product_id=None):
         self.listed_for.append(customer_id)
-        return [o for o in self.orders if customer_id is None or o.customer_id == customer_id]
+        return [
+            o
+            for o in self.orders
+            if (customer_id is None or o.customer_id == customer_id)
+            and (product_id is None or any(i.product_id == product_id for i in o.items))
+        ][:limit]
 
     def get(self, order_id):
         return next((o for o in self.orders if o.id == order_id), None)

@@ -30,7 +30,9 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 
 "Own" is checked by the orders service, not only by the role: the customer is found from the token (`sub` = auth user id, linked to `orders.customers.user_id`), never from the request. A `customer_id` sent by a customer is ignored when reading and refused (403) when ordering for someone else; reading another customer's order is refused (403).
 
-Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 3 orders in the seed), plus the service account `orders-service` (API key in `.env`).
+Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 3 orders in the seed), plus the service accounts `orders-service` and `catalog-service` (API keys `ORDERS_SERVICE_API_KEY`, `CATALOG_SERVICE_API_KEY` in `.env`).
+
+Why a catalog service account: `catalog_manager` may edit products but not stock nor orders (brief matrix). Creating a product makes its empty stock lines (`PUT /v1/inventory/{id}`, `stock:write`) and deleting one asks whether it was ever ordered (`GET /v1/orders?product_id=`, `orders:read`). The catalog service does both calls itself with its own `service_account` token, after checking `catalog:write` on the caller: the person never gets more rights than the matrix gives.
 
 Demo for the jury:
 1. Catalog without token → 200 (public), a mutation without token → FORBIDDEN

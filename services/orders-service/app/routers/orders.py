@@ -23,11 +23,12 @@ async def list_orders(
     principal: Principal = Depends(require("orders:read", "orders:read_own")),
     status: OrderStatus | None = None,
     customer_id: int | None = None,
+    product_id: int | None = None,
     limit: int = Query(50, le=200),
     before: datetime | None = None,
     service: OrderService = Depends(get_order_service),
 ):
-    return await service.list_orders(principal, status, customer_id, limit, before)
+    return await service.list_orders(principal, status, customer_id, limit, before, product_id)
 
 
 @router.get("/{order_id}", response_model=OrderDetail)

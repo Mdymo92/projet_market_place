@@ -81,3 +81,10 @@ def test_staff_must_say_which_customer(client, repo, as_user):
 
 def test_unknown_role_is_refused(client, as_user):
     assert client.get("/v1/orders", headers=as_user("7", "client")).status_code == 403
+
+
+def test_filter_by_product_for_the_catalog(client, repo, as_user):
+    """The catalog service asks "was product 3 ever ordered?" before deleting it (service account token)."""
+    svc = as_user("svc:catalog-service", "service_account")
+    assert [o["id"] for o in client.get("/v1/orders?product_id=3&limit=1", headers=svc).json()] == [20]
+    assert client.get("/v1/orders?product_id=150&limit=1", headers=svc).json() == []

@@ -23,6 +23,7 @@ paths:
       parameters:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/OrderStatus" } }
         - { name: customer_id, in: query, schema: { type: integer } }
+        - { name: product_id, in: query, description: "Only orders with a line for this product (the catalog asks before deleting a product)", schema: { type: integer } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
         - { name: before, in: query, description: Cursor (created_at of the last item), schema: { type: string, format: date-time } }
       responses:

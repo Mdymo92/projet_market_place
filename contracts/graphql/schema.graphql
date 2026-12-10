@@ -71,15 +71,19 @@ type DeleteResult {
   productId: Int!
   "true if deleted, false if the product was archived instead because it was already ordered"
   deleted: Boolean!
+  "inactive in both cases: a deleted product is no longer sold either"
   status: ProductStatus!
 }
 
 """
 Errors are returned in `errors[].extensions.code`:
-UNAUTHENTICATED (no or invalid token), FORBIDDEN (role not allowed), NOT_FOUND, BAD_USER_INPUT.
+UNAUTHENTICATED (no or invalid token), FORBIDDEN (role not allowed), NOT_FOUND, BAD_USER_INPUT
+(empty name or category, negative price, attributes not an object), DEPENDENCY_UNAVAILABLE (the stock,
+orders or auth service is down: nothing was created or deleted, retry later).
+Each change publishes a product_updated event (topic product_updated, key product_id), a real delete does not.
 """
 type Mutation {
-  "admin, catalog_manager. Assigns productId, then creates the stock lines through the Inventory API."
+  "admin, catalog_manager. Assigns productId, then creates an empty stock line in each warehouse through the Inventory API."
   createProduct(input: ProductInput!): Product!
   "admin, catalog_manager. Publishes a product_updated event to Kafka."
   updateProduct(productId: Int!, input: ProductUpdate!): Product!

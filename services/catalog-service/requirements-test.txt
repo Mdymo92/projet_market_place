@@ -1,3 +1,4 @@
 # tests only: pip install -r requirements-dev.txt at the repo root installs everything
 pytest==8.3.3
 PyYAML==6.0.2
+mongomock==4.3.0

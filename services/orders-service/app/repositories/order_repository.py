@@ -15,7 +15,12 @@ class OrderRepository:
         self.session = session
 
     def list_recent(
-        self, status: str | None, customer_id: int | None, limit: int, before: datetime | None
+        self,
+        status: str | None,
+        customer_id: int | None,
+        limit: int,
+        before: datetime | None,
+        product_id: int | None = None,
     ) -> list[Order]:
         query = select(Order).order_by(Order.created_at.desc()).limit(limit)
         if status:
@@ -24,6 +29,13 @@ class OrderRepository:
             query = query.where(Order.customer_id == customer_id)
         if before:
             query = query.where(Order.created_at < before)
+        if product_id is not None:  # the catalog asks "was this product ever ordered?" before a delete
+            lines = select(OrderItem.id).where(
+                OrderItem.order_id == Order.id,
+                OrderItem.order_created_at == Order.created_at,
+                OrderItem.product_id == product_id,
+            )
+            query = query.where(lines.exists())
         return list(self.session.scalars(query))
 
     def get(self, order_id: int) -> Order | None:

@@ -24,4 +24,4 @@ MongoDB 7, collection `catalog`, required fields validated by `$jsonSchema`, fle
 
 - BASE is acceptable here: a price shown a few seconds late is not a loss, the order service re-reads the price when the order is placed.
 - No foreign key across databases: the order service must check that a `product_id` exists.
-- Changes publish a `product_updated` event so the lake keeps the price history.
+- Changes publish a `product_updated` event so the lake keeps the price history. MongoDB runs as one server (no replica set, so no multi-document transaction): the event is pushed into an `outbox` array of the product document by the same update as the change (one document = atomic), and a relay in the catalog service sends it to Kafka, then removes it.
