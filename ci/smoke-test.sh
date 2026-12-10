@@ -362,9 +362,9 @@ check "Jaeger has the Saga spans (orders -> stock, payment)" "$(echo "$TR" | pyt
   docker compose --profile obs logs --tail 15 otel-collector 2>&1; docker compose logs --tail 400 orders-service 2>&1 | grep -iE 'otel|opentelemetry|export|grpc' | tail -10; } >> "$REPORT"
 
 log ""; log "### Load test (k6): Saga and databases under load, then integrity checks (ci/load)"
-# latency budgets of the shared runner (p95 from 0.3 to 1.9 s between runs, same code); `make load` on a
+# latency budgets of the shared runner (orders p95 from 0.3 to 5.2 s between runs, same code): only a hang fails here; `make load` on a
 # machine of its own keeps 1 s / 500 ms. Errors, sold out, quota and the 11 integrity rules stay strict.
-T=$SECONDS; LOAD=$(ORDERS_P95_MS=4000 READS_P95_MS=2000 bash ci/load/run.sh 2>&1); LOAD_RC=$?
+T=$SECONDS; LOAD=$(ORDERS_P95_MS=10000 READS_P95_MS=5000 bash ci/load/run.sh 2>&1); LOAD_RC=$?
 echo "$LOAD" | grep -vE '^\s*$' | tail -45 | tee -a "$REPORT"
 log "load test took $((SECONDS - T)) s"
 check "k6 thresholds met (p95, errors, sold out, gateway quota)" "$(echo "$LOAD" | grep -oE 'k6 exit code: [0-9]+')" "k6 exit code: 0"
