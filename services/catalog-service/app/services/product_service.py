@@ -15,6 +15,7 @@ role may edit products, not stock or orders (docs/rbac.md).
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -46,6 +47,51 @@ class CatalogClients:
 def default_clients() -> CatalogClients:
     """One set per process: the circuit breakers and the cached service token must be shared."""
     return CatalogClients(AuthClient(), StockClient(), OrdersClient())
+
+
+class StockTotals:
+    """Total units per product, summed from the stock lines of the inventory service.
+
+    One call for the whole catalog, kept TTL_S seconds and shared by every request of the process, so a page
+    of 20 products (or a burst of visitors) costs at most one call. The inventory service down or refusing:
+    None, the catalog still answers (the stock is shown as unknown), and the next try waits RETRY_S seconds.
+    """
+
+    TTL_S, RETRY_S = 5.0, 15.0
+
+    def __init__(self, clients_factory=None, clock=time.monotonic):
+        self._clients_factory = clients_factory or default_clients
+        self._clock = clock
+        self._totals: dict[int, int] | None = None
+        self._until = 0.0
+        self._lock = asyncio.Lock()
+
+    async def of(self, product_id: int) -> int | None:
+        totals = await self._current()
+        return None if totals is None else totals.get(product_id, 0)
+
+    async def _current(self) -> dict[int, int] | None:
+        if self._clock() < self._until:
+            return self._totals
+        async with self._lock:  # the 20 products of a page resolve together: only the first one calls
+            if self._clock() < self._until:
+                return self._totals
+            clients = self._clients_factory()
+            try:
+                lines = await clients.stock.stock_lines(await clients.auth.service_token())
+                totals: dict[int, int] = {}
+                for line in lines:
+                    totals[line["product_id"]] = totals.get(line["product_id"], 0) + line["quantity"]
+                self._totals, self._until = totals, self._clock() + self.TTL_S
+            except DOWN as exc:
+                log.warning("stock totals unavailable (%s), shown as unknown for %.0f s", exc, self.RETRY_S)
+                self._totals, self._until = None, self._clock() + self.RETRY_S
+            return self._totals
+
+
+@lru_cache
+def stock_totals() -> StockTotals:
+    return StockTotals()
 
 
 def validate(fields: dict) -> None:

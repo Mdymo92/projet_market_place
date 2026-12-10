@@ -427,6 +427,9 @@ check "createProduct as catalog_manager -> new id after the 198 mice, active" "$
 check "the new product has an empty stock line in each of the 3 warehouses" "$($PSQL -c "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = ${NP:-0}" | tr -d '\r')" "3 0"
 gq "" "{ product(productId: ${NP:-0}) { name } }"
 check "a visitor sees the new product in the shop" "$(jq_ 'd["data"]["product"]["name"]')" "Souris smoke"
+sleep 6  # the catalog keeps the stock totals 5 s
+gq "" '{ product(productId: 2) { stock } }'
+check "a visitor sees the total stock of a product, from the inventory service" "$(jq_ 'd["data"]["product"]["stock"]')" "$(stock_of 2)"
 gq "$CAT" "mutation { updateProduct(productId: ${NP:-0}, input: {priceCents: 5490}) { priceCents } }"
 check "updateProduct changes the price" "$(jq_ 'd["data"]["updateProduct"]["priceCents"]')" 5490
 gq "$CAT" "mutation { archiveProduct(productId: ${NP:-0}) { status } }"

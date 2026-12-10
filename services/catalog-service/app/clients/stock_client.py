@@ -1,4 +1,4 @@
-"""Calls to the stock service: create the stock lines of a new product."""
+"""Calls to the stock service: create the stock lines of a new product, read the stock lines."""
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings
@@ -15,3 +15,9 @@ class StockClient:
             json={"warehouse_id": warehouse_id, "quantity": quantity},
             headers={"Authorization": f"Bearer {token}"},
         )
+
+    async def stock_lines(self, token: str) -> list[dict]:
+        """Every stock line (product_id, warehouse_id, quantity): about 600 rows, one call for the whole catalog."""
+        resp = await self._http.get("/v1/inventory/stock", headers={"Authorization": f"Bearer {token}"})
+        resp.raise_for_status()
+        return resp.json()

@@ -9,7 +9,7 @@ DEPENDENCY_UNAVAILABLE (stock, orders or auth service down during a create or a 
 
 from pathlib import Path
 
-from ariadne import MutationType, QueryType, ScalarType, load_schema_from_path, make_executable_schema
+from ariadne import MutationType, ObjectType, QueryType, ScalarType, load_schema_from_path, make_executable_schema
 from ariadne.asgi import GraphQL
 from fastapi import HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
@@ -21,7 +21,7 @@ from app.repositories.product_repository import ProductRepository
 from app.routers.depth_limit import depth_limit
 from app.security import Principal, current_principal
 from app.security.rbac import ANONYMOUS, CUSTOMER, allowed
-from app.services.product_service import ProductService
+from app.services.product_service import ProductService, stock_totals
 
 # /srv/contracts in the image, <repo>/contracts when run from the repo
 SCHEMA_PATH = next(
@@ -32,6 +32,7 @@ SCHEMA_PATH = next(
 
 query = QueryType()
 mutation = MutationType()
+product = ObjectType("Product")
 json_scalar = ScalarType("JSON")
 datetime_scalar = ScalarType("DateTime")
 
@@ -118,7 +119,15 @@ async def resolve_delete(_, info, productId):
     return await _run_async(_service().delete_product, productId)
 
 
-schema = make_executable_schema(load_schema_from_path(str(SCHEMA_PATH)), query, mutation, json_scalar, datetime_scalar)
+@product.field("stock")
+async def resolve_stock(obj, info):
+    """Total units of the product in all warehouses; null when the inventory service cannot answer."""
+    return await stock_totals().of(obj["productId"])
+
+
+schema = make_executable_schema(
+    load_schema_from_path(str(SCHEMA_PATH)), query, mutation, product, json_scalar, datetime_scalar
+)
 
 
 async def _context(request: Request, _data=None) -> dict:

@@ -260,7 +260,7 @@ function ProductCard({
         <div className="kpi">
           <span className="kpi-label">Stock total</span>
           <strong className="kpi-value">{formatInt(product.stock)}</strong>
-          {product.stock == null && <span className="kpi-hint">pas encore fourni par le catalogue</span>}
+          {product.stock == null && <span className="kpi-hint">service de stock injoignable pour le moment</span>}
         </div>
       </div>
       {product.description && <p>{product.description}</p>}
