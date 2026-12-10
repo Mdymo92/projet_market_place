@@ -88,6 +88,42 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   return (await response.json()) as T
 }
 
+/** POST a JSON body. Returns the parsed answer and its status (201 created, 200 replayed by an Idempotency-Key). */
+export async function postJson<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: T }> {
+  const response = await authFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw await errorOf(response)
+  return { status: response.status, data: (await response.json()) as T }
+}
+
+/** A GraphQL error of the catalog: `code` is errors[].extensions.code (FORBIDDEN, NOT_FOUND, BAD_USER_INPUT...). */
+export class GraphqlError extends ApiError {
+  readonly code: string
+  constructor(code: string, message: string) {
+    // FORBIDDEN is shown like a REST 403 by <ErrorText>
+    super(code === 'FORBIDDEN' ? 403 : code === 'UNAUTHENTICATED' ? 401 : 200, message)
+    this.code = code
+  }
+}
+
+/** POST /graphql (catalog service). GraphQL answers 200 with `errors`: the first one is thrown as a GraphqlError. */
+export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+  const response = await authFetch('/graphql', {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  })
+  if (!response.ok) throw await errorOf(response)
+  const body = (await response.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] }
+  const first = body.errors?.[0]
+  if (first) throw new GraphqlError(first.extensions?.code ?? 'INTERNAL_SERVER_ERROR', first.message)
+  return body.data as T
+}
+
 /**
  * Read a Server-Sent Events route until it ends or `signal` aborts. Resolves when the server closes the stream;
  * returns the `retry:` delay the server asked for, if any.
