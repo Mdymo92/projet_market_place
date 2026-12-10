@@ -196,3 +196,31 @@ def test_kafka_alert_event_maps_to_the_dashboard_alert():
         "window_end": None,
         "context": None,
     }
+
+
+def test_concurrent_requests_read_a_table_once(lake_root, monkeypatch):
+    # a page opens with ~10 calls at once: each reading the whole alerts table went over the 256 MB of the service
+    import threading
+
+    import deltalake
+
+    from app.repositories.lake_repository import LakeRepository
+
+    repo = LakeRepository(root=str(lake_root), storage_options={})
+    opened, real = [], deltalake.DeltaTable
+
+    def slow_table(*args, **kwargs):
+        opened.append(args[0])
+        threading.Event().wait(0.2)  # a slow MinIO read: the other requests arrive meanwhile
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(deltalake, "DeltaTable", slow_table)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(repo.alerts(20))) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(opened) == 1
+    assert len(results) == 10 and all(r == results[0] for r in results) and len(results[0]) == 3
+    assert [a["type"] for a in repo.alerts(1, "order_spike")] == ["order_spike"]

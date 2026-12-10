@@ -4,10 +4,17 @@ The tables are written by data/spark/jobs/curated_to_consumption.py (`make lake`
 A table that does not exist yet (lake never run) reads as empty: the dashboard shows zeros, not an error.
 Each table is opened at most every `cache_s` seconds: the lake is a batch, a fresher read would change nothing.
 The two tables the streaming job writes (alerts, realtime_kpis) are re-read every 5 s.
+
+A table is read by one request at a time (a lock per table): a page opens with ~10 calls at once, and each reading
+the whole table on its own made the service go over its memory limit (256 MB) and get killed. The alerts table
+grows all day (one abandoned cart alert per session) and stays in Arrow, its compact columnar form: only the
+alerts asked for become Python objects.
 """
 
 import json
+import threading
 import time
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from app.core.config import get_settings
@@ -31,24 +38,32 @@ class LakeRepository:
             }
         )
         self.cache_s = cache_s
-        self._cache: dict[str, tuple[float, list[dict]]] = {}
+        self._cache: dict[str, tuple[float, object]] = {}
+        self._locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 
-    def _rows(self, table: str) -> list[dict]:
+    def _arrow(self, table: str):
+        """The whole table as a pyarrow Table (empty when the table does not exist yet), cached."""
         cached = self._cache.get(table)
         ttl = min(self.cache_s, 5.0) if table in self.STREAMED else self.cache_s
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
-        from deltalake import DeltaTable
-        from deltalake.exceptions import TableNotFoundError
+        with self._locks[table]:  # the other requests wait for this read instead of each doing their own
+            cached = self._cache.get(table)
+            if cached and time.monotonic() - cached[0] < ttl:
+                return cached[1]
+            import pyarrow as pa
+            from deltalake import DeltaTable
+            from deltalake.exceptions import TableNotFoundError
 
-        try:
-            rows = (
-                DeltaTable(f"{self.root}/{table}", storage_options=self.storage_options).to_pyarrow_table().to_pylist()
-            )
-        except TableNotFoundError:
-            rows = []
-        self._cache[table] = (time.monotonic(), rows)
-        return rows
+            try:
+                data = DeltaTable(f"{self.root}/{table}", storage_options=self.storage_options).to_pyarrow_table()
+            except TableNotFoundError:
+                data = pa.table({})
+            self._cache[table] = (time.monotonic(), data)
+            return data
+
+    def _rows(self, table: str) -> list[dict]:
+        return self._arrow(table).to_pylist()
 
     def kpis(self, day: date) -> dict | None:
         return next((r for r in self._rows("kpis_daily") if r["day"] == day), None)
@@ -68,8 +83,24 @@ class LakeRepository:
         return [r for r in self._rows("warehouse_fill_daily") if r["day"] == day]
 
     def alerts(self, limit: int, alert_type: str | None = None) -> list[dict]:
-        rows = [r for r in self._rows("alerts") if alert_type is None or r["type"] == alert_type]
-        rows = sorted(rows, key=lambda r: (r["at"], r["alert_id"]), reverse=True)[:limit]
+        import pyarrow.compute as pc
+
+        data = self._arrow("alerts")
+        if data.num_rows == 0:
+            return []
+        import pyarrow as pa
+
+        # pick the newest rows on the 3 small columns only, then copy just those rows: no copy of the whole table
+        keys = pa.table({"row": pa.array(range(data.num_rows)), "at": data["at"], "alert_id": data["alert_id"]})
+        if alert_type is not None:
+            keys = keys.filter(pc.equal(data["type"], alert_type))
+        if keys.num_rows == 0:
+            return []
+        newest = pc.select_k_unstable(
+            keys, k=min(limit, keys.num_rows), sort_keys=[("at", "descending"), ("alert_id", "descending")]
+        )
+        rows = data.take(pc.take(keys["row"], newest)).to_pylist()
+        rows.sort(key=lambda r: (r["at"], r["alert_id"]), reverse=True)  # select_k gives the k newest, unordered
         return [r | {"context": json.loads(r["context"]) if r.get("context") else None} for r in rows]
 
     def realtime(self, since: datetime) -> list[dict]:
