@@ -108,7 +108,7 @@ run "warehouse fill rates" docker compose exec -T postgres psql -U "$POSTGRES_US
   "SELECT w.name, round(100.0*sum(s.quantity)/w.capacity_units,1) AS fill_pct FROM inventory.warehouses w JOIN inventory.stock s ON s.warehouse_id=w.id GROUP BY w.id ORDER BY w.id;"
 ISO=$(docker compose exec -T -e PGPASSWORD="$ORDERS_DB_PASSWORD" postgres psql -h localhost -U orders_svc -d market -c 'SELECT 1 FROM inventory.stock LIMIT 1;' 2>&1)
 echo "$ISO" >> "$REPORT"
-check "orders_svc cannot read inventory" "$(echo "$ISO" | grep -q 'permission denied' && echo true || echo false)" true
+check "orders_svc cannot read inventory" "$(grep -q 'permission denied' <<<"$ISO" && echo true || echo false)" true
 MC=$(docker compose exec -T mongo mongosh --quiet -u "$MONGO_ROOT_USER" -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin \
   --eval 'db.getSiblingDB("market").catalog.countDocuments()' 2>&1 | tail -1 | tr -d '\r ')
 check "mongo has 198 products" "$MC" 198
@@ -129,10 +129,10 @@ run "generator" docker compose --profile data logs --tail 5 generator
 run "spark-streaming" docker compose --profile data logs --tail 25 spark-streaming
 OFF=$(docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic clicks 2>&1)
 echo "$OFF" >> "$REPORT"
-check "generator is producing to Kafka" "$(echo "$OFF" | grep -Eq 'clicks:[0-9]+:[1-9]' && echo true || echo false)" true
+check "generator is producing to Kafka" "$(grep -Eq 'clicks:[0-9]+:[1-9]' <<<"$OFF" && echo true || echo false)" true
 RAW=$($LAKE_LS 2>&1)
 echo "$RAW" | head -8 >> "$REPORT"
-check "Spark wrote Delta files in raw" "$(echo "$RAW" | grep -q _delta_log && echo true || echo false)" true
+check "Spark wrote Delta files in raw" "$(grep -q _delta_log <<<"$RAW" && echo true || echo false)" true
 
 log ""; log "### Data quality: bad messages sent to Kafka on purpose (docs/qualite-donnees.md)"
 # 3 messages that break the shipment contract, and one real message delivered twice (Kafka is at least once):
@@ -145,7 +145,7 @@ printf '%s\n' \
   "{\"event_id\": \"$(python3 -c 'import uuid;print(uuid.uuid4())')\", \"event_type\": \"shipment_lost\", \"occurred_at\": \"$NOW_ISO\", \"producer\": \"smoke-test\", \"payload\": {\"shipment_id\": \"smoke-1\", \"order_id\": 1, \"warehouse_id\": 1, \"units\": 0}}" \
   "{\"event_id\": \"$(python3 -c 'import uuid;print(uuid.uuid4())')\", \"event_type\": \"shipment_shipped\", \"occurred_at\": \"$NOW_ISO\", \"producer\": \"smoke-test\", \"payload\": {\"shipment_id\": \"smoke-2\", \"order_id\": 1, \"units\": 2}}" \
   "$REAL" | $KT/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic shipments >> "$REPORT" 2>&1
-check "a real shipment message read back to send it twice" "$(echo "$REAL" | grep -q '"event_id"' && echo true || echo false)" true
+check "a real shipment message read back to send it twice" "$(grep -q '"event_id"' <<<"$REAL" && echo true || echo false)" true
 
 log ""; log "### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
 T=$SECONDS; BATCH=$(docker compose --profile data --profile batch run --rm spark-batch 2>&1); JOB_S+=("batch_postgres_to_raw $((SECONDS - T))")
@@ -154,7 +154,7 @@ check "batch job extracted every table" "$(echo "$BATCH" | grep -oE '[0-9]+/[0-9
 check "raw has the 60 orders" "$(echo "$BATCH" | grep -oE 'extracted orders.orders: [0-9]+ rows' | grep -oE '[0-9]+ rows')" "60 rows"
 check "raw has the 594 stock lines" "$(echo "$BATCH" | grep -oE 'extracted inventory.stock: [0-9]+ rows' | grep -oE '[0-9]+ rows')" "594 rows"
 RAWPG=$($LAKE_LS 2>&1 | grep '^postgres/')
-check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do echo "$RAWPG" | grep -q "^postgres/$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+check "raw/postgres holds Delta tables (orders, stock, runs log)" "$(for t in orders/orders inventory/stock _runs; do grep -q "^postgres/$t/_delta_log/" <<<"$RAWPG" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
 T=$SECONDS; MBATCH=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw 2>&1); JOB_S+=("batch_mongo_to_raw $((SECONDS - T))")
@@ -174,9 +174,9 @@ check "594 stock lines staged" "$(staged postgres/inventory/stock)" "read 594, v
 check "50 customers staged (email hashed)" "$(staged postgres/orders/customers)" "read 50, valid 50, quarantined 0"
 check "generator clicks pass every contract check" "$(staged events/clicks | grep -oE 'quarantined [0-9]+')" "quarantined 0"
 check "the 3 bad shipments in quarantine, the copy dropped" "$(echo "$STAGE" | grep -oE '^staged events/shipments: .*' | grep -oE 'quarantined [0-9]+, duplicates [0-9]+')" "quarantined 3, duplicates 1"
-check "clicks staged" "$(staged events/clicks | grep -qE 'valid [1-9]' && echo true || echo false)" true
+check "clicks staged" "$(staged events/clicks | grep -E 'valid [1-9]' >/dev/null && echo true || echo false)" true
 STG=$(docker compose --profile data run --rm --no-deps minio-init ls staging 2>&1)
-check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do echo "$STG" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in events/clicks postgres/orders/customers _runs; do grep -q "^$t/_delta_log/" <<<"$STG" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Lake curated and consumption (make lake-curated, make lake-consumption)"
 T=$SECONDS; CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1); JOB_S+=("staging_to_curated $((SECONDS - T))")
@@ -192,13 +192,13 @@ PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -
   "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders" | tr -d '\r')
 check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
-check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do echo "$CONS" | grep -q "^$t/_delta_log/" || echo "missing $t"; done; echo done)" done
+check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do grep -q "^$t/_delta_log/" <<<"$CONS" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Data quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)"
 QUALITY=$(docker compose exec -T dashboard-api python - --check < data/lake/tools/lake_quality.py 2>&1); QUALITY_RC=$?
 echo "$QUALITY" | tee -a "$REPORT"
 check "quality report: every objective met" "$QUALITY_RC $(echo "$QUALITY" | grep -oE 'Objectifs atteints : [0-9]+/[0-9]+')" "0 Objectifs atteints : 5/5"
-check "quality report lists the reasons of the bad shipments" "$(for r in invalid_json unknown_event_type units_below_1 missing_warehouse_id; do echo "$QUALITY" | grep -q "events/shipments\` | \`$r\`" || echo "missing $r"; done; echo done)" done
+check "quality report lists the reasons of the bad shipments" "$(for r in invalid_json unknown_event_type units_below_1 missing_warehouse_id; do grep -q "events/shipments\` | \`$r\`" <<<"$QUALITY" || echo "missing $r"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
 # the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)
@@ -268,7 +268,7 @@ sleep 90
 docker stop market-black-friday > /dev/null 2>&1 || true
 wait_for "order spike alert" 180 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=order_spike' | grep -q order_spike"
 check "black friday raises an order_spike alert" "$(alerts_of order_spike | grep -oE 'passages en caisse et commandes en une minute' | head -1)" "passages en caisse et commandes en une minute"
-check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -qE 'Le client [0-9]+ a laissé' && echo true || echo false)" true
+check "abandoned carts of identified customers are detected" "$(alerts_of abandoned_cart | grep -E 'Le client [0-9]+ a laissé' >/dev/null && echo true || echo false)" true
 kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
 check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
 head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"
@@ -402,8 +402,8 @@ wait_for "payment_failure alert" 300 bash -c "curl -s -H '$LOG' '$GW/v1/dashboar
   code GET "$GW/v1/dashboard/realtime?minutes=15" "$A" > /dev/null
   python3 -c 'import json;[print("minute %s: %d payments, %d failed" % (m["window_start"], m["payments"], m["payments_failed"])) for m in json.load(open("/tmp/smoke_body")) if m["payments"]]' 2>&1 | tee -a "$REPORT"
   docker compose --profile data logs spark-alerts 2>&1 | grep -E "batch|Exception|started" | tail -25 | tee -a "$REPORT"; }
-check "refused payments under load raise a payment_failure alert" "$(alerts_of payment_failure | grep -qE 'paiements ont échoué' && echo true || echo false)" true
-check "the hot product selling out raises a low_stock alert" "$(alerts_of low_stock | grep -q . && echo true || echo false)" true
+check "refused payments under load raise a payment_failure alert" "$(alerts_of payment_failure | grep -E 'paiements ont échoué' >/dev/null && echo true || echo false)" true
+check "the hot product selling out raises a low_stock alert" "$(alerts_of low_stock | grep . >/dev/null && echo true || echo false)" true
 
 log ""; log "### Failure test 1: payment service down during an order"
 docker compose stop payment-service >> "$REPORT" 2>&1
