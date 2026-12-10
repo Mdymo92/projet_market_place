@@ -29,7 +29,7 @@ const DURATION = __ENV.DURATION || '60s';
 const HOT = parseInt(__ENV.HOT_PRODUCT || '42', 10);
 // latency budgets (p95, ms). Defaults are for a machine of its own (laptop: orders p95 about 130 ms).
 // The smoke test passes wider ones: on the shared GitHub runner Spark, Kafka and the whole stack share
-// 4 cores and the p95 moves from 0.3 to 1.9 s from one run to the next; errors and integrity stay strict.
+// 4 cores and the p95 moves from 0.3 to 5.2 s from one run to the next; errors and integrity stay strict.
 const ORDERS_P95_MS = parseInt(__ENV.ORDERS_P95_MS || '1000', 10);
 const READS_P95_MS = parseInt(__ENV.READS_P95_MS || '500', 10);
 
