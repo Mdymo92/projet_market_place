@@ -203,11 +203,13 @@ Les sections 4 et 7 mesurent la plateforme à un instant (smoke test, test de ch
 | Réponse à travers Kong, p95 | `market:gateway_latency_ms:p95_1m` | Kong | ≤ 1 s | Ce que le client voit, passerelle comprise |
 | Événement → Kafka, max par minute (I3) | `market:pipeline_ingest_latency_ms:max` | lake (`realtime_kpis`), via la Dashboard API | ≤ 1 s | Objectif I3 |
 | Réponses en erreur (5xx) | `market:http_errors:ratio_rate1m` | les 6 services | ≤ 1 % | Seuil de l'alerte `ServiceDegradedErrors` |
-| Retard des consommateurs Kafka (I7) | `market:kafka_lag:sum` | kafka-exporter | ≤ 1000 | Seuil de l'alerte `KafkaConsumerLagHigh` |
+| Retard des consommateurs Kafka (I7) | `market:kafka_lag:sum` (par requête Spark : `query_topic:spark_kafka_lag:sum`) | kafka-exporter et les jobs Spark | ≤ 1000 | Seuil de l'alerte `KafkaConsumerLagHigh` |
 | Événements en attente dans les outbox | `market:outbox_pending:sum` | services commandes, stock, paiement | suivi | Doit revenir à 0 : sinon Kafka ne reçoit plus les événements |
 | Âge de la dernière minute temps réel (I6) | `market:pipeline_freshness_seconds:max` | lake (`realtime_kpis`), via la Dashboard API | ≤ 90 s | Une minute se remplit en 60 s et le job écrit toutes les 10 s : au-delà, le flux est arrêté |
 
 Grafana montre en plus le débit et le p95 par service, les messages par topic, les refus de quota (429), le retard par groupe de consommateurs et la latence événement → alerte par type d'alerte (I4).
+
+**Retard de Spark.** Spark garde dans son checkpoint les offsets Kafka qu'il a lus et ne les envoie jamais à Kafka : kafka-exporter ne voit donc aucun groupe à mesurer, et le retard restait à 0 quoi qu'il arrive. Chaque job de streaming publie maintenant, après chaque micro-batch, le prochain offset qu'il lira par topic et partition (`data/spark/jobs/stream_metrics.py`, port 9108). Prometheus le soustrait de la fin de chaque partition (`kafka_topic_partition_current_offset`) : c'est le nombre de messages que Kafka garde et que la requête n'a pas encore lus. Si un job s'arrête, sa dernière position est gardée 15 minutes : le retard monte pendant l'arrêt et redescend à la reprise, ce que montre la démo de reprise sur checkpoint.
 
 **Les mesures du pipeline temps réel dans Prometheus.** Le job Spark streaming écrit ses latences dans le lake, pas dans Prometheus. La Dashboard API les relit à chaque collecte de Prometheus et les publie sur son `/metrics` (`app/services/pipeline_metrics.py`) : `market_pipeline_ingest_latency_ms`, `market_pipeline_events_per_minute`, `market_pipeline_last_minute_age_seconds` et `market_pipeline_alert_latency_seconds` (médiane des 20 dernières alertes de chaque type). Si MinIO ne répond pas, ces mesures disparaissent (et l'onglet 5 affiche « Pas de donnée ») sans faire échouer la collecte des autres.
 

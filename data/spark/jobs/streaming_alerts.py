@@ -33,6 +33,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other jobs of data/spark/jobs
+import stream_metrics  # noqa: E402  offsets read, for the Kafka lag in Prometheus
 from raw_to_staging import envelope_schema, load_contract  # noqa: E402  same contracts and parsing as the batch
 
 CONSUMPTION = "s3a://consumption"
@@ -365,6 +366,7 @@ def main() -> None:
     spark = SparkSession.builder.appName("streaming_alerts").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     bootstrap = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
+    stream_metrics.install(spark)
 
     kafka = (
         spark.readStream.format("kafka")
@@ -423,17 +425,20 @@ def main() -> None:
         .writeStream.outputMode("update")
         .foreachBatch(kpis_batch)
         .option("checkpointLocation", f"{CHECKPOINTS}/kpis")
+        .queryName("alerts_kpis")
         .trigger(processingTime="10 seconds")
         .start(),
         sessions(events.where(F.col("topic") == "clicks"))
         .writeStream.outputMode("append")
         .foreachBatch(sessions_batch)
         .option("checkpointLocation", f"{CHECKPOINTS}/sessions")
+        .queryName("alerts_sessions")
         .trigger(processingTime="10 seconds")
         .start(),
         events.where((F.col("topic") == "inventory") & F.col("warehouse_id").isNotNull())
         .writeStream.foreachBatch(stock_batch)
         .option("checkpointLocation", f"{CHECKPOINTS}/stock")
+        .queryName("alerts_stock")
         .trigger(processingTime="10 seconds")
         .start(),
     ]
