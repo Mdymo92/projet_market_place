@@ -252,6 +252,10 @@ try {
     $rules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'kpis' } | ForEach-Object { $_.rules })
     Check 'KPI recording rules loaded and evaluated without error' ("{0} {1}" -f ($rules.Count -ge 18), (@($rules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
 } catch { Check 'KPI recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
+# Kafka lag of the Spark streaming queries: Spark commits no offsets to Kafka, its jobs serve them (stream_metrics.py)
+function SparkQueries { try { $r = (Invoke-RestMethod 'http://localhost:9090/api/v1/query' -Body @{ query = 'count(count by (query) (query_topic:spark_kafka_lag:sum))' } -TimeoutSec 15).data.result; if ($r) { $r[0].value[1] } else { 0 } } catch { 0 } }
+WaitFor 'Spark offsets in Prometheus' { (SparkQueries) -eq '4' } 90 | Out-Null
+Check 'Kafka lag measured for the 4 Spark streaming queries (kafka_to_raw + 3 alert queries)' (SparkQueries) 4
 $gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
 Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
 # Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)

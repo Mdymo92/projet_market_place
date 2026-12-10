@@ -41,7 +41,7 @@ def test_performance_grid_values_and_objectives():
         last={
             "market:orders_latency_ms:p95_1m": 1250.0,  # above 1000 ms
             "market:reads_latency_ms:p95_1m": 42.123,  # within 500 ms
-            "market:kafka_lag:sum": None,  # no data now
+            "market:kafka_lag_seconds:max": None,  # no data now
         }
     )
     perf = asyncio.run(DashboardService(None, prometheus=prom, now=NOW).performance(30))

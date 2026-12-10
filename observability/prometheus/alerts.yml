@@ -23,8 +23,8 @@ groups:
           summary: "{{ $labels.instance }} p95 latency above 500 ms"
 
       - alert: KafkaConsumerLagHigh
-        expr: consumergroup:kafka_lag:sum > 1000
+        expr: consumergroup:kafka_lag:seconds > 60
         for: 30s
         labels: { severity: warning }
         annotations:
-          summary: "Consumer group {{ $labels.consumergroup }} lag above 1000 messages"
+          summary: "Consumer {{ $labels.consumergroup }} more than 60 s of messages behind Kafka"

@@ -329,6 +329,13 @@ check "services health as admin: 7 services (2 orders instances), none down" "$(
 # performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
 curl -s --max-time 15 http://localhost:9090/api/v1/rules > /tmp/smoke_rules
 check "KPI recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="kpis"];r=g[0]["rules"] if g else [];print(len(r) >= 18, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
+# Kafka lag of the Spark streaming queries: Spark commits no offsets to Kafka, its jobs serve them (stream_metrics.py)
+promq() { curl -s -G --max-time 15 --data-urlencode "query=$1" http://localhost:9090/api/v1/query; }
+spark_queries() { promq 'count(count by (query) (query_topic:spark_kafka_lag:sum))' | python3 -c 'import json,sys;r=json.load(sys.stdin)["data"]["result"];print(r[0]["value"][1] if r else 0)' 2>/dev/null; }
+spark_ready() { [ "$(spark_queries)" = 4 ]; }
+wait_for "Spark offsets in Prometheus" 90 spark_ready || true
+promq 'query_topic:spark_kafka_lag:sum' | python3 -c 'import json,sys;[print("spark lag %-16s %-16s %s messages" % (r["metric"]["query"], r["metric"]["topic"], r["value"][1])) for r in json.load(sys.stdin)["data"]["result"]]' 2>&1 | tee -a "$REPORT"
+check "Kafka lag measured for the 4 Spark streaming queries (kafka_to_raw + 3 alert queries)" "$(spark_queries)" 4
 check "Grafana has the KPI dashboard" "$(curl -s -o /dev/null -w '%{http_code}' -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/market-kpis)" 200
 # Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
 wait_for "gateway traffic in the KPIs" 90 bash -c "curl -s -H '$ADM' '$GW/v1/dashboard/performance?minutes=5' | python3 -c 'import json,sys;sys.exit(0 if any(i[\"id\"]==\"gateway_rps\" and (i[\"value\"] or 0) > 0 for i in json.load(sys.stdin)[\"indicators\"]) else 1)'"
