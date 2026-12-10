@@ -158,14 +158,20 @@ class OrderService:
         return None
 
     async def list_orders(
-        self, principal: Principal, status: str | None, customer_id: int | None, limit: int, before: datetime | None
+        self,
+        principal: Principal,
+        status: str | None,
+        customer_id: int | None,
+        limit: int,
+        before: datetime | None,
+        product_id: int | None = None,
     ) -> list[OrderOut]:
         if not self.sees_all(principal):
             customer = await self.customer_of(principal)
             if customer is None:
                 return []  # logged in but never ordered
             customer_id = customer.id  # whatever was asked, a customer only gets their own orders
-        orders = [to_out(o) for o in self.repository.list_recent(status, customer_id, limit, before)]
+        orders = [to_out(o) for o in self.repository.list_recent(status, customer_id, limit, before, product_id)]
         self.repository.release_connection()  # before the answer is sent, see release_connection()
         return orders
 

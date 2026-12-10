@@ -248,6 +248,41 @@ $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
 $health = Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM
 Check 'services health as admin: 7 services (2 orders instances), none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '7 0'
 
+# ---------------------------------------------------------------- catalog mutations
+# At the end on purpose: the lake checks above count the 198 mice. Product 18 is in 3 seed orders.
+Log "`n### Catalog mutations (catalog_manager, GraphQL): create, update, archive, delete"
+$CAT = Login 'catalog@market.local' $E.SEED_CATALOG_MANAGER_PASSWORD
+function Gq($headers, [string]$q) {
+    $r = Http POST 'http://localhost:8000/graphql' $headers (@{ query = $q } | ConvertTo-Json -Compress)
+    try { return $r.body | ConvertFrom-Json } catch { return [pscustomobject]@{ data = $null; errors = @(@{ extensions = @{ code = "HTTP $($r.code)" } }) } }
+}
+function ErrCode($g) { if ($g.errors) { $g.errors[0].extensions.code } else { 'none' } }
+function Offsets([string]$topic) {
+    $sum = 0
+    docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic $topic 2>$null | ForEach-Object { $sum += [int](($_ -split ':')[-1]) }
+    return $sum
+}
+function Psql([string]$sql) { ((docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c $sql 2>&1 | Out-String).Trim()) }
+$ev0 = Offsets 'product_updated'
+$g = Gq $CAT 'mutation { createProduct(input: {name: "Souris smoke", category: "Souris gamer filaire", priceCents: 4990, tags: ["smoke"], attributes: {dpi_max: 12000}}) { productId status priceCents } }'
+$np = [int]$g.data.createProduct.productId
+Check 'createProduct as catalog_manager -> new id after the 198 mice, active' ("{0} {1}" -f ($np -gt 198), $g.data.createProduct.status) 'True active'
+Check 'the new product has an empty stock line in each of the 3 warehouses' (Psql "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = $np") '3 0'
+Check 'a visitor sees the new product in the shop' (Gq @{} "{ product(productId: $np) { name } }").data.product.name 'Souris smoke'
+Check 'updateProduct changes the price' (Gq $CAT "mutation { updateProduct(productId: $np, input: {priceCents: 5490}) { priceCents } }").data.updateProduct.priceCents 5490
+Check 'archiveProduct -> inactive' (Gq $CAT "mutation { archiveProduct(productId: $np) { status } }").data.archiveProduct.status 'inactive'
+Check 'an archived product is hidden from visitors' ($null -eq (Gq @{} "{ product(productId: $np) { name } }").data.product) 'True'
+Check 'deleteProduct of a product never ordered -> deleted' (Gq $CAT "mutation { deleteProduct(productId: $np) { deleted status } }").data.deleteProduct.deleted 'True'
+Check 'it is gone from MongoDB' (Mongo "db.catalog.countDocuments({product_id: $np})") '0'
+$g = Gq $CAT 'mutation { deleteProduct(productId: 18) { deleted status } }'
+Check 'deleteProduct of an ordered product -> archived instead (orders API)' ("{0} {1}" -f $g.data.deleteProduct.deleted, $g.data.deleteProduct.status) 'False inactive'
+Check 'product 18 back on sale' (Gq $CAT 'mutation { updateProduct(productId: 18, input: {status: active}) { status } }').data.updateProduct.status 'active'
+Check 'negative price -> BAD_USER_INPUT' (ErrCode (Gq $CAT 'mutation { createProduct(input: {name: "x", category: "x", priceCents: -1}) { productId } }')) 'BAD_USER_INPUT'
+Check 'catalog_manager cannot change stock itself -> 403 (the catalog uses its service account)' (Http PUT 'http://localhost:8000/v1/inventory/1' $CAT '{"warehouse_id":1,"quantity":5}').code 403
+Start-Sleep -Seconds 3
+Check '5 product_updated events in Kafka (create, update, archive, archive, back on sale)' ((Offsets 'product_updated') - $ev0) 5
+Check 'no event left waiting in the MongoDB documents' (Mongo 'db.catalog.countDocuments({''outbox.0'': {$exists: true}})') '0'
+
 # ---------------------------------------------------------------- summary
 Run 'containers' { docker compose --profile data --profile obs ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' } | Out-Null
 $ps = docker compose --profile data --profile obs ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'

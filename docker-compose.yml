@@ -230,6 +230,7 @@ services:
       <<: *service-env
       OTEL_SERVICE_NAME: catalog-service
       MONGO_URL: mongodb://catalog_svc:${CATALOG_DB_PASSWORD}@mongo:27017/market?authSource=market
+      AUTH_URL: http://auth-service:8000            # service_account token (CATALOG_SERVICE_API_KEY from .env)
       STOCK_URL: http://stock-service:8000
       ORDERS_URL: http://orders-service:8000
 

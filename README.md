@@ -95,7 +95,7 @@ Inside each Python service:
 | Orders list and detail | done, tested |
 | Orders Saga (POST): reservations, payments, compensation, recovery after a failure, Kafka events (outbox) | done, tested (unit, load test `make load`, failure tests in the smoke test) |
 | High availability: two orders-service instances behind a Kong upstream with health checks, outbox relay safe with several instances, failover test under load (`make failover`, `docs/haute-disponibilite.md`) | done, tested (outbox relays on PostgreSQL in CI, failover in the smoke test) |
-| Catalog mutations | routes and RBAC wired, logic TODO |
+| Catalog mutations: create (stock lines through the Stock API), update, archive, delete or archive if ordered (Orders API), `product_updated` events to Kafka (outbox in the MongoDB document) | done, unit tested (mongomock), smoke test section; full stack to check |
 | Generator, Spark Kafka to raw | first version |
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
 | Pipeline performance: indicators, objectives and last measures (`docs/performance.md`, `data/lake/tools/lake_perf.py`, smoke test section) | done, measured by the smoke test |
