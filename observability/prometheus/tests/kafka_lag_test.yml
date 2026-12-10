@@ -17,6 +17,18 @@ tests:
         values: '950+100x20 _x20'
       - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="1"}'
         values: '500x20 _x20'
+      # a consumer group with a member, 40 messages behind on clicks, and a finished console consumer (no member)
+      # whose lag on the quiet shipments topic only grows: it must not count
+      - series: 'kafka_consumergroup_lag{job="kafka",instance="ke:9308",consumergroup="dashboard",topic="clicks",partition="0"}'
+        values: '40x40'
+      - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="dashboard"}'
+        values: '1x40'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="shipments",partition="0"}'
+        values: '100+1x40'
+      - series: 'kafka_consumergroup_lag{job="kafka",instance="ke:9308",consumergroup="console-consumer-1",topic="shipments",partition="0"}'
+        values: '22+1x40'
+      - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="console-consumer-1"}'
+        values: '0x40'
       # a second query on the same topic, ahead of Kafka (must not go negative)
       - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-alerts:9108",query="alerts_kpis",topic="clicks",partition="1"}'
         values: '600x40'
@@ -37,6 +49,8 @@ tests:
       - expr: consumergroup:kafka_lag:sum
         eval_time: 2m
         exp_samples:
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="dashboard"}'
+            value: 40
           - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:kafka_to_raw",query="kafka_to_raw"}'
             value: 50
           - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:alerts_kpis",query="alerts_kpis"}'
@@ -45,7 +59,22 @@ tests:
         eval_time: 2m
         exp_samples:
           - labels: 'market:kafka_lag:sum'
-            value: 50
+            value: 90
+      # in seconds: dashboard 40 messages at 100 per 15 s = 6 s; the console consumer is left out
+      - expr: consumergroup:kafka_lag:seconds
+        eval_time: 2m
+        exp_samples:
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="dashboard"}'
+            value: 6
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="spark:kafka_to_raw",query="kafka_to_raw"}'
+            value: 7.5
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="spark:alerts_kpis",query="alerts_kpis"}'
+            value: 0
+      - expr: market:kafka_lag_seconds:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:kafka_lag_seconds:max'
+            value: 7.5
       # seconds: 50 messages behind at 100 messages per 15 s = 7.5 s; stopped since 5 min at 9 min = 247.5 s
       - expr: query:spark_kafka_lag:seconds
         eval_time: 2m
