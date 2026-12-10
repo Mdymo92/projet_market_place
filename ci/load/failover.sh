@@ -51,7 +51,8 @@ docker compose stop orders-service > /dev/null 2>&1
 at 26; log "t=$((SECONDS - T0)) s: Kong sees $(health)"
 at 35; log "t=$((SECONDS - T0)) s: docker compose start orders-service"
 docker compose start orders-service > /dev/null 2>&1
-wait_healthy 18 && log "t=$((SECONDS - T0)) s: back in the rotation: $(health)"
+if wait_healthy 18; then log "t=$((SECONDS - T0)) s: back in the rotation: $(health)"
+else log "t=$((SECONDS - T0)) s: not back in the rotation yet: $(health)"; fi
 at 55; log "t=$((SECONDS - T0)) s: docker compose kill orders-service-2 (crash, SIGKILL)"
 docker compose kill orders-service-2 > /dev/null 2>&1
 at 61; log "t=$((SECONDS - T0)) s: Kong sees $(health)"
