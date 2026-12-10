@@ -9,6 +9,7 @@ export const ACTIONS = {
   'dashboard:ops': ['admin', 'analyst', 'logistics'],
   'orders:read': ['admin', 'analyst', 'logistics', 'service_account'],
   'orders:read_own': ['customer'],
+  'orders:create': ['admin', 'service_account', 'customer'],
   'catalog:read': ['admin', 'catalog_manager', 'analyst', 'logistics', 'service_account', 'customer'],
   'catalog:write': ['admin', 'catalog_manager'],
   'observability:read': ['admin'],
