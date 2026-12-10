@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     services: list[str] = [
         "auth-service:8000",
         "orders-service:8000",
+        "orders-service-2:8000",  # second instance (high availability)
         "stock-service:8000",
         "payment-service:8000",
         "catalog-service:8000",

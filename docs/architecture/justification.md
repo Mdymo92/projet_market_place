@@ -209,7 +209,7 @@ La démonstration temps réel porte sur la logistique (rupture de stock proche) 
 
 ## 8. Limites assumées
 
-- **Un seul nœud** pour chaque composant (PostgreSQL, Kafka, MinIO) : pas de haute disponibilité, acceptable pour une démonstration. Pour Kafka, l'évolution (3 brokers, `min.insync.replicas=2`) est décrite dans la partie Kafka.
+- **Un seul nœud** pour chaque composant (PostgreSQL, Kafka, MinIO) : pas de haute disponibilité, acceptable pour une démonstration. Seul le service commandes, qui porte le Saga, tourne en deux instances derrière Kong, avec un test de bascule sous charge (`docs/haute-disponibilite.md`). Pour Kafka, l'évolution (3 brokers, `min.insync.replicas=2`) est décrite dans la partie Kafka.
 - **Paiement simulé** : la règle des 200 € remplace un vrai prestataire.
 - **Lecture directe des tables par le rôle analytique** au lieu d'une capture de changements (CDC, par exemple Debezium) : plus simple, au prix d'une dépendance au format des tables (ADR-003).
 - **Clé JWT partagée (HS256)** : simple à mettre en place ; une version suivante utiliserait une paire de clés (RS256) pour que seul le service Auth puisse signer.
