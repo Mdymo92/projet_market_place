@@ -183,6 +183,8 @@ Le smoke test arrête de vrais conteneurs pendant des commandes :
 - La tâche de reprise relance toutes les 5 s les commandes `pending` depuis plus de 15 s ; un Saga repris saute les étapes déjà faites et sa trace ne note une panne qu'une fois.
 - Disjoncteur par dépendance : après 5 échecs, il répond tout de suite pendant 30 s, puis laisse passer un appel d'essai. **Défaut trouvé par ce test :** `pybreaker` ne quitte l'état ouvert qu'à l'intérieur de `call()`, et notre client testait l'état avant d'appeler : une fois ouvert, le disjoncteur ne se refermait jamais, même service revenu. Corrigé dans le kit commun (donc dans tous les services), avec un test.
 
+**Panne d'une instance du service commandes.** Testée à part, sous charge et à travers Kong (arrêt propre puis plantage, `make failover`) : voir `docs/haute-disponibilite.md`.
+
 **Limite.** Si le paiement reste en panne longtemps, la commande garde son stock réservé jusqu'au retour du service. En production on ajouterait un délai maximum : passé ce délai, libérer le stock et annuler, avec remboursement si le paiement était en fait passé.
 
 ## 9. Suivi en direct : onglet 5 et Grafana (critères 8 et 28)

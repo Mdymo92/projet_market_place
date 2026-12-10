@@ -325,7 +325,7 @@ DOWN=$(python3 -c 'import json;print(sum(1 for t in json.load(open("/tmp/smoke_t
 check "all service targets up" "$DOWN" 0
 # tab 5 reads the same Prometheus through the Dashboard API (admin only)
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
-check "services health as admin: 6 services, none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "6 [True]"
+check "services health as admin: 7 services (2 orders instances), none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "7 [True]"
 # performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
 curl -s --max-time 15 http://localhost:9090/api/v1/rules > /tmp/smoke_rules
 check "KPI recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="kpis"];r=g[0]["rules"] if g else [];print(len(r) >= 18, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
@@ -467,6 +467,20 @@ T0=$SECONDS
 wait_for "outbox emptied after Kafka is back" 180 bash -c "[ \$($PSQL -c 'SELECT (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)' | tr -d '\r ') = 0 ]"
 log "outbox empty $((SECONDS - T0)) s after Kafka was started again"
 check "every event published once Kafka is back" "$($PSQL -c 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL' | tr -d '\r ')" 0
+
+log ""; log "### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
+# orders through Kong for 90 s; one instance is stopped then started, the other killed then started.
+# Wider latency budget than a laptop (shared runner, client retries included); failures and integrity stay strict.
+T=$SECONDS; FO=$(ORDERS_P95_MS=6000 bash ci/load/failover.sh 2>&1); FO_RC=$?
+echo "$FO" >> "$REPORT"
+log "failover test took $((SECONDS - T)) s"
+echo "$FO" | grep -E "^\[|^orders:|^answers by|^gateway errors|^POST|^integrity" | tee -a "$REPORT"
+check "no order failed while an instance was stopped, then killed" "$(echo "$FO" | grep -oE 'FAILED [0-9]+; reads FAILED [0-9]+')" "FAILED 0; reads FAILED 0"
+check "Kong used both instances" "$(echo "$FO" | grep -oE 'answers_by_instance\{instance:orders-[12]\} ok' | wc -l | tr -d ' ')" 2
+check "the stopped instance is back in Kong's rotation before the other is killed" "$(echo "$FO" | grep -c 'back in the rotation: orders-1=HEALTHY orders-2=HEALTHY')" 1
+check "both instances healthy again in Kong" "$(echo "$FO" | grep -c 'after: orders-1=HEALTHY orders-2=HEALTHY')" 1
+check "integrity after the failover test: 0 violations" "$(echo "$FO" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
+check "failover test passed" "$FO_RC" 0
 
 # ---------------------------------------------------------------- summary
 run "containers" $DC ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
