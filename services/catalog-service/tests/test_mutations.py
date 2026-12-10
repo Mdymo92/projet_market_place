@@ -32,8 +32,13 @@ class Down:
 
 
 class FakeAuth(Down):
+    refused = False
+
     async def service_token(self):
         self.check()
+        if self.refused:  # service account missing in auth (CATALOG_SERVICE_API_KEY not set when seeding)
+            request = httpx.Request("POST", "http://auth/v1/auth/token")
+            raise httpx.HTTPStatusError("401", request=request, response=httpx.Response(401, request=request))
         return "svc-token"
 
 
@@ -128,6 +133,15 @@ def test_create_with_auth_down_inserts_nothing(db, fakes, gql):
     assert gql(CREATE, "admin")[1] == "DEPENDENCY_UNAVAILABLE"
     assert db["catalog"].count_documents({}) == 2
     assert db["counters"].find_one()["seq"] == 2  # no id used
+
+
+def test_create_with_the_service_account_refused_says_which_setting_to_fix(db, fakes, client, token):
+    fakes.auth.refused = True
+    body = client.post("/graphql", json={"query": CREATE}, headers=token("admin")).json()
+    error = body["errors"][0]
+    assert error["extensions"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert "CATALOG_SERVICE_API_KEY" in error["message"]
+    assert db["catalog"].count_documents({}) == 2
 
 
 @pytest.mark.parametrize(
