@@ -135,3 +135,25 @@ def test_alert_messages_follow_the_contract(spark, events):
         message = json.loads(r.value)
         jsonschema.validate(message, ALERT_SCHEMA)
         assert r.key == message["payload"]["alert_id"]
+
+
+def test_alerts_are_saved_by_one_query_at_a_time():
+    """The three queries call save_alerts from parallel threads; two Delta MERGEs at once on the alerts table
+    fail with ConcurrentAppendException and stop the job. No Spark needed: only the serialization is checked."""
+    import threading
+    import time
+
+    inside, most = [0], [0]
+
+    @job.one_at_a_time
+    def save(_):
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        time.sleep(0.02)
+        inside[0] -= 1
+
+    threads = [threading.Thread(target=save, args=(i,)) for i in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert most[0] == 1
+    assert job.save_alerts.__wrapped__  # the real save_alerts goes through it

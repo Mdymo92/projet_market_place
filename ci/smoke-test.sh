@@ -394,7 +394,7 @@ check "Prometheus saw the load: more than 5 orders/s at the peak" "$(python3 -c 
 wait_for "payment_failure alert" 300 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure" || {
   code GET "$GW/v1/dashboard/realtime?minutes=15" "$A" > /dev/null
   python3 -c 'import json;[print("minute %s: %d payments, %d failed" % (m["window_start"], m["payments"], m["payments_failed"])) for m in json.load(open("/tmp/smoke_body")) if m["payments"]]' 2>&1 | tee -a "$REPORT"
-  docker compose --profile data logs --tail 30 spark-alerts 2>&1 | grep -E "batch|Exception|Error" | tail -15 | tee -a "$REPORT"; }
+  docker compose --profile data logs spark-alerts 2>&1 | grep -E "batch|Exception|started" | tail -25 | tee -a "$REPORT"; }
 check "refused payments under load raise a payment_failure alert" "$(alerts_of payment_failure | grep -qE 'paiements ont échoué' && echo true || echo false)" true
 check "the hot product selling out raises a low_stock alert" "$(alerts_of low_stock | grep -q . && echo true || echo false)" true
 

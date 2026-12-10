@@ -147,6 +147,13 @@ class ProductService:
     async def service_token(self) -> str:
         try:
             return await self.clients.auth.service_token()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 403):  # auth is up but does not know this service account
+                raise DependencyUnavailable(
+                    "the auth service refused the catalog-service account: set CATALOG_SERVICE_API_KEY in .env, "
+                    "recreate auth-service and catalog-service, then run make seed"
+                ) from exc
+            raise DependencyUnavailable("auth service unavailable, retry later") from exc
         except DOWN as exc:
             raise DependencyUnavailable("auth service unavailable, retry later") from exc
 
