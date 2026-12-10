@@ -33,3 +33,17 @@ def client():
     from app.main import app
 
     return TestClient(app)
+
+
+class NoStock:
+    """Default for every test: the inventory service is not asked (tests that check the stock set their own)."""
+
+    async def of(self, product_id):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_stock_service(monkeypatch):
+    from app.routers import graphql
+
+    monkeypatch.setattr(graphql, "stock_totals", lambda: NoStock())

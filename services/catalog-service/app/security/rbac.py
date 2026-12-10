@@ -30,7 +30,7 @@ MATRIX: dict[str, tuple[str, ...]] = {
     "catalog:read": (*ALL_ROLES, ANONYMOUS),
     "catalog:write": (ADMIN, CATALOG_MANAGER),
     # stock
-    "stock:read": (ADMIN, LOGISTICS, ANALYST),
+    "stock:read": (ADMIN, LOGISTICS, ANALYST, SERVICE),  # SERVICE: the catalog shows the stock per product
     "stock:write": (ADMIN, LOGISTICS, SERVICE),
     "stock:reserve": (ADMIN, SERVICE),
     # payments

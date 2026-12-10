@@ -27,7 +27,7 @@ paths:
   /v1/inventory/stock:
     get:
       summary: Stock per product and warehouse
-      description: "Roles: admin, logistics, analyst"
+      description: "Roles: admin, logistics, analyst, service_account (the catalog sums it per product)"
       parameters:
         - { name: product_id, in: query, schema: { type: integer } }
         - { name: below, in: query, description: Only lines with quantity below this value, schema: { type: integer } }

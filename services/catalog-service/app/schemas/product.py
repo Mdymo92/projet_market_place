@@ -13,7 +13,6 @@ def to_graphql(doc: ProductDocument) -> dict:
         "tags": doc.get("tags", []),
         "description": doc.get("description"),
         "attributes": doc.get("attributes"),
-        "stock": None,  # TODO: ask the stock service (one call per page, not per product)
         "indexedAt": doc.get("indexed_at"),
     }
 

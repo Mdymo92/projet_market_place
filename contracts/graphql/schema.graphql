@@ -22,7 +22,7 @@ type Product {
   description: String
   "Category-specific fields, e.g. { capteur: \"PixArt PMW3389\", dpi_max: 16000, poids_g: 63 }"
   attributes: JSON
-  "Total units in all warehouses (from the inventory service)"
+  "Total units in all warehouses (from the inventory service, at most 5 s old); null when the inventory service cannot answer"
   stock: Int
   indexedAt: DateTime
 }

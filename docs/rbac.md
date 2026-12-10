@@ -19,7 +19,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 | Create an order | ✓ | | | | ✓ | ✓ own | |
 | Read catalog | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ active | ✓ active |
 | Create / edit products | ✓ | ✓ | | | | | |
-| Read stock and warehouses | ✓ | | ✓ | ✓ | | | |
+| Read stock and warehouses | ✓ | | ✓ | ✓ | ✓ | | |
 | Change stock (`PUT /v1/inventory/{id}`) | ✓ | | | ✓ | ✓ | | |
 | Reserve / release stock (Saga) | ✓ | | | | ✓ | | |
 | Create a payment | | | | | ✓ | | |
@@ -32,7 +32,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 
 Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 3 orders in the seed), plus the service accounts `orders-service` and `catalog-service` (API keys `ORDERS_SERVICE_API_KEY`, `CATALOG_SERVICE_API_KEY` in `.env`).
 
-Why a catalog service account: `catalog_manager` may edit products but not stock nor orders (brief matrix). Creating a product makes its empty stock lines (`PUT /v1/inventory/{id}`, `stock:write`) and deleting one asks whether it was ever ordered (`GET /v1/orders?product_id=`, `orders:read`). The catalog service does both calls itself with its own `service_account` token, after checking `catalog:write` on the caller: the person never gets more rights than the matrix gives.
+Why a catalog service account: `catalog_manager` may edit products but not stock nor orders (brief matrix). Creating a product makes its empty stock lines (`PUT /v1/inventory/{id}`, `stock:write`) and deleting one asks whether it was ever ordered (`GET /v1/orders?product_id=`, `orders:read`). The catalog service does both calls itself with its own `service_account` token, after checking `catalog:write` on the caller: the person never gets more rights than the matrix gives. The same account reads the stock lines (`GET /v1/inventory/stock`, `stock:read`) so the catalog can show the total stock of each product, to everyone who may see the product: a number per product, never the lines per warehouse.
 
 Demo for the jury:
 1. Catalog without token → 200 (public), a mutation without token → FORBIDDEN

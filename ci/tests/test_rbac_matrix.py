@@ -42,7 +42,7 @@ def test_matrix_matches_the_brief_table():
             "anonymous",
         },
         "catalog:write": {"admin", "catalog_manager"},
-        "stock:read": {"admin", "analyst", "logistics"},
+        "stock:read": {"admin", "analyst", "logistics", "service_account"},
         "stock:write": {"admin", "logistics", "service_account"},
         "dashboard:read": {"admin", "catalog_manager", "analyst", "logistics"},
         "users:write": {"admin"},
