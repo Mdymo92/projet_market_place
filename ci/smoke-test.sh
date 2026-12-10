@@ -330,6 +330,8 @@ check "services health as admin: 6 services, none down" "$(code GET $GW/v1/dashb
 curl -s --max-time 15 http://localhost:9090/api/v1/rules > /tmp/smoke_rules
 check "KPI recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="kpis"];r=g[0]["rules"] if g else [];print(len(r) >= 18, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
 check "Grafana has the KPI dashboard" "$(curl -s -o /dev/null -w '%{http_code}' -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/market-kpis)" 200
+# Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
+wait_for "gateway traffic in the KPIs" 90 bash -c "curl -s -H '$ADM' '$GW/v1/dashboard/performance?minutes=5' | python3 -c 'import json,sys;sys.exit(0 if any(i[\"id\"]==\"gateway_rps\" and (i[\"value\"] or 0) > 0 for i in json.load(sys.stdin)[\"indicators\"]) else 1)'"
 check "performance KPIs as admin: 11 indicators, gateway traffic measured" "$(code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"))["indicators"];print(len(r), any(i["id"]=="gateway_rps" and (i["value"] or 0) > 0 for i in r))' 2>/dev/null)" "11 True"
 check "performance KPIs as analyst -> 403" "$(code GET $GW/v1/dashboard/performance "$A")" 403
 

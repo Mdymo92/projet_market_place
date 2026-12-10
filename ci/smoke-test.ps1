@@ -254,6 +254,8 @@ try {
 } catch { Check 'KPI recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
 $gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
 Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
+# Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
+WaitFor 'gateway traffic in the KPIs' { @(((Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM).body | ConvertFrom-Json).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 } 90 | Out-Null
 $perf = Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM
 $ind = @(($perf.body | ConvertFrom-Json).indicators)
 Check 'performance KPIs as admin: 11 indicators, gateway traffic measured' ("{0} {1}" -f $ind.Count, (@($ind | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1)) '11 True'

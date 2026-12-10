@@ -259,7 +259,7 @@ class DashboardService:
     async def performance(self, minutes: int) -> Performance:
         """The KPIs of PERFORMANCE_KPIS over the last `minutes`, on one time grid (about 120 points)."""
         step = max(15, minutes * 60 // 120)
-        end = int(self.now().timestamp()) // step * step
+        end = int(self.now().timestamp())  # the last point is now: the value shown is the current one
         start = end - minutes * 60
         grid = list(range(start, end + 1, step))
         as_dt = [datetime.fromtimestamp(t, timezone.utc) for t in grid]  # noqa: UP017

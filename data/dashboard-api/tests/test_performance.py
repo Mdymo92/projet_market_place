@@ -46,7 +46,7 @@ def test_performance_grid_values_and_objectives():
     )
     perf = asyncio.run(DashboardService(None, prometheus=prom, now=NOW).performance(30))
     assert perf.step_s == 15 and len(perf.times) == 121  # 30 min every 15 s, both ends included
-    assert perf.times[-1] == datetime(2026, 12, 2, 11, 0, 0, tzinfo=UTC)  # aligned on the step
+    assert perf.times[-1] == NOW  # the last point is now, not the last step boundary
     assert {c[3] for c in prom.calls} == {15} and len(prom.calls) == len(PERFORMANCE_KPIS)
 
     kpi = {i.id: i for i in perf.indicators}
