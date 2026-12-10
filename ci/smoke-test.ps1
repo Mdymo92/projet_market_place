@@ -281,6 +281,8 @@ $np = [int]$g.data.createProduct.productId
 Check 'createProduct as catalog_manager -> new id after the 198 mice, active' ("{0} {1}" -f ($np -gt 198), $g.data.createProduct.status) 'True active'
 Check 'the new product has an empty stock line in each of the 3 warehouses' (Psql "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = $np") '3 0'
 Check 'a visitor sees the new product in the shop' (Gq @{} "{ product(productId: $np) { name } }").data.product.name 'Souris smoke'
+Start-Sleep -Seconds 6  # the catalog keeps the stock totals 5 s
+Check 'a visitor sees the total stock of a product, from the inventory service' ([string](Gq @{} '{ product(productId: 2) { stock } }').data.product.stock) (Psql 'SELECT sum(quantity) FROM inventory.stock WHERE product_id = 2')
 Check 'updateProduct changes the price' (Gq $CAT "mutation { updateProduct(productId: $np, input: {priceCents: 5490}) { priceCents } }").data.updateProduct.priceCents 5490
 Check 'archiveProduct -> inactive' (Gq $CAT "mutation { archiveProduct(productId: $np) { status } }").data.archiveProduct.status 'inactive'
 Check 'an archived product is hidden from visitors' ($null -eq (Gq @{} "{ product(productId: $np) { name } }").data.product) 'True'
