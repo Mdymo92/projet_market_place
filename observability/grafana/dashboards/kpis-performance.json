@@ -1501,7 +1501,7 @@
       "type": "stat",
       "id": 25,
       "title": "Retard des consommateurs Kafka",
-      "description": "Objectif : revient à 0 après un pic, alerte au-delà de 1000 messages.",
+      "description": "Messages pas encore lus par les consommateurs (groupes Kafka et requêtes Spark), en secondes de trafic. Spark lit toutes les 10 s : environ 10 s attendent toujours. Objectif et alerte : 60 s.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1519,14 +1519,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "market:kafka_lag:sum",
+          "expr": "market:kafka_lag_seconds:max",
           "instant": false,
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "s",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -1536,7 +1536,7 @@
               },
               {
                 "color": "red",
-                "value": 1000
+                "value": 60
               }
             ]
           },

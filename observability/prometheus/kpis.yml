@@ -65,11 +65,40 @@ groups:
       - record: market:kafka_messages:rate1m
         expr: sum(rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))
 
+      # messages Kafka holds that a Spark streaming query has not read yet: end of the partition minus the next offset
+      # the query will read. last_over_time keeps a stopped job's last position for 15 min, so its lag keeps
+      # growing while it is down and drains when it restarts (Spark commits nothing to Kafka: see stream_metrics.py)
+      - record: query_topic:spark_kafka_lag:sum
+        expr: >
+          sum by (query, topic) (clamp_min(
+            kafka_topic_partition_current_offset - on (topic, partition) group_right
+            last_over_time(spark_kafka_processed_offset[15m]), 0))
+
+      # consumer groups that commit to Kafka, plus the Spark queries (named spark:<query>)
       - record: consumergroup:kafka_lag:sum
-        expr: sum by (consumergroup) (kafka_consumergroup_lag)
+        expr: >
+          sum by (consumergroup) (kafka_consumergroup_lag)
+          or label_replace(sum by (query) (query_topic:spark_kafka_lag:sum), "consumergroup", "spark:$1", "query", "(.+)")
 
       - record: market:kafka_lag:sum
-        expr: sum(kafka_consumergroup_lag) or vector(0)
+        expr: (sum(kafka_consumergroup_lag) or vector(0)) + (sum(query_topic:spark_kafka_lag:sum) or vector(0))
+
+      # the same lag in seconds: messages waiting / messages per second on the topics read. Spark reads every 10 s,
+      # so about 10 s of messages always wait between two micro-batches; while a job is stopped this is ~ the time
+      # it has been down. A count threshold would depend on the traffic (x10 on Black Friday), seconds do not
+      - record: query:spark_kafka_lag:seconds
+        expr: >
+          sum by (query) (query_topic:spark_kafka_lag:sum)
+          / clamp_min(sum by (query) (0 * query_topic:spark_kafka_lag:sum + on (topic) group_left topic:kafka_messages:rate1m), 0.01)
+
+      - record: consumergroup:kafka_lag:seconds
+        expr: >
+          sum by (consumergroup) (kafka_consumergroup_lag)
+          / clamp_min(sum by (consumergroup) (0 * sum by (consumergroup, topic) (kafka_consumergroup_lag) + on (topic) group_left topic:kafka_messages:rate1m), 0.01)
+          or label_replace(query:spark_kafka_lag:seconds, "consumergroup", "spark:$1", "query", "(.+)")
+
+      - record: market:kafka_lag_seconds:max
+        expr: max(consumergroup:kafka_lag:seconds) or vector(0)
 
       # events written by orders, stock and payments and not yet published to Kafka
       - record: market:outbox_pending:sum

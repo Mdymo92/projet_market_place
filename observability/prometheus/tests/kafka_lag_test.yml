@@ -1,0 +1,75 @@
+# Unit tests of the Kafka lag rules (kpis.yml, alerts.yml) on simulated series, run in CI (ci.yml) with:
+#   docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.54.1 test rules /etc/prometheus/tests/kafka_lag_test.yml
+rule_files:
+  - ../alerts.yml
+  - ../kpis.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      # Kafka end of partitions grows by 100 per scrape on clicks/0, fixed on clicks/1
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="0"}'
+        values: '1000+100x40'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="1"}'
+        values: '500x40'
+      # kafka_to_raw keeps up for 5 min (behind by 50 on p0), then stops reporting (job down) at 5 min
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="0"}'
+        values: '950+100x20 _x20'
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="1"}'
+        values: '500x20 _x20'
+      # a second query on the same topic, ahead of Kafka (must not go negative)
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-alerts:9108",query="alerts_kpis",topic="clicks",partition="1"}'
+        values: '600x40'
+    promql_expr_test:
+      - expr: query_topic:spark_kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'query_topic:spark_kafka_lag:sum{query="kafka_to_raw",topic="clicks"}'
+            value: 50
+          - labels: 'query_topic:spark_kafka_lag:sum{query="alerts_kpis",topic="clicks"}'
+            value: 0
+      # job stopped at 5 min: its last position is kept, so the lag grows (Kafka at 1000+100*36 at 9 min)
+      - expr: query_topic:spark_kafka_lag:sum{query="kafka_to_raw"}
+        eval_time: 9m
+        exp_samples:
+          - labels: 'query_topic:spark_kafka_lag:sum{query="kafka_to_raw",topic="clicks"}'
+            value: 1650
+      - expr: consumergroup:kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:kafka_to_raw",query="kafka_to_raw"}'
+            value: 50
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:alerts_kpis",query="alerts_kpis"}'
+            value: 0
+      - expr: market:kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:kafka_lag:sum'
+            value: 50
+      # seconds: 50 messages behind at 100 messages per 15 s = 7.5 s; stopped since 5 min at 9 min = 247.5 s
+      - expr: query:spark_kafka_lag:seconds
+        eval_time: 2m
+        exp_samples:
+          - labels: 'query:spark_kafka_lag:seconds{query="kafka_to_raw"}'
+            value: 7.5
+          - labels: 'query:spark_kafka_lag:seconds{query="alerts_kpis"}'
+            value: 0
+      - expr: query:spark_kafka_lag:seconds{query="kafka_to_raw"}
+        eval_time: 9m
+        exp_samples:
+          - labels: 'query:spark_kafka_lag:seconds{query="kafka_to_raw"}'
+            value: 247.5
+      - expr: market:kafka_lag_seconds:max
+        eval_time: 9m
+        exp_samples:
+          - labels: 'market:kafka_lag_seconds:max'
+            value: 247.5
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, consumergroup: "spark:kafka_to_raw", query: kafka_to_raw }
+            exp_annotations: { summary: "Consumer spark:kafka_to_raw more than 60 s of messages behind Kafka" }

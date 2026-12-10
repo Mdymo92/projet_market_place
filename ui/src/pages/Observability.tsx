@@ -100,12 +100,13 @@ export function Observability() {
 
       <div className="grid-2">
         <TrendPanel
-          title="Kafka et outbox"
-          subtitle="Messages en retard chez les consommateurs, événements pas encore publiés"
-          indicators={pick('kafka_lag', 'outbox_pending')}
+          title="Retard des consommateurs Kafka"
+          subtitle="Messages pas encore lus, en secondes de trafic. Spark lit toutes les 10 s : environ 10 s attendent toujours"
+          indicators={pick('kafka_lag')}
           labels={labels}
-          unit="count"
+          unit="s"
           state={perf}
+          threshold={{ value: 60, label: 'objectif : 60 s' }}
         />
         <TrendPanel
           title="Temps réel : événement → Kafka"

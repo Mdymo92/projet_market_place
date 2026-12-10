@@ -82,7 +82,8 @@ PERFORMANCE_KPIS = [
     KpiDefinition(
         "error_ratio", "Réponses en erreur (5xx)", "health", "ratio", "market:http_errors:ratio_rate1m", 0.01
     ),
-    KpiDefinition("kafka_lag", "Retard des consommateurs Kafka", "health", "count", "market:kafka_lag:sum", 1000),
+    # messages not read yet, in seconds of traffic (consumer groups and Spark queries, see kpis.yml)
+    KpiDefinition("kafka_lag", "Retard des consommateurs Kafka", "health", "s", "market:kafka_lag_seconds:max", 60),
     KpiDefinition(
         "outbox_pending", "Événements en attente dans les outbox", "health", "count", "market:outbox_pending:sum"
     ),

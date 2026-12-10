@@ -9,8 +9,14 @@ Next jobs (owner: Ilyes): raw -> staging (typing, dedup on event_id, email hashi
 windows + watermark for KPIs and alerts -> consumption + topic alerts.
 """
 
+import os
+import sys
+
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other modules of data/spark/jobs
+import stream_metrics  # noqa: E402
 
 TOPICS = "clicks,orders,payments,inventory,shipments,product_updated"
 RAW_PATH = "s3a://raw/events"
@@ -18,10 +24,9 @@ CHECKPOINT = "s3a://checkpoints/kafka_to_raw"
 
 
 def main() -> None:
-    import os
-
     spark = SparkSession.builder.appName("kafka_to_raw").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
+    stream_metrics.install(spark)  # offsets read, for the Kafka lag in Prometheus
 
     stream = (
         spark.readStream.format("kafka")
