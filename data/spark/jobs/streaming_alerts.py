@@ -18,13 +18,19 @@ schemas of their contracts, and runs three streaming queries (trigger every 10 s
 Every alert has a deterministic alert_id: only alerts never seen are published on the Kafka topic `alerts`
 (contract contracts/events/alert.json), then MERGEd into consumption/alerts. A replayed micro-batch can publish
 an alert twice at worst (at least once); consumers drop the same alert_id.
+The three queries run their micro-batches in parallel threads of the same driver and all write consumption/alerts:
+save_alerts takes a lock, else two Delta MERGEs on the same partition fail with ConcurrentAppendException, the
+query stops, the container restarts and the alerts come minutes late (seen in the smoke test).
 
 Run: always on in the spark-alerts container (profile data).
 """
 
+import functools
 import json
 import os
 import sys
+import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other jobs of data/spark/jobs
 from raw_to_staging import envelope_schema, load_contract  # noqa: E402  same contracts and parsing as the batch
@@ -292,6 +298,19 @@ def to_alert_event(alerts):
     return alerts.select(F.col("alert_id").alias("key"), value.alias("value"))
 
 
+def one_at_a_time(fn):
+    """Serialize the calls of fn across threads (the micro-batches of the three queries)."""
+    lock = threading.Lock()
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with lock:
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@one_at_a_time
 def save_alerts(spark, alerts, bootstrap: str) -> int:
     """Keep only alerts never seen, publish them on Kafka, then store them (MERGE on alert_id). Returns how many."""
     from delta.tables import DeltaTable
@@ -363,6 +382,7 @@ def main() -> None:
 
     # 1. KPIs per minute (+ order_spike, payment_failure)
     def kpis_batch(batch, batch_id):
+        started = time.monotonic()
         batch = batch.cache()
         if DeltaTable.isDeltaTable(spark, KPIS_PATH):
             DeltaTable.forPath(spark, KPIS_PATH).alias("t").merge(
@@ -371,13 +391,16 @@ def main() -> None:
         else:
             batch.write.format("delta").partitionBy("day").save(KPIS_PATH)
         new = save_alerts(spark, window_alerts(batch), bootstrap)
-        print(f"kpis batch {batch_id}: {batch.count()} windows, {new} new alerts", flush=True)
+        took = time.monotonic() - started
+        print(f"kpis batch {batch_id}: {batch.count()} windows, {new} new alerts in {took:.1f} s", flush=True)
         batch.unpersist()
 
     # 2. sessions (+ abandoned_cart)
     def sessions_batch(batch, batch_id):
+        started = time.monotonic()
         new = save_alerts(spark, abandoned_cart_alerts(batch), bootstrap)
-        print(f"sessions batch {batch_id}: {new} new abandoned cart alerts", flush=True)
+        took = time.monotonic() - started
+        print(f"sessions batch {batch_id}: {new} new abandoned cart alerts in {took:.1f} s", flush=True)
 
     # 3. stock (+ low_stock, warehouse_saturation)
     base = warehouse_snapshot(spark).cache()
