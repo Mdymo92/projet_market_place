@@ -30,6 +30,8 @@ from app.schemas.dashboard import (
     MinuteKpis,
     Performance,
     ServiceHealth,
+    SimilarProduct,
+    SimilarProducts,
     Summary,
     TopProduct,
     WarehouseLine,
@@ -187,6 +189,39 @@ class DashboardService:
             )
             for r in rows
         ]
+
+    async def similar_products(self, token: str, product_id: int, limit: int = 4) -> SimilarProducts:
+        """The "souris similaires" of the lake, minus the products archived since the last batch (live catalog).
+        If the catalog cannot be reached the lake's list is shown as is: a suggestion, not a sale."""
+        rows = self.lake.similar_products(product_id)
+        if rows and self.catalog is not None:
+            try:
+                names = await self.catalog.names(token)
+                archived = await self.catalog.archived(token)
+            except (*DOWN_ERRORS, KeyError, TypeError):
+                names, archived = {}, set()
+            rows = [
+                r | {"similar_name": names.get(r["similar_product_id"], r["similar_name"])}
+                for r in rows
+                if r["similar_product_id"] not in archived and (not names or r["similar_product_id"] in names)
+            ]
+        items = [
+            SimilarProduct(
+                rank=rank,
+                product_id=r["similar_product_id"],
+                name=r["similar_name"],
+                brand=r["similar_brand"],
+                price_cents=r["similar_price_cents"],
+                reasons=r["reasons"] or [],
+                **{
+                    k: r[k] for k in ("score", "spec_score", "view_score", "purchase_score", "co_views", "co_purchases")
+                },
+            )
+            for rank, r in enumerate(rows[:limit], 1)
+        ]
+        return SimilarProducts(
+            product_id=product_id, items=items, data_as_of=max((r["computed_at"] for r in rows), default=None)
+        )
 
     # ------------------------------------------------------------ Stock API (live)
 

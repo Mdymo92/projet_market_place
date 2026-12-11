@@ -224,3 +224,47 @@ def test_concurrent_requests_read_a_table_once(lake_root, monkeypatch):
     assert len(opened) == 1
     assert len(results) == 10 and all(r == results[0] for r in results) and len(results[0]) == 3
     assert [a["type"] for a in repo.alerts(1, "order_spike")] == ["order_spike"]
+
+
+def test_similar_products_best_first_without_archived_ones(client, token, lake):
+    r = client.get("/v1/dashboard/products/1/similar", headers=token("customer"))
+    assert r.status_code == 200  # the shop shows them: every role that reads the catalog
+    body = r.json()
+    assert body["product_id"] == 1 and body["data_as_of"].startswith("2026-12-02T11:00")
+    # 7 was archived after the batch: left out, and the ranks close up
+    assert [(p["rank"], p["product_id"]) for p in body["items"]] == [(1, 2), (2, 3)]
+    first = body["items"][0]
+    assert first["name"] == "Razer Viper V3 Pro"  # live catalog name over the lake's
+    assert first["reasons"] == ["même connexion", "vues ensemble dans 12 sessions"]
+    assert (first["score"], first["co_views"], first["co_purchases"]) == (0.82, 12, 2)
+    assert body["items"][1]["reasons"] == []
+
+
+def test_similar_products_limit_and_unknown_product(client, token, lake):
+    r = client.get("/v1/dashboard/products/1/similar?limit=1", headers=token("analyst")).json()
+    assert len(r["items"]) == 1
+    empty = client.get("/v1/dashboard/products/999/similar", headers=token("analyst")).json()
+    assert empty == {"product_id": 999, "items": [], "data_as_of": None}
+    assert client.get("/v1/dashboard/products/1/similar?limit=7", headers=token("analyst")).status_code == 422
+
+
+def test_similar_products_need_a_token(client, lake):
+    assert client.get("/v1/dashboard/products/1/similar").status_code == 401
+
+
+def test_similar_products_when_the_catalog_is_down(lake_root):
+    import asyncio
+
+    import httpx
+
+    from app.repositories.lake_repository import LakeRepository
+    from app.services.dashboard_service import DashboardService
+
+    class DownCatalog:
+        async def names(self, token):
+            raise httpx.ConnectError("down")
+
+    service = DashboardService(LakeRepository(root=str(lake_root), storage_options={}), catalog=DownCatalog())
+    r = asyncio.run(service.similar_products("t", 1))
+    assert [p.product_id for p in r.items] == [2, 7, 3]  # the lake's list as is
+    assert r.items[0].name == "old name of 2"
