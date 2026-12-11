@@ -13,6 +13,10 @@ make ui-test             # lint, type check, unit tests, build (also the CI job 
 
 Log in with a test account of `make seed` (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
 
+## Art direction (Clic & Frag)
+
+Dark "arena" theme by default: graphite background, acid green accent (`--accent`), cut corners like a game HUD, titles in Chakra Petch, text in Inter. Both fonts come from `@fontsource` and are bundled by Vite, so the demo works offline. The sun button in the top bar switches to a light theme (for a projector that washes out dark screens); only that choice is kept in `localStorage`. Every color is a CSS variable at the top of `src/styles.css`; the logo is `src/components/Logo.tsx`. Screenshots: `docs/design/`.
+
 ## Rules
 
 - Every number comes from the APIs behind Kong (`http://localhost:8000`), nothing hard coded. Amounts arrive in integer cents and are turned into euros only on screen; hours and days are French ones (`Europe/Paris`).

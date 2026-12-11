@@ -3,6 +3,7 @@
 // edit, archive and delete products. Customers see the shop: active products only (the service filters).
 import { useEffect, useState, type ReactNode } from 'react'
 import { graphql } from '../api'
+import { MouseVisual } from '../components/MouseVisual'
 import { ErrorText, Panel } from '../components/Panel'
 import { useGraphql } from '../hooks/useApi'
 import {
@@ -23,6 +24,7 @@ import {
 } from '../lib/catalog'
 import { formatCents, formatDateTime, formatInt } from '../lib/format'
 import { can } from '../lib/rbac'
+import { gauge, hueOf, isUltralight, specsOf, STOCK_LABELS, stockLevel } from '../lib/specs'
 import type { Product, ProductPage, ProductStatus, Role } from '../lib/types'
 
 const PAGE = 20
@@ -38,6 +40,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
   const [selected, setSelected] = useState<Product | null>(null)
   const [editing, setEditing] = useState<Editing>(null)
   const [notice, setNotice] = useState<string>()
+  const [view, setView] = useState<'grid' | 'list'>('grid')
 
   // the search box asks the service 300 ms after the last key, not at every key
   const [search, setSearch] = useState('')
@@ -88,17 +91,16 @@ export function Catalogue({ roles }: { roles: Role[] }) {
           Recherche
           <input type="search" placeholder="nom, description…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
-        <label className="field">
+        <div className="field">
           Catégorie
-          <select value={filters.category} onChange={(e) => setFilter({ category: e.target.value })}>
-            <option value="">Toutes</option>
-            {(categories.data?.categories ?? []).map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
+          <div className="chips" role="group" aria-label="Catégorie">
+            {['', ...(categories.data?.categories ?? [])].map((c) => (
+              <button key={c || 'all'} className={`chip ${filters.category === c ? 'chip-on' : ''}`} aria-pressed={filters.category === c} onClick={() => setFilter({ category: c })}>
+                {c ? c.replace(/^souris gamer /i, '').replace(/^./, (l) => l.toUpperCase()) : 'Toutes'}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
         {staff && (
           <label className="field">
             Statut
@@ -131,40 +133,65 @@ export function Catalogue({ roles }: { roles: Role[] }) {
         />
       )}
 
-      <div className="grid-2 grid-orders">
+      <div className="catalog-layout">
         <Panel
           title="Produits"
           subtitle={page.data ? `${formatInt(total)} produit${total > 1 ? 's' : ''}${staff ? '' : ' en vente'}` : undefined}
+          actions={
+            <div className="view-switch" role="group" aria-label="Affichage">
+              <button className={view === 'grid' ? 'chip chip-on' : 'chip'} aria-pressed={view === 'grid'} onClick={() => setView('grid')} title="Cartes">
+                ▦ Cartes
+              </button>
+              <button className={view === 'list' ? 'chip chip-on' : 'chip'} aria-pressed={view === 'list'} onClick={() => setView('list')} title="Liste">
+                ☰ Liste
+              </button>
+            </div>
+          }
           error={page.error}
           loading={page.loading}
           empty={items.length === 0}
           emptyText="Aucun produit pour ces filtres."
         >
-          <table className="table table-click">
-            <thead>
-              <tr>
-                <th>Produit</th>
-                <th>Catégorie</th>
-                <th className="num">Prix</th>
-                <th className="num">Stock</th>
-              </tr>
-            </thead>
-            <tbody>
+          {view === 'grid' ? (
+            <div className="pgrid">
               {items.map((p) => (
-                <tr key={p.productId} className={p.productId === selected?.productId ? 'row-selected' : undefined} onClick={() => setSelected(p)}>
-                  <td>
-                    <button className="link" onClick={() => setSelected(p)}>
-                      {p.name}
-                    </button>
-                    {p.status === 'inactive' && <span className="badge badge-neutral">Archivé</span>}
-                  </td>
-                  <td>{p.category}</td>
-                  <td className="num">{formatCents(p.priceCents)}</td>
-                  <td className={`num ${p.stock === 0 ? 'text-critical' : ''}`}>{formatInt(p.stock)}</td>
-                </tr>
+                <ProductTile key={p.productId} product={p} selected={p.productId === selected?.productId} onSelect={() => setSelected(p)} />
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <table className="table table-click">
+              <thead>
+                <tr>
+                  <th>Produit</th>
+                  <th>Marque</th>
+                  <th className="num">Poids</th>
+                  <th className="num">DPI max</th>
+                  <th className="num">Prix</th>
+                  <th className="num">Stock</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((p) => {
+                  const specs = specsOf(p)
+                  return (
+                    <tr key={p.productId} className={p.productId === selected?.productId ? 'row-selected' : undefined} onClick={() => setSelected(p)}>
+                      <td>
+                        <button className="link" onClick={() => setSelected(p)}>
+                          {p.name}
+                        </button>
+                        {p.status === 'inactive' && <span className="badge badge-neutral">Archivé</span>}
+                      </td>
+                      <td className="muted">{specs.brand ?? '–'}</td>
+                      <td className="num">{specs.weightG != null ? `${specs.weightG} g` : '–'}</td>
+                      <td className="num">{formatInt(specs.dpiMax)}</td>
+                      <td className="num">{formatCents(p.priceCents)}</td>
+                      <td className={`num ${p.stock === 0 ? 'text-critical' : ''}`}>{formatInt(p.stock)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
           {total > PAGE && (
             <div className="pager">
               <button className="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
@@ -192,11 +219,69 @@ export function Catalogue({ roles }: { roles: Role[] }) {
             onChanged={afterChange}
           />
         ) : (
-          <Panel title="Fiche produit">
-            <p className="muted">Choisissez un produit pour voir sa fiche et ses attributs.</p>
+          <Panel title="Fiche produit" className="product-sheet">
+            <p className="muted">Choisissez un produit pour voir sa fiche technique et ses attributs.</p>
           </Panel>
         )}
       </div>
+    </div>
+  )
+}
+
+function StockBadge({ stock }: { stock: number | null | undefined }) {
+  const level = stockLevel(stock)
+  return (
+    <span className={`stock stock-${level}`}>
+      <span className="stock-dot" aria-hidden="true" />
+      {STOCK_LABELS[level]}
+      {stock != null && stock > 0 && <span className="stock-count"> · {formatInt(stock)}</span>}
+    </span>
+  )
+}
+
+/** One product of the grid: drawn visual, brand, name, three key specs, price and stock. */
+function ProductTile({ product, selected, onSelect }: { product: Product; selected: boolean; onSelect: () => void }) {
+  const specs = specsOf(product)
+  const archived = product.status === 'inactive'
+  const keySpecs = [
+    specs.weightG != null ? `${specs.weightG} g` : null,
+    specs.dpiMax != null ? `${formatInt(specs.dpiMax)} DPI` : null,
+    specs.pollingHz != null ? `${formatInt(specs.pollingHz)} Hz` : null,
+  ].filter(Boolean)
+  return (
+    <button className={`pcard ${selected ? 'pcard-on' : ''} ${archived ? 'pcard-archived' : ''}`} aria-pressed={selected} onClick={onSelect}>
+      <span className="pcard-visual">
+        <MouseVisual hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={archived} />
+        <span className="pcard-flags">
+          {archived && <span className="badge badge-neutral">Archivé</span>}
+          {specs.wireless && <span className="flag">Sans fil</span>}
+          {isUltralight(specs) && <span className="flag flag-accent">Ultra-légère</span>}
+        </span>
+      </span>
+      <span className="pcard-body">
+        <span className="pcard-brand">{specs.brand ?? product.category}</span>
+        <span className="pcard-name">{product.name}</span>
+        {keySpecs.length > 0 && <span className="pcard-specs">{keySpecs.join(' · ')}</span>}
+        <span className="pcard-foot">
+          <span className="pcard-price">{formatCents(product.priceCents)}</span>
+          <StockBadge stock={product.stock} />
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function Gauge({ label, value, ratio, hint }: { label: string; value: string; ratio: number | null; hint: string }) {
+  return (
+    <div className="gauge">
+      <div className="gauge-top">
+        <span className="gauge-label">{label}</span>
+        <strong className="gauge-value">{value}</strong>
+      </div>
+      <div className="gauge-track" title={hint}>
+        {ratio != null && <div className="gauge-bar" style={{ width: `${Math.round(ratio * 100)}%` }} />}
+      </div>
+      <span className="gauge-hint">{hint}</span>
     </div>
   )
 }
@@ -246,45 +331,86 @@ function ProductCard({
       else onChanged({ ...product, status: r.status }, `${product.name} a déjà été commandé : archivé au lieu d'être supprimé.`)
     })
 
+  const specs = specsOf(product)
+  const facts: [string, string | null][] = [
+    ['Capteur', specs.sensor],
+    ['Boutons', specs.buttons != null ? String(specs.buttons) : null],
+    ['Switchs', specs.switches],
+    ['Dimensions', specs.dimensions ? `${specs.dimensions.length} × ${specs.dimensions.width} × ${specs.dimensions.height} mm` : null],
+    ['Connexion', specs.wireless == null ? null : specs.wireless ? 'Sans fil' : 'Filaire'],
+  ]
+
   return (
     <Panel
+      className="product-sheet"
       title={product.name}
       subtitle={`n° ${product.productId} · ${product.category}${product.indexedAt ? ` · indexé le ${formatDateTime(product.indexedAt)}` : ''}`}
       actions={<span className={`badge ${product.status === 'active' ? 'badge-good' : 'badge-neutral'}`}>{product.status === 'active' ? 'Actif' : 'Archivé'}</span>}
     >
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Prix</span>
-          <strong className="kpi-value">{formatCents(product.priceCents)}</strong>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Stock total</span>
-          <strong className="kpi-value">{formatInt(product.stock)}</strong>
+      <div className="sheet-hero">
+        <MouseVisual hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={product.status === 'inactive'} />
+        <div className="sheet-buy">
+          {specs.brand && <span className="pcard-brand">{specs.brand}</span>}
+          <strong className="sheet-price">{formatCents(product.priceCents)}</strong>
+          <StockBadge stock={product.stock} />
           {product.stock == null && <span className="kpi-hint">service de stock injoignable pour le moment</span>}
         </div>
       </div>
-      {product.description && <p>{product.description}</p>}
-      {product.tags.length > 0 && (
+      {product.description && <p className="sheet-desc">{product.description}</p>}
+      {(specs.weightG != null || specs.dpiMax != null || specs.pollingHz != null) && (
+        <div className="gauges">
+          <Gauge label="Poids" value={specs.weightG != null ? `${specs.weightG} g` : '–'} ratio={gauge(specs.weightG, 40, 140, true)} hint="plus la barre est longue, plus elle est légère" />
+          <Gauge label="DPI max" value={formatInt(specs.dpiMax)} ratio={gauge(specs.dpiMax, 0, 36000)} hint="jusqu'à 36 000" />
+          <Gauge label="Polling" value={specs.pollingHz != null ? `${formatInt(specs.pollingHz)} Hz` : '–'} ratio={gauge(specs.pollingHz, 0, 8000)} hint="jusqu'à 8 000 Hz" />
+        </div>
+      )}
+      {facts.some(([, v]) => v) && (
+        <dl className="facts">
+          {facts
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+      {(specs.grips.length > 0 || product.tags.length > 0) && (
         <p className="tags">
-          {product.tags.map((t) => (
-            <span key={t} className="tag">
-              {t}
+          {specs.grips.map((g) => (
+            <span key={`grip-${g}`} className="tag tag-accent">
+              prise {g}
             </span>
           ))}
+          {product.tags
+            .filter((t) => !t.startsWith('grip-') && t !== 'souris' && t !== 'gaming')
+            .map((t) => (
+              <span key={t} className="tag">
+                {t}
+              </span>
+            ))}
         </p>
       )}
+      {specs.url && (
+        <a className="sheet-link" href={specs.url} target="_blank" rel="noreferrer noopener">
+          Page du fabricant ↗
+        </a>
+      )}
       {attributes.length > 0 && (
-        <table className="table">
-          <caption className="muted small">Attributs propres à la catégorie (document MongoDB)</caption>
-          <tbody>
-            {attributes.map(([k, v]) => (
-              <tr key={k}>
-                <th scope="row">{k.replace(/_/g, ' ')}</th>
-                <td>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <details className="raw-doc">
+          <summary>Document MongoDB complet ({attributes.length} attributs propres à la catégorie)</summary>
+          <table className="table">
+            <tbody>
+              {attributes.map(([k, v]) => (
+                <tr key={k}>
+                  <th scope="row">{k.replace(/_/g, ' ')}</th>
+                  <td>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
       {writer && (
         <div className="form-actions">
