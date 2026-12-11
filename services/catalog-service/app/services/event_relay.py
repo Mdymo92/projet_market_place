@@ -9,11 +9,22 @@ a crash between the send and the pull sends an event again, consumers drop an ev
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 
 from app.core.events import OUTBOX_PENDING
+from app.core.metrics import EVENT_DELAY
 
 log = logging.getLogger("events")
 TOPIC = "product_updated"
+
+
+def observe_delay(event: dict, acked: datetime) -> None:
+    """Time from the change (occurred_at) to Kafka's acknowledgement: how long other teams wait for a new price."""
+    try:
+        occurred = datetime.fromisoformat(event["occurred_at"])
+    except (KeyError, TypeError, ValueError):
+        return
+    EVENT_DELAY.observe(max(0.0, (acked - occurred).total_seconds()))
 
 
 class MongoOutboxRelay:
@@ -50,6 +61,9 @@ class MongoOutboxRelay:
             key = str(doc["product_id"]).encode()  # key = product_id: the events of a product stay in order
             futures = [await self.producer.send(TOPIC, json.dumps(e).encode(), key=key) for e in doc["outbox"]]
             await asyncio.gather(*futures)  # acknowledged by Kafka before they leave the document
+            acked = datetime.now(UTC)
+            for e in doc["outbox"]:
+                observe_delay(e, acked)
             ids = [e["event_id"] for e in doc["outbox"]]
             await asyncio.to_thread(self.repository_factory().mark_sent, doc["product_id"], ids)
             sent += len(ids)

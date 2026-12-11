@@ -264,6 +264,14 @@ WaitFor 'Spark offsets in Prometheus' { (SparkQueries) -eq '4' } 90 | Out-Null
 Check 'Kafka lag measured for the 4 Spark streaming queries (kafka_to_raw + 3 alert queries)' (SparkQueries) 4
 $gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
 Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
+Check 'Grafana has the per-role dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-roles' @{ Authorization = $gauth }).code 200
+try {
+    $roleRules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'roles' } | ForEach-Object { $_.rules })
+    Check 'per-role recording rules loaded and evaluated without error' ("{0} {1}" -f ($roleRules.Count -ge 11), (@($roleRules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
+} catch { Check 'per-role recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
+function LakeTables { try { $r = (Invoke-RestMethod 'http://localhost:9090/api/v1/query' -Body @{ query = 'count(table:lake_files:max)' } -TimeoutSec 15).data.result; if ($r) { $r[0].value[1] } else { 0 } } catch { 0 } }
+WaitFor 'Delta file counts in Prometheus' { (LakeTables) -eq '3' } 120 | Out-Null
+Check 'Delta files measured for the streaming and batch tables (analyst indicator)' (LakeTables) 3
 # Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
 WaitFor 'gateway traffic in the KPIs' { @(((Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM).body | ConvertFrom-Json).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 } 90 | Out-Null
 $perf = Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM

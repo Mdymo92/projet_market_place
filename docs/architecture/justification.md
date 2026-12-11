@@ -186,6 +186,8 @@ Le streaming coûte plus cher qu'un traitement par lot (plus de ressources, de r
 | analyst | Ventes du jour, panier abandonné, pic de commandes | Micro-batch toutes les 10 s, fenêtres d'une minute, agrégats pré-calculés, fenêtre de session de 2 min pour les paniers (voir plus bas) | Fraîcheur < 60 s, API p95 < 500 ms |
 | catalog_manager | Voir un changement de prix pris en compte | Pas de streaming : une API classique suffit, un événement `product_updated` met à jour le lake | Prise en compte < 1 min |
 
+Chaque rôle a sa ligne dans le tableau Grafana « Temps réel par rôle » (uid `market-roles`), avec au moins deux de ces indicateurs mesurés en direct (`docs/performance.md`, section 10).
+
 La démonstration temps réel porte sur la logistique (rupture de stock proche) et le paiement, là où le besoin est le plus fort. Pour l'analyste et le catalogue, ne pas faire de streaming est un choix assumé, pas un oubli.
 
 **Écarts assumés avec les valeurs indicatives du sujet et de la maquette :**
