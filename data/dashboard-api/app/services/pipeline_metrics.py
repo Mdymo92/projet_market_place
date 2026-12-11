@@ -4,6 +4,9 @@ The streaming job (spark-alerts) writes its measures into the lake, not into Pro
 minute (consumption/realtime_kpis) and event time to alert (consumption/alerts). This collector reads them back
 at each scrape (every 5 s; the lake repository re-reads those two tables at most every 5 s), so Grafana and
 tab 5 follow them live next to the API and Kafka KPIs (indicators I3, I4 and I6 of docs/performance.md).
+
+It also gives the number and average size of the data files of the tables the streaming job writes: each
+micro-batch adds files, and thousands of small files slow every read (analyst indicator of the brief).
 """
 
 import logging
@@ -18,6 +21,7 @@ from app.repositories.lake_repository import LakeRepository
 
 log = logging.getLogger(__name__)
 
+FILE_TABLES = ("alerts", "realtime_kpis", "kpis_daily")  # the 2 written every 10 s by streaming, 1 batch to compare
 ALERTS_PER_TYPE = 20  # the alert latency is the median of the last 20 alerts of each type
 
 
@@ -44,13 +48,17 @@ class PipelineCollector(Collector):
             f"Event time to alert, median of the last {ALERTS_PER_TYPE} alerts of each type",
             labels=["alert_type"],
         )
+        files = GaugeMetricFamily("market_lake_files", "Data files of the current version of a table", labels=["table"])
+        file_size = GaugeMetricFamily(
+            "market_lake_avg_file_bytes", "Average size of the data files of a lake table", labels=["table"]
+        )
         now = self.now()
         try:
             minutes = self.lake.realtime(now - timedelta(days=1))  # no events for a while: the age grows
             alerts = self.lake.alerts(500)
         except Exception as exc:  # the lake is unreadable (MinIO down): no gauge rather than a failed scrape
             log.warning("pipeline metrics unavailable: %s", exc)
-            return
+            return  # and no file stats either: each would wait for MinIO in turn
         if minutes:
             last = minutes[-1]
             for stat in ("avg", "max"):
@@ -66,3 +74,13 @@ class PipelineCollector(Collector):
             if latencies:
                 alert.add_metric([alert_type], statistics.median(latencies))
         yield from (ingest, events, age, alert)
+        for table in FILE_TABLES:
+            try:
+                stats = self.lake.file_stats(table)
+            except Exception as exc:  # leave the table out of this scrape
+                log.warning("lake file stats of %s unavailable: %s", table, exc)
+                continue
+            if stats and stats[0]:
+                files.add_metric([table], float(stats[0]))
+                file_size.add_metric([table], stats[1] / stats[0])
+        yield from (files, file_size)

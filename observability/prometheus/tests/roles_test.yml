@@ -1,0 +1,87 @@
+# Unit tests of the per-role rules (kpis.yml, group "roles") on simulated series, run in CI (ci.yml) like
+# kafka_lag_test.yml. Each role of the brief gets its indicators even when a source is quiet.
+rule_files:
+  - ../kpis.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      # spark-alerts latencies, read back from the lake by dashboard-api
+      - series: 'market_pipeline_alert_latency_seconds{job="services",instance="dashboard-api:8000",alert_type="payment_failure"}'
+        values: '12x20'
+      - series: 'market_pipeline_alert_latency_seconds{job="services",instance="dashboard-api:8000",alert_type="low_stock"}'
+        values: '3x20'
+      - series: 'market_pipeline_alert_latency_seconds{job="services",instance="dashboard-api:8000",alert_type="warehouse_saturation"}'
+        values: '7x20'
+      - series: 'market_pipeline_alert_latency_seconds{job="services",instance="dashboard-api:8000",alert_type="abandoned_cart"}'
+        values: '260x20'
+      # services: payment-service is down, the others are up
+      - series: 'up{job="services",instance="payment-service:8000"}'
+        values: '0x20'
+      - series: 'up{job="services",instance="orders-service:8000"}'
+        values: '1x20'
+      # Kafka: 60 inventory and 30 shipment messages per minute, clicks do not count for logistics
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="inventory",partition="0"}'
+        values: '0+15x20'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="shipments",partition="0"}'
+        values: '0+7.5x20'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="0"}'
+        values: '0+1000x20'
+      # lake files of the streaming tables
+      - series: 'market_lake_avg_file_bytes{job="services",instance="dashboard-api:8000",table="alerts"}'
+        values: '4096x20'
+      - series: 'market_lake_files{job="services",instance="dashboard-api:8000",table="alerts"}'
+        values: '350x20'
+      # catalog: 9 mutations ok and 1 refused in the last few minutes
+      - series: 'catalog_mutations_total{job="services",instance="catalog-service:8000",mutation="updateProduct",outcome="ok"}'
+        values: '0 1 2 3 4 5 6 7 8 9x12'
+      - series: 'catalog_mutations_total{job="services",instance="catalog-service:8000",mutation="updateProduct",outcome="4xx"}'
+        values: '0x8 1x12'
+    promql_expr_test:
+      - expr: market:payment_alert_latency_seconds:median
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:payment_alert_latency_seconds:median'
+            value: 12
+      - expr: market:stock_alert_latency_seconds:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:stock_alert_latency_seconds:max'
+            value: 7
+      - expr: market:services_down:count
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:services_down:count'
+            value: 1
+      - expr: market:logistics_messages:rate1m
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:logistics_messages:rate1m'
+            value: 1.5
+      - expr: table:lake_avg_file_bytes:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'table:lake_avg_file_bytes:max{table="alerts"}'
+            value: 4096
+      - expr: market:catalog_mutation_errors:ratio_1h
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:catalog_mutation_errors:ratio_1h'
+            value: 0.1
+
+  - interval: 15s
+    input_series:
+      # all quiet: no service down, no logistics message yet
+      - series: 'up{job="services",instance="orders-service:8000"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: market:services_down:count
+        eval_time: 1m
+        exp_samples:
+          - labels: 'market:services_down:count'
+            value: 0
+      - expr: market:logistics_messages:rate1m
+        eval_time: 1m
+        exp_samples:
+          - labels: 'market:logistics_messages:rate1m'
+            value: 0

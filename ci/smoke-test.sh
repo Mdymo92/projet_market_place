@@ -341,6 +341,12 @@ wait_for "Spark offsets in Prometheus" 90 spark_ready || true
 promq 'query_topic:spark_kafka_lag:sum' | python3 -c 'import json,sys;[print("spark lag %-16s %-16s %s messages" % (r["metric"]["query"], r["metric"]["topic"], r["value"][1])) for r in json.load(sys.stdin)["data"]["result"]]' 2>&1 | tee -a "$REPORT"
 check "Kafka lag measured for the 4 Spark streaming queries (kafka_to_raw + 3 alert queries)" "$(spark_queries)" 4
 check "Grafana has the KPI dashboard" "$(curl -s -o /dev/null -w '%{http_code}' -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/market-kpis)" 200
+check "Grafana has the per-role dashboard" "$(curl -s -o /dev/null -w '%{http_code}' -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/market-roles)" 200
+check "per-role recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="roles"];r=g[0]["rules"] if g else [];print(len(r) >= 11, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
+lake_tables() { promq 'count(table:lake_files:max)' | python3 -c 'import json,sys;r=json.load(sys.stdin)["data"]["result"];print(r[0]["value"][1] if r else 0)' 2>/dev/null; }
+lake_ready() { [ "$(lake_tables)" = 3 ]; }
+wait_for "Delta file counts in Prometheus" 120 lake_ready || true
+check "Delta files measured for the streaming and batch tables (analyst indicator)" "$(lake_tables)" 3
 # Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
 wait_for "gateway traffic in the KPIs" 90 bash -c "curl -s -H '$ADM' '$GW/v1/dashboard/performance?minutes=5' | python3 -c 'import json,sys;sys.exit(0 if any(i[\"id\"]==\"gateway_rps\" and (i[\"value\"] or 0) > 0 for i in json.load(sys.stdin)[\"indicators\"]) else 1)'"
 check "performance KPIs as admin: 11 indicators, gateway traffic measured" "$(code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"))["indicators"];print(len(r), any(i["id"]=="gateway_rps" and (i["value"] or 0) > 0 for i in r))' 2>/dev/null)" "11 True"

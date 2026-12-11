@@ -115,3 +115,52 @@ groups:
 
       - record: market:pipeline_freshness_seconds:max
         expr: max(market_pipeline_last_minute_age_seconds)
+
+  # ---------------------------------------------------------------- one view per role (brief: "Streaming et rôles")
+  # The brief asks at least two indicators per role on Grafana; dashboard "Clic & Frag · Temps réel par rôle"
+  # (observability/grafana/dashboards/roles.json). Targets of the brief and ours: docs/performance.md section 10.
+  - name: roles
+    rules:
+      # service_account (payment, fraud): very strong need, seconds count
+      - record: market:payment_alert_latency_seconds:median
+        expr: max(market_pipeline_alert_latency_seconds{alert_type="payment_failure"})
+
+      - record: market:payments_latency_ms:p99_1m
+        expr: |
+          1000 * histogram_quantile(0.99, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", handler="/v1/payments", method="POST"}[1m])))
+
+      # admin (operations): know within seconds that a service or Kafka is degraded
+      - record: market:services_down:count
+        expr: count(up{job="services"} == 0) or vector(0)
+
+      # logistics: a stock running out or a warehouse above 90 % before it happens
+      - record: market:stock_alert_latency_seconds:max
+        expr: max(market_pipeline_alert_latency_seconds{alert_type=~"low_stock|warehouse_saturation"})
+
+      - record: market:logistics_messages:rate1m
+        expr: sum(topic:kafka_messages:rate1m{topic=~"inventory|shipments"}) or vector(0)
+
+      # analyst (BI, marketing): fresh enough figures, a fast API, no thousands of small Delta files
+      - record: market:dashboard_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", instance="dashboard-api:8000", handler!~".*/stream"}[1m])))
+
+      - record: table:lake_avg_file_bytes:max
+        expr: max by (table) (market_lake_avg_file_bytes)
+
+      - record: table:lake_files:max
+        expr: max by (table) (market_lake_files)
+
+      # catalog_manager: no streaming, a plain API; errors of the mutations and how long a new price takes to leave
+      - record: outcome:catalog_mutations:increase1h
+        expr: sum by (outcome) (increase(catalog_mutations_total[1h]))
+
+      - record: market:catalog_mutation_errors:ratio_1h
+        expr: |
+          sum(increase(catalog_mutations_total{outcome=~"4xx|5xx"}[1h]))
+            / clamp_min(sum(increase(catalog_mutations_total[1h])), 1)
+
+      - record: market:catalog_event_delay_seconds:p95_1h
+        expr: histogram_quantile(0.95, sum by (le) (rate(catalog_product_event_delay_seconds_bucket[1h])))

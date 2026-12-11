@@ -62,6 +62,27 @@ class LakeRepository:
             self._cache[table] = (time.monotonic(), data)
             return data
 
+    def file_stats(self, table: str) -> tuple[int, int] | None:
+        """(number of data files, total bytes) of the table's current version, None if it does not exist yet.
+
+        Reads the Delta log only (no data). Cached 60 s: small files pile up over hours, not seconds.
+        """
+        key = f"files:{table}"
+        cached = self._cache.get(key)
+        if cached and time.monotonic() - cached[0] < 60:
+            return cached[1]
+        with self._locks[key]:
+            from deltalake import DeltaTable
+            from deltalake.exceptions import TableNotFoundError
+
+            try:
+                adds = DeltaTable(f"{self.root}/{table}", storage_options=self.storage_options).get_add_actions()
+                stats = (adds.num_rows, int(sum(adds.column("size_bytes").to_pylist())))
+            except TableNotFoundError:
+                stats = None
+            self._cache[key] = (time.monotonic(), stats)
+            return stats
+
     def _rows(self, table: str) -> list[dict]:
         return self._arrow(table).to_pylist()
 

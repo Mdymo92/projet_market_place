@@ -7,6 +7,8 @@ Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FO
 DEPENDENCY_UNAVAILABLE (stock, orders or auth service down during a create or a delete).
 """
 
+import functools
+import inspect
 from pathlib import Path
 
 from ariadne import MutationType, ObjectType, QueryType, ScalarType, load_schema_from_path, make_executable_schema
@@ -15,6 +17,7 @@ from fastapi import HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from graphql import GraphQLError
 
+from app.core.metrics import MUTATIONS, outcome
 from app.core.mongo import get_database
 from app.exceptions import AppError
 from app.repositories.product_repository import ProductRepository
@@ -77,6 +80,39 @@ async def _run_async(fn, *args):
         raise _error(exc) from exc
 
 
+def counted(name: str):
+    """Count each call of a mutation by outcome (catalog_mutations_total): GraphQL answers 200 even on an error."""
+
+    def wrap(fn):
+        if inspect.iscoroutinefunction(fn):
+
+            @functools.wraps(fn)
+            async def run_async(*args, **kwargs):
+                try:
+                    result = await fn(*args, **kwargs)
+                except Exception as exc:
+                    MUTATIONS.labels(name, outcome(exc)).inc()
+                    raise
+                MUTATIONS.labels(name, "ok").inc()
+                return result
+
+            return run_async
+
+        @functools.wraps(fn)
+        def run(*args, **kwargs):
+            try:
+                result = fn(*args, **kwargs)
+            except Exception as exc:
+                MUTATIONS.labels(name, outcome(exc)).inc()
+                raise
+            MUTATIONS.labels(name, "ok").inc()
+            return result
+
+        return run
+
+    return wrap
+
+
 @query.field("products")
 def resolve_products(_, info, filter=None, limit=20, offset=0):
     _check(info, "catalog:read")
@@ -96,24 +132,28 @@ def resolve_categories(_, info):
 
 
 @mutation.field("createProduct")
+@counted("createProduct")
 async def resolve_create(_, info, input):
     _check(info, "catalog:write")
     return await _run_async(_service().create_product, input)
 
 
 @mutation.field("updateProduct")
+@counted("updateProduct")
 def resolve_update(_, info, productId, input):
     _check(info, "catalog:write")
     return _run(_service().update_product, productId, input)
 
 
 @mutation.field("archiveProduct")
+@counted("archiveProduct")
 def resolve_archive(_, info, productId):
     _check(info, "catalog:write")
     return _run(_service().archive_product, productId)
 
 
 @mutation.field("deleteProduct")
+@counted("deleteProduct")
 async def resolve_delete(_, info, productId):
     _check(info, "catalog:write")
     return await _run_async(_service().delete_product, productId)
