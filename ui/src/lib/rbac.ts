@@ -13,6 +13,7 @@ export const ACTIONS = {
   'catalog:read': ['admin', 'catalog_manager', 'analyst', 'logistics', 'service_account', 'customer'],
   'catalog:write': ['admin', 'catalog_manager'],
   'observability:read': ['admin'],
+  'users:read': ['admin'],
 } as const satisfies Record<string, readonly Role[]>
 
 export type Action = keyof typeof ACTIONS
@@ -22,7 +23,7 @@ export function can(roles: readonly Role[], action: Action): boolean {
   return roles.some((role) => allowed.includes(role))
 }
 
-export type TabId = 'overview' | 'orders' | 'catalog' | 'logistics' | 'observability'
+export type TabId = 'overview' | 'orders' | 'catalog' | 'logistics' | 'observability' | 'access'
 
 export interface Tab {
   id: TabId
@@ -38,6 +39,7 @@ export const TABS: Tab[] = [
   { id: 'catalog', number: 3, label: 'Catalogue', anyOf: ['catalog:read'] },
   { id: 'logistics', number: 4, label: 'Logistique', anyOf: ['dashboard:ops'] },
   { id: 'observability', number: 5, label: 'Observabilité', anyOf: ['observability:read'] },
+  { id: 'access', number: 6, label: 'Accès & rôles', anyOf: ['users:read'] },
 ]
 
 export function tabsFor(roles: readonly Role[]): Tab[] {

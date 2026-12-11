@@ -34,6 +34,7 @@ Dark "arena" theme by default: graphite background, acid green accent (`--accent
 | 3 Catalogue | every logged-in role | `POST /graphql`: `products` (search, category, status, max price, pages of 20), `categories`; for admin and catalog_manager `createProduct`, `updateProduct` (changed fields only), `archiveProduct`, `deleteProduct` |
 | 4 Logistique | admin, analyst, logistics | `/v1/dashboard/warehouses` (live fill rate from the Stock API + units shipped today from the lake), `/low-stock?threshold=`, alerts `warehouse_saturation` and `low_stock` + `/alerts/stream` |
 | 5 Observabilité | admin | `/v1/dashboard/performance` (KPIs against their objectives + trends, from Prometheus), `/v1/dashboard/services-health`, links to Grafana, Prometheus and Jaeger |
+| 6 Accès & rôles | admin | rights matrix (copy of `docs/rbac.md`, `src/lib/access.ts`, checked against the docs by `access.test.ts`), `GET /v1/admin/users`, create a user (`POST /v1/admin/users`), change the roles of a staff account (`POST /v1/admin/roles`) |
 
 ## Live alerts
 
@@ -66,7 +67,7 @@ src/
   lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats, Saga stages, product form (+ *.test.ts)
   hooks/               useApi (GET + refresh every n s), useGraphql (catalog queries), useAlerts (history + live stream)
   components/          Panel (loading / error / 403 / empty), Kpi, BarChart, LineChart, AlertList, LowStockTable
-  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Observability (tab 5)
+  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Observability (tab 5), Access (tab 6)
 ```
 
 Charts are plain SVG (no chart library): one series per bar chart, a legend and direct labels on the line chart, a tooltip on hover.

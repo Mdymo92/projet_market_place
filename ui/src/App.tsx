@@ -5,6 +5,7 @@ import { ROLE_LABELS, tabsFor, type TabId } from './lib/rbac'
 import { useSession } from './lib/session'
 import { otherTheme, setTheme, useTheme } from './lib/theme'
 import { Logo } from './components/Logo'
+import { Access } from './pages/Access'
 import { Catalogue } from './pages/Catalogue'
 import { Login } from './pages/Login'
 import { Logistics } from './pages/Logistics'
@@ -69,6 +70,7 @@ export default function App() {
         {tab?.id === 'catalog' && <Catalogue roles={session.roles} />}
         {tab?.id === 'logistics' && <Logistics />}
         {tab?.id === 'observability' && <Observability />}
+        {tab?.id === 'access' && <Access />}
       </main>
     </div>
   )
