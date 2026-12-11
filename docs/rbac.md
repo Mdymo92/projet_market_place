@@ -29,6 +29,8 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 | Alerts, low stock, logistics (tabs 1, 4) | ✓ | | ✓ | ✓ | | | |
 | Services health and performance KPIs (tab 5) | ✓ | | | | | | |
 
+The web app shows this matrix to admins in tab 6 "Accès & rôles", with the users and the two admin routes (`ui/src/lib/access.ts`: a test fails if it differs from this table).
+
 "Own" is checked by the orders service, not only by the role: the customer is found from the token (`sub` = auth user id, linked to `orders.customers.user_id`), never from the request. A `customer_id` sent by a customer is ignored when reading and refused (403) when ordering for someone else; reading another customer's order is refused (403).
 
 Test accounts (created by `make seed`, passwords in `.env`): `admin@market.local`, `catalog@market.local`, `analyst@market.local`, `logistics@market.local`, the customer `client36@example.com` ("Client 36", 3 orders in the seed), plus the service accounts `orders-service` and `catalog-service` (API keys `ORDERS_SERVICE_API_KEY`, `CATALOG_SERVICE_API_KEY` in `.env`).

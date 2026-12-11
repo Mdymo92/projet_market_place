@@ -110,6 +110,7 @@ Inside each Python service:
 | UI: login, tabs per role, tab 1 (KPIs, charts, live alerts) and tab 4 (warehouses, low stock, live alerts) | done, unit tested (`make ui-test`) |
 | UI tab 2 (orders, Saga trace of each order, new order) and tab 3 (catalog search, product sheet, create / edit / archive / delete form) | done, unit tested (`make ui-test`); catalog writes wait for the catalog mutations |
 | UI tab 5 (Observabilité, admin): 11 performance KPIs against their objectives, trends, services health; Grafana dashboard "KPIs de performance"; KPIs defined once as Prometheus recording rules (`observability/prometheus/kpis.yml`, `docs/performance.md` section 9) | done, unit tested; rules, dashboard and route checked by the smoke test |
+| UI tab 6 (Accès & rôles, admin, bonus of the mock-up): rights matrix from `docs/rbac.md`, users, create a user, change roles | done, unit tested (`make ui-test`); checked in a browser against a mocked gateway |
 | Indicators per role (brief, "Streaming et rôles"): Grafana dashboard "Temps réel par rôle", two indicators or more for each of the 5 roles, catalog mutation errors and price delay, Delta file sizes (`docs/performance.md` section 10) | done, tested (services, promtool, smoke test) |
 
 ## Tests
