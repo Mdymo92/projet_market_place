@@ -26,10 +26,10 @@ jobs:
       - name: Tests of each service, then cross-service checks
         run: bash scripts/test_all.sh
 
-      - name: Prometheus rules (Kafka lag) on simulated series
+      - name: Prometheus rules (Kafka lag, indicators per role) on simulated series
         run: >
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" --entrypoint promtool
-          prom/prometheus:v2.54.1 test rules /etc/prometheus/tests/kafka_lag_test.yml
+          prom/prometheus:v2.54.1 test rules /etc/prometheus/tests/kafka_lag_test.yml /etc/prometheus/tests/roles_test.yml
 
   ui:
     # the web app: lint, type check, unit tests (SSE parser, alert dedup, tabs per role), build

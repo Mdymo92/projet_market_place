@@ -44,3 +44,21 @@ def test_kpi_dashboard_is_live_and_unique():
     assert len(uids) == len(set(uids))
     kpis = json.loads((DASHBOARDS / "kpis-performance.json").read_text())
     assert kpis["refresh"] == "5s" and kpis["uid"] == "market-kpis"
+
+
+def test_role_dashboard_gives_each_role_of_the_brief_two_indicators():
+    """Brief, "Streaming et rôles": keep at least two indicators per role on the Grafana dashboard."""
+    dashboard = json.loads((DASHBOARDS / "roles.json").read_text())
+    assert dashboard["uid"] == "market-roles" and dashboard["refresh"] == "5s"
+    per_role: dict[str, list[str]] = {}
+    role = None
+    for panel in dashboard["panels"]:
+        if panel["type"] == "row":
+            role = panel["title"].split(" ")[0]
+            continue
+        per_role.setdefault(role, []).extend(t["expr"] for t in panel.get("targets", []))
+    assert set(per_role) == {"service_account", "admin", "logistics", "analyst", "catalog_manager"}
+    known = recorded_names()
+    for name, exprs in per_role.items():
+        assert len(exprs) >= 2, f"{name} has fewer than two indicators"
+        assert all(RECORDED.fullmatch(e) and e in known for e in exprs), f"{name} reads raw metrics: {exprs}"

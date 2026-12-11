@@ -286,3 +286,55 @@ def test_delete_waits_for_the_events_of_the_product(db, fakes, gql, monkeypatch)
     assert len(events(db, 2)) == 1  # product and event kept (no relay ran: Kafka "down")
     db["catalog"].update_one({"product_id": 2}, {"$unset": {"outbox": ""}})  # what the relay does once sent
     assert gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")[0]["deleteProduct"]["deleted"] is True
+
+
+# ---------------------------------------------------------------------- metrics of the catalog_manager role
+
+
+def _count(mutation, outcome):
+    from prometheus_client import REGISTRY
+
+    return REGISTRY.get_sample_value("catalog_mutations_total", {"mutation": mutation, "outcome": outcome}) or 0
+
+
+def test_each_mutation_counts_its_outcome(db, fakes, gql):
+    before = {o: _count("updateProduct", o) for o in ("ok", "4xx", "5xx")}
+    gql("mutation { updateProduct(productId: 2, input: {priceCents: 5999}) { priceCents } }", "catalog_manager")
+    gql("mutation { updateProduct(productId: 99, input: {priceCents: 1}) { productId } }", "admin")  # NOT_FOUND
+    gql("mutation { updateProduct(productId: 2, input: {priceCents: 1}) { productId } }", "logistics")  # FORBIDDEN
+    assert {o: _count("updateProduct", o) - before[o] for o in before} == {"ok": 1, "4xx": 2, "5xx": 0}
+
+
+def test_a_dependency_down_counts_as_5xx(db, fakes, gql):
+    before = _count("deleteProduct", "5xx")
+    fakes.orders.down = True
+    gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")
+    assert _count("deleteProduct", "5xx") - before == 1
+
+
+def test_relay_measures_the_delay_from_the_change_to_kafka(db):
+    from prometheus_client import REGISTRY
+
+    from app.repositories.product_repository import ProductRepository
+    from app.services.event_relay import MongoOutboxRelay
+    from app.services.product_service import ProductService
+
+    count = REGISTRY.get_sample_value("catalog_product_event_delay_seconds_count") or 0
+    ProductService(ProductRepository(db)).update_product(2, {"priceCents": 4242})
+    relay = MongoOutboxRelay(lambda: ProductRepository(db), "kafka:9092", producer=FakeProducer())
+    assert asyncio.run(relay.publish_once()) == 1
+    assert REGISTRY.get_sample_value("catalog_product_event_delay_seconds_count") == count + 1
+    assert REGISTRY.get_sample_value("catalog_product_event_delay_seconds_bucket", {"le": "60.0"}) == count + 1
+
+
+def test_relay_ignores_an_event_without_a_date():
+    from datetime import UTC, datetime
+
+    from prometheus_client import REGISTRY
+
+    from app.services.event_relay import observe_delay
+
+    count = REGISTRY.get_sample_value("catalog_product_event_delay_seconds_count") or 0
+    observe_delay({"event_id": "x"}, datetime.now(UTC))
+    observe_delay({"occurred_at": "not a date"}, datetime.now(UTC))
+    assert (REGISTRY.get_sample_value("catalog_product_event_delay_seconds_count") or 0) == count

@@ -109,6 +109,28 @@ def test_pipeline_gauges_from_the_lake(lake_root):
     assert got[("market_pipeline_last_minute_age_seconds", ())] == 90.0
     assert got[("market_pipeline_alert_latency_seconds", (("alert_type", "abandoned_cart"),))] == 2.5
     assert got[("market_pipeline_alert_latency_seconds", (("alert_type", "order_spike"),))] == 0.8
+    # data files of the lake tables, counted from the Delta log (kpis_daily: one file per day partition)
+    assert got[("market_lake_files", (("table", "kpis_daily"),))] == 2.0
+    assert got[("market_lake_files", (("table", "alerts"),))] == 1.0
+    sizes = sorted(p.stat().st_size for p in (lake_root / "kpis_daily").rglob("*.parquet"))
+    assert got[("market_lake_avg_file_bytes", (("table", "kpis_daily"),))] == sum(sizes) / 2
+
+
+def test_lake_file_stats_follow_new_files_and_missing_tables(tmp_path):
+    import pyarrow as pa
+    from deltalake import write_deltalake
+
+    from app.repositories.lake_repository import LakeRepository
+
+    repo = LakeRepository(root=str(tmp_path), storage_options={})
+    assert repo.file_stats("alerts") is None  # streaming job never ran
+    for _ in range(3):  # three micro-batches: three small files
+        write_deltalake(str(tmp_path / "alerts"), pa.table({"x": [1, 2]}), mode="append")
+    assert repo.file_stats("alerts") is None  # cached 60 s: the next scrape after that sees them
+    fresh = LakeRepository(root=str(tmp_path), storage_options={})
+    files, size = fresh.file_stats("alerts")
+    assert files == 3
+    assert size == sum(p.stat().st_size for p in (tmp_path / "alerts").glob("*.parquet"))
 
 
 def test_pipeline_gauges_median_of_the_last_alerts_and_unreadable_lake():
