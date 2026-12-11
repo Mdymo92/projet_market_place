@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { logout } from './api'
 import { ROLE_LABELS, tabsFor, type TabId } from './lib/rbac'
 import { useSession } from './lib/session'
+import { otherTheme, setTheme, useTheme } from './lib/theme'
+import { Logo } from './components/Logo'
 import { Catalogue } from './pages/Catalogue'
 import { Login } from './pages/Login'
 import { Logistics } from './pages/Logistics'
@@ -24,6 +26,7 @@ function useHashTab(): [string, (id: TabId) => void] {
 export default function App() {
   const session = useSession()
   const [hash, go] = useHashTab()
+  const theme = useTheme()
 
   if (!session) return <Login />
 
@@ -33,7 +36,9 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Clic &amp; Frag</span>
+        <span className="brand">
+          <Logo />
+        </span>
         <nav className="tabs" aria-label="Onglets">
           {tabs.map((t) => (
             <a key={t.id} href={`#${t.id}`} className={t.id === tab?.id ? 'tab tab-active' : 'tab'} aria-current={t.id === tab?.id ? 'page' : undefined} onClick={() => go(t.id)}>
@@ -44,6 +49,14 @@ export default function App() {
         <div className="user">
           <span className="user-email">{session.email}</span>
           <span className="muted small">{session.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')}</span>
+          <button
+            className="theme-toggle"
+            onClick={() => setTheme(otherTheme(theme))}
+            aria-label={theme === 'dark' ? 'Passer en thème clair' : 'Passer en thème sombre'}
+            title={theme === 'dark' ? 'Thème clair' : 'Thème sombre'}
+          >
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
           <button className="link" onClick={logout}>
             Déconnexion
           </button>
