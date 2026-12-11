@@ -18,8 +18,8 @@
 | `batch_postgres_to_raw.py` (`make lake-extract`) | 8 tables of orders, inventory, payments (role `analytics_reader`) | `raw/postgres/<schema>/<table>`, append-only snapshots |
 | `batch_mongo_to_raw.py` (`make lake-extract-catalog`) | MongoDB `market.catalog` (user `analytics_reader`, role `read`), MongoDB Spark connector | `raw/mongo/catalog`, append-only snapshots, each document kept whole as JSON |
 | `raw_to_staging.py` (`make lake-staging`) | `raw/events`, `raw/postgres`, `raw/mongo` | `staging/...` typed, checked against the contracts and the Mongo validator, deduplicated, email hashed; bad rows in `quarantine/...` |
-| `staging_to_curated.py` (`make lake-curated`) | staging | `curated/orders`, `order_lines`, `stock_daily`, `sessions`, `shipments`, `products` |
-| `curated_to_consumption.py` (`make lake-consumption`) | curated | `consumption/kpis_daily`, `orders_hourly`, `warehouse_fill_daily`, `top_products_daily`, `sales_by_category_daily` (PostgreSQL lines x MongoDB catalog) |
+| `staging_to_curated.py` (`make lake-curated`) | staging | `curated/orders`, `order_lines`, `stock_daily`, `sessions`, `session_products`, `shipments`, `products` |
+| `curated_to_consumption.py` (`make lake-consumption`) | curated | `consumption/kpis_daily`, `orders_hourly`, `warehouse_fill_daily`, `top_products_daily`, `sales_by_category_daily` (PostgreSQL lines x MongoDB catalog), `product_similarity` ("souris similaires": specs x co-views x co-purchases, `docs/recommandations.md`) |
 
 `kafka_to_raw.py` (container `spark-streaming`, always on) writes every topic except `alerts` to `raw/events`. Details and rules: `data/lake/README.md`.
 
@@ -41,6 +41,7 @@ Contract: `contracts/openapi/dashboard.yaml`. Days are French days (`?day=YYYY-M
 | --- | --- | --- |
 | `/v1/dashboard/summary`, `/daily`, `/hourly-orders`, `/top-products` | admin, analyst, logistics, catalog_manager | lake (batch); `data_as_of` says how fresh |
 | `/v1/dashboard/realtime` | same | KPIs per minute from `spark-alerts` |
+| `/v1/dashboard/products/{id}/similar` | every signed-in role (`catalog:read`), customers included | `consumption/product_similarity`, minus the products archived since the batch (catalog) |
 | `/v1/dashboard/low-stock`, `/warehouses` | admin, analyst, logistics | Stock API, live |
 | `/v1/dashboard/alerts`, `/alerts/stream` (SSE) | admin, analyst, logistics | `consumption/alerts`, Kafka topic `alerts` |
 | `/v1/dashboard/services-health` | admin | Prometheus |

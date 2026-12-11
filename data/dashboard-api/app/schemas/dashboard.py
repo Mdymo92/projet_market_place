@@ -33,6 +33,27 @@ class TopProduct(BaseModel):
     revenue_cents: int
 
 
+class SimilarProduct(BaseModel):
+    rank: int
+    product_id: int
+    name: str | None = None
+    brand: str | None = None
+    price_cents: int | None = None
+    score: float  # 0..1: 60 % specs, 25 % co-views, 15 % co-purchases
+    spec_score: float
+    view_score: float
+    purchase_score: float
+    co_views: int  # sessions that looked at both products (last 30 days)
+    co_purchases: int  # paid orders holding both
+    reasons: list[str]
+
+
+class SimilarProducts(BaseModel):
+    product_id: int
+    items: list[SimilarProduct]
+    data_as_of: datetime | None = None  # when the lake computed them
+
+
 class LowStockLine(BaseModel):
     product_id: int
     product_name: str | None = None

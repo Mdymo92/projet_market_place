@@ -8,6 +8,8 @@ export const PRODUCTS_QUERY = `query Products($filter: ProductFilter, $limit: In
   products(filter: $filter, limit: $limit, offset: $offset) { total items { ${PRODUCT_FIELDS} } }
 }`
 
+export const PRODUCT_QUERY = `query Product($id: Int!) { product(productId: $id) { ${PRODUCT_FIELDS} } }`
+
 export const CATEGORIES_QUERY = 'query Categories { categories }'
 
 export const CREATE_PRODUCT = `mutation Create($input: ProductInput!) { createProduct(input: $input) { ${PRODUCT_FIELDS} } }`

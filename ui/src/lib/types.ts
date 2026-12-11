@@ -46,6 +46,28 @@ export interface TopProduct {
   revenue_cents: number
 }
 
+// GET /v1/dashboard/products/{id}/similar: "souris similaires" computed by the lake (Spark)
+export interface SimilarProduct {
+  rank: number
+  product_id: number
+  name: string | null
+  brand: string | null
+  price_cents: number | null
+  score: number
+  spec_score: number
+  view_score: number
+  purchase_score: number
+  co_views: number
+  co_purchases: number
+  reasons: string[]
+}
+
+export interface SimilarProducts {
+  product_id: number
+  items: SimilarProduct[]
+  data_as_of: string | null
+}
+
 export interface LowStockLine {
   product_id: number
   product_name: string | null

@@ -7,7 +7,7 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | Écrites par | `staging_to_curated.py` (`make lake-curated`, troisième job de `make lake`) |
 | Mode | Réécriture complète de chaque table à chaque lancement, à partir de staging (petits volumes) |
 | Responsable | Ilyes |
-| Si une source manque | Sans les copies PostgreSQL en staging, le job s'arrête en erreur. Sans clics, sans expéditions ou sans catalogue MongoDB, `sessions`, `shipments` ou `products` ne sont simplement pas construites |
+| Si une source manque | Sans les copies PostgreSQL en staging, le job s'arrête en erreur. Sans clics, sans expéditions ou sans catalogue MongoDB, `sessions` et `session_products`, `shipments` ou `products` ne sont simplement pas construites |
 
 ## `curated/orders`
 
@@ -112,6 +112,29 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | `abandoned_cart` | boolean | Vrai si ajout au panier sans début de paiement |
 | `session_date` | date | Jour de Paris du premier clic |
 
+## `curated/session_products`
+
+| | |
+| --- | --- |
+| Contenu | Les produits qu'un visiteur a regardés ou mis au panier dans une même visite : le « panier de consultation » qui sert aux souris similaires |
+| Une ligne = | Une session et un produit |
+| Sources | `staging/events/clicks`, événements `product_view` et `add_to_cart` qui portent un `product_id` |
+| Partition | `session_date` |
+| Clé | (`session_id`, `product_id`) |
+| Lue par | `curated_to_consumption.py` → `consumption/product_similarity` (vues ensemble) |
+| Historique | Toutes les sessions présentes en staging ; le job de recommandation ne garde que les 30 derniers jours |
+| Données personnelles | Aucune : pas de `customer_id`, seulement l'identifiant de session |
+| Règles | Un retrait du panier ne compte pas comme un intérêt. Plusieurs vues du même produit dans la session font une seule ligne (`views` les compte) |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `session_id` | string | Session |
+| `product_id` | long | Produit regardé ou mis au panier |
+| `views` | int | Nombre de clics sur ce produit dans la session (vues et ajouts) |
+| `added_to_cart` | boolean | Vrai si le produit a été mis au panier |
+| `first_seen_at` | timestamp | Premier clic sur ce produit (UTC) |
+| `session_date` | date | Jour de Paris de ce premier clic |
+
 ## `curated/shipments`
 
 | | |
@@ -144,7 +167,7 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | Sources | Dernière copie de `staging/mongo/catalog` |
 | Partition | `snapshot_date` (une seule partition : la dernière copie) |
 | Clé | `product_id` |
-| Lue par | `curated_to_consumption.py` → `consumption/sales_by_category_daily` et les noms de `consumption/top_products_daily` |
+| Lue par | `curated_to_consumption.py` → `consumption/sales_by_category_daily`, les noms de `consumption/top_products_daily` et les caractéristiques comparées dans `consumption/product_similarity` |
 | Historique | Une seule version. L'historique des prix et des caractéristiques reste en staging (une copie par jour) et en raw (une copie par lancement) |
 | Données personnelles | Aucune |
 | Règles | `is_active` est vrai pour un produit `active` ; un produit archivé (`inactive`) reste dans la table pour que les ventes passées gardent leur catégorie |

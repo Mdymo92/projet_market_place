@@ -138,7 +138,32 @@ def write_consumption(root: Path) -> None:
             "day": pa.array([d1, d1, d1]),
         }
     )
+    # "souris similaires" of product 1: 2 then 7 then 3 (7 is archived in the fake catalog)
+    reasons = pa.list_(pa.string())
+    similar = pa.table(
+        {
+            "day": pa.array([d1] * 4),
+            "product_id": pa.array([1, 1, 1, 2], pa.int64()),
+            "rank": pa.array([1, 2, 3, 1], pa.int32()),
+            "similar_product_id": pa.array([2, 7, 3, 1], pa.int64()),
+            "similar_name": pa.array(["old name of 2", "Pulsar X2", "Zowie EC2-CW", "Logitech G Pro X Superlight"]),
+            "similar_brand": pa.array(["Razer", "Pulsar", "Zowie", "Logitech"]),
+            "similar_price_cents": pa.array([15999, 8999, 6999, 14999], pa.int64()),
+            "score": pa.array([0.82, 0.7, 0.55, 0.82]),
+            "spec_score": pa.array([0.8, 0.9, 0.6, 0.8]),
+            "view_score": pa.array([1.0, 0.4, 0.2, 1.0]),
+            "purchase_score": pa.array([0.5, 0.0, 0.0, 0.5]),
+            "co_views": pa.array([12, 3, 2, 12], pa.int64()),
+            "co_purchases": pa.array([2, 0, 0, 2], pa.int64()),
+            "reasons": pa.array(
+                [["même connexion", "vues ensemble dans 12 sessions"], ["poids proche"], [], ["même connexion"]],
+                reasons,
+            ),
+            "computed_at": pa.array([datetime(2026, 12, 2, 11, 0, tzinfo=utc)] * 4, ts),
+        }
+    )
     for name, table in {
+        "product_similarity": similar,
         "kpis_daily": kpis,
         "orders_hourly": hourly,
         "top_products_daily": top,
@@ -181,6 +206,9 @@ class FakeStock:
 class FakeCatalog:
     async def names(self, token):
         return {1: "Logitech G Pro X Superlight", 2: "Razer Viper V3 Pro", 3: "Zowie EC2-CW", 7: "Pulsar X2"}
+
+    async def archived(self, token):
+        return {7}
 
 
 @pytest.fixture(scope="session")

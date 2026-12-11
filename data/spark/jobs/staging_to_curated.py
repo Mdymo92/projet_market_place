@@ -5,6 +5,7 @@ Curated = the business entities, clean and joined, ready to be aggregated:
   order_lines   one row per order line, with its amount
   stock_daily   stock of each product in each warehouse, per day, with the warehouse name and capacity
   sessions      one row per visitor session (from the click events): views, cart, checkout, abandoned cart
+  session_products  one row per session and product it looked at or put in the cart (for "souris similaires")
   shipments     shipment events, one row each
   products      the product catalog from MongoDB, one row per product (its latest staged snapshot), with
                 the typed attributes (brand, connection, weight, DPI, ...) and the others as JSON text
@@ -30,6 +31,7 @@ TABLES = {
     "order_lines": "order_date",
     "stock_daily": "snapshot_date",
     "sessions": "session_date",
+    "session_products": "session_date",
     "shipments": "shipment_date",
     "products": "snapshot_date",
 }
@@ -143,6 +145,23 @@ def build_sessions(clicks):
     )
 
 
+def build_session_products(clicks):
+    """One row per (session, product) the visitor looked at or added to the cart. A visitor comparing mice opens
+    several of them in one session: the consumption job counts these pairs (co-views) for the recommendations."""
+    from pyspark.sql import functions as F
+
+    looked = clicks.where(F.col("product_id").isNotNull() & F.col("event_type").isin("product_view", "add_to_cart"))
+    return (
+        looked.groupBy("session_id", F.col("product_id").cast("long").alias("product_id"))
+        .agg(
+            F.count(F.lit(1)).cast("int").alias("views"),
+            (F.sum((F.col("event_type") == "add_to_cart").cast("int")) > 0).alias("added_to_cart"),
+            F.min("occurred_at").alias("first_seen_at"),
+        )
+        .withColumn("session_date", F.to_date(local("first_seen_at")))
+    )
+
+
 def build_shipments(events):
     from pyspark.sql import functions as F
 
@@ -225,7 +244,8 @@ def main() -> None:
     clicks = staged("events/clicks")
     if clicks is not None:
         save(build_sessions(clicks), "sessions")
-        built += 1
+        save(build_session_products(clicks), "session_products")
+        built += 2
     shipments = staged("events/shipments")
     if shipments is not None:
         save(build_shipments(shipments), "shipments")

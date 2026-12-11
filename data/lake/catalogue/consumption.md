@@ -2,7 +2,7 @@
 
 Une table par besoin du tableau de bord. La Dashboard API les lit avec `deltalake` (sans Spark) : une table qui n'existe pas encore se lit comme vide, et le tableau de bord affiche des zéros au lieu d'une erreur. [Retour au catalogue](README.md)
 
-Quatre tables viennent du batch (`curated_to_consumption.py`, `make lake-consumption`, dernier job de `make lake`, réécrites entièrement à chaque lancement), deux du temps réel (`streaming_alerts.py`, conteneur `spark-alerts`, toujours allumé, MERGE toutes les 10 s). Responsable : Ilyes.
+Six tables viennent du batch (`curated_to_consumption.py`, `make lake-consumption`, dernier job de `make lake`, réécrites entièrement à chaque lancement), deux du temps réel (`streaming_alerts.py`, conteneur `spark-alerts`, toujours allumé, MERGE toutes les 10 s). Responsable : Ilyes.
 
 ## `consumption/kpis_daily`
 
@@ -125,6 +125,38 @@ Quatre tables viennent du batch (`curated_to_consumption.py`, `make lake-consump
 | `products` | long | Produits distincts vendus |
 | `units` | long | Unités vendues |
 | `revenue_cents` | long | Chiffre d'affaires en centimes |
+
+## `consumption/product_similarity`
+
+| | |
+| --- | --- |
+| Contenu | Les « souris similaires » : pour chaque produit, les 6 produits en vente qui lui ressemblent le plus, avec un score et ses raisons |
+| Une ligne = | Un produit et une souris proposée (6 lignes au plus par produit) |
+| Sources | `curated/products` (caractéristiques, MongoDB), `curated/session_products` (vues dans une même visite, Kafka), `curated/order_lines` (achats dans une même commande payée, PostgreSQL), sur les 30 derniers jours |
+| Écrite par | `curated_to_consumption.py`, réécriture complète ; pas construite tant que `curated/products` n'existe pas. Sans clics ni commandes, les caractéristiques seules classent les souris |
+| Partition | `day` (jour du calcul : une seule partition) |
+| Clé | (`product_id`, `rank`) |
+| Lue par | `GET /v1/dashboard/products/{id}/similar` (onglet 3, section « Souris similaires » de la fiche produit, clients compris) |
+| Données personnelles | Aucune |
+| Règles | `score` = 60 % `spec_score` + 25 % `view_score` + 15 % `purchase_score`, entre 0 et 1. Un couple vu ou acheté ensemble moins de 2 fois est du hasard et ne compte pas. Un produit archivé n'est jamais proposé ; l'API retire aussi ceux archivés depuis le calcul. Détail et justification : `docs/recommandations.md` |
+
+| Colonne | Type | Description |
+| --- | --- | --- |
+| `day` | date | Jour de Paris du calcul |
+| `product_id` | long | Produit regardé |
+| `rank` | int | Rang de la proposition, de 1 à 6 |
+| `similar_product_id` | long | Souris proposée (toujours active au moment du calcul) |
+| `similar_name` | string | Son nom dans le catalogue |
+| `similar_brand` | string | Sa marque |
+| `similar_price_cents` | long | Son prix en centimes |
+| `score` | double | Score final, entre 0 et 1 |
+| `spec_score` | double | Proximité des caractéristiques (poids, marque, connexion, prise en main, prix, DPI, polling), moyenne pondérée de celles que les deux produits ont |
+| `view_score` | double | Vues ensemble : cosinus (sessions communes / √(sessions A × sessions B)), ramené à 1 pour le meilleur couple du produit |
+| `purchase_score` | double | Achats ensemble, même calcul sur les commandes payées |
+| `co_views` | long | Sessions qui ont regardé les deux produits |
+| `co_purchases` | long | Commandes payées qui contiennent les deux |
+| `reasons` | array&lt;string&gt; | Raisons montrées au client : « même marque », « même connexion », « poids proche », « même prise en main », « prix proche », « vues ensemble dans N sessions », « achetées ensemble N fois » |
+| `computed_at` | timestamp | Heure du calcul (UTC), `data_as_of` dans l'API |
 
 ## `consumption/realtime_kpis`
 

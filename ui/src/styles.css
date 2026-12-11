@@ -1490,3 +1490,71 @@ button.pcard.pcard-on {
 .raw-doc[open] summary {
   margin-bottom: 0.4rem;
 }
+
+/* tab 3: "Souris similaires" under the product sheet (lake recommendations) */
+.similar {
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.similar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.similar-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.similar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.6rem;
+}
+.similar-card .mouse-visual {
+  max-height: 70px;
+}
+.similar-card .pcard-name {
+  font-size: 0.88rem;
+}
+.similar-card .pcard-price {
+  font-size: 0.95rem;
+}
+.similar-match {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.similar-track {
+  display: block;
+  margin: 0.2rem 0 0.1rem;
+}
+.similar-track .gauge-bar {
+  display: block;
+}
+.similar-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.similar-reasons .tag {
+  font-size: 0.68rem;
+  margin: 0;
+}
+.similar-sources {
+  font-size: 0.66rem;
+  color: var(--text-2);
+  letter-spacing: 0.03em;
+}

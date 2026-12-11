@@ -27,6 +27,7 @@ CONSUMPTION = [
     "warehouse_fill_daily",
     "top_products_daily",
     "sales_by_category_daily",
+    "product_similarity",
     "realtime_kpis",
     "alerts",
 ]

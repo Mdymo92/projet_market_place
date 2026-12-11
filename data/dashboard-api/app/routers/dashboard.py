@@ -3,7 +3,7 @@
 from datetime import date
 from functools import lru_cache
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import StreamingResponse
 
 from app.clients.alert_stream import AlertStream
@@ -18,6 +18,7 @@ from app.schemas.dashboard import (
     MinuteKpis,
     Performance,
     ServiceHealth,
+    SimilarProducts,
     Summary,
     TopProduct,
     WarehouseLine,
@@ -81,6 +82,16 @@ async def top_products(
     service: DashboardService = Depends(get_dashboard_service),
 ):
     return await service.top_products(principal.token, day, limit)
+
+
+@router.get("/products/{product_id}/similar", response_model=SimilarProducts)
+async def similar_products(
+    product_id: int = Path(ge=1),
+    limit: int = Query(4, ge=1, le=6),
+    principal: Principal = Depends(require("catalog:read")),  # the shop (customers) shows them too
+    service: DashboardService = Depends(get_dashboard_service),
+):
+    return await service.similar_products(principal.token, product_id, limit)
 
 
 @router.get("/low-stock", response_model=list[LowStockLine])

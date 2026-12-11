@@ -177,11 +177,12 @@ Check 'the 3 bad shipments in quarantine, the copy dropped' ([regex]::Match($sta
 
 Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
 $sw = [Diagnostics.Stopwatch]::StartNew(); $cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"; $jobs['staging_to_curated'] = [int]$sw.Elapsed.TotalSeconds
-Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '6/6 curated tables built'
+Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '7/7 curated tables built'
 Check 'curated orders: the 60 orders' ([regex]::Match($cur, 'curated orders: \d+ rows').Value) 'curated orders: 60 rows'
 Check 'curated products: the 198 products' ([regex]::Match($cur, 'curated products: \d+ rows').Value) 'curated products: 198 rows'
 $sw = [Diagnostics.Stopwatch]::StartNew(); $con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"; $jobs['curated_to_consumption'] = [int]$sw.Elapsed.TotalSeconds
-Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '5/5 consumption tables built'
+Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '6/6 consumption tables built'
+Check 'souris similaires for every product of the catalog' ([regex]::Match($con, 'product_similarity: \d+ products').Value) 'product_similarity: 198 products'
 Check 'every product sold is in the MongoDB catalog' ([regex]::Match($con, 'order lines vs catalog: (\d+)').Groups[1].Value) '0'
 $pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
 Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
@@ -206,6 +207,11 @@ Check "today's orders on the dashboard = PostgreSQL ($pgToday)" "$(($sum.body | 
 Check 'hourly orders: 24 points' (@((Http GET 'http://localhost:8000/v1/dashboard/hourly-orders' $A).body | ConvertFrom-Json).Count) 24
 $wh = Http GET 'http://localhost:8000/v1/dashboard/warehouses' $LOG
 Check 'warehouses: Marseille near saturation' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
+$CUS = Login 'client36@example.com' $E.SEED_CUSTOMER_PASSWORD
+$sim = Http GET 'http://localhost:8000/v1/dashboard/products/1/similar?limit=4' $CUS
+Check 'souris similaires as customer -> 200' $sim.code 200
+$simItems = @(try { ($sim.body | ConvertFrom-Json).items } catch { @() })
+Check 'souris similaires: 4 other mice, scores in 0..1, with reasons' ("{0} {1}" -f $simItems.Count, (@($simItems | Where-Object { $_.product_id -ne 1 -and $_.score -ge 0 -and $_.score -le 1 -and $_.reasons.Count -gt 0 }).Count -eq $simItems.Count)) '4 True'
 
 Log "`n### Performance of the pipelines (docs/performance.md)"
 foreach ($j in $jobs.Keys) { Log ("batch job {0}: {1} s (container start, Spark start, job)" -f $j, $jobs[$j]) }

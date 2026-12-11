@@ -181,18 +181,19 @@ check "staging holds Delta tables (clicks, customers, runs log)" "$(for t in eve
 log ""; log "### Lake curated and consumption (make lake-curated, make lake-consumption)"
 T=$SECONDS; CUR=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated 2>&1); JOB_S+=("staging_to_curated $((SECONDS - T))")
 echo "$CUR" | grep -E "^curated|tables built|Error|Exception" >> "$REPORT"
-check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "6/6 curated tables built"
+check "curated job built every table" "$(echo "$CUR" | grep -oE '[0-9]+/[0-9]+ curated tables built')" "7/7 curated tables built"
 check "curated orders: the 60 orders" "$(echo "$CUR" | grep -oE '^curated orders: [0-9]+ rows')" "curated orders: 60 rows"
 check "curated products: the 198 products" "$(echo "$CUR" | grep -oE '^curated products: [0-9]+ rows')" "curated products: 198 rows"
 T=$SECONDS; CON=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption 2>&1); JOB_S+=("curated_to_consumption $((SECONDS - T))")
-echo "$CON" | grep -E "^consumption|totals|vs catalog|tables built|Error|Exception" >> "$REPORT"
-check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "5/5 consumption tables built"
+echo "$CON" | grep -E "^consumption|totals|vs catalog|product_similarity|tables built|Error|Exception" >> "$REPORT"
+check "consumption job built every table" "$(echo "$CON" | grep -oE '[0-9]+/[0-9]+ consumption tables built')" "6/6 consumption tables built"
+check "souris similaires for every product of the catalog" "$(echo "$CON" | grep -oE 'product_similarity: [0-9]+ products')" "product_similarity: 198 products"
 check "every product sold is in the MongoDB catalog" "$(echo "$CON" | grep -oE 'order lines vs catalog: [0-9]+' | grep -oE '[0-9]+$')" 0
 PG_TOTALS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
   "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders" | tr -d '\r')
 check "KPIs in the lake match PostgreSQL ($PG_TOTALS)" "$(echo "$CON" | grep -oE 'kpis_daily totals: .*' | sed 's/kpis_daily totals: //')" "$PG_TOTALS"
 CONS=$(docker compose --profile data run --rm --no-deps minio-init ls consumption 2>&1)
-check "consumption holds the 5 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily; do grep -q "^$t/_delta_log/" <<<"$CONS" || echo "missing $t"; done; echo done)" done
+check "consumption holds the 6 Delta tables" "$(for t in kpis_daily orders_hourly warehouse_fill_daily top_products_daily sales_by_category_daily product_similarity; do grep -q "^$t/_delta_log/" <<<"$CONS" || echo "missing $t"; done; echo done)" done
 
 log ""; log "### Data quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)"
 QUALITY=$(docker compose exec -T dashboard-api python - --check < data/lake/tools/lake_quality.py 2>&1); QUALITY_RC=$?
@@ -224,6 +225,9 @@ check "top products have catalog names" "$(code GET $GW/v1/dashboard/top-product
 check "low stock as logistics -> 200 with names" "$(code GET $GW/v1/dashboard/low-stock "$LOG" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r) > 0 and all(l["product_name"] and l["warehouse"] for l in r))' 2>/dev/null)" True
 check "warehouses: Marseille near saturation" "$(code GET $GW/v1/dashboard/warehouses "$LOG" > /dev/null; python3 -c 'import json;print(",".join(w["warehouse"] for w in json.load(open("/tmp/smoke_body")) if w["near_saturation"]))' 2>/dev/null)" "Marseille Vitrolles"
 check "services health as analyst -> 403" "$(code GET $GW/v1/dashboard/services-health "$A")" 403
+CUS=$(login client36@example.com "$SEED_CUSTOMER_PASSWORD")
+check "souris similaires as customer -> 200" "$(code GET "$GW/v1/dashboard/products/1/similar?limit=4" "$CUS")" 200
+check "souris similaires: 4 other mice, scores in 0..1, with reasons" "$(python3 -c 'import json;r=json.load(open("/tmp/smoke_body"))["items"];print(len(r), all(p["product_id"] != 1 and 0 <= p["score"] <= 1 and p["reasons"] for p in r))' 2>/dev/null)" "4 True"
 
 log ""; log "### Performance of the pipelines (docs/performance.md)"
 TOTAL_S=0
