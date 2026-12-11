@@ -1,17 +1,19 @@
 // Tab 3, Catalogue: the products of the catalog service (POST /graphql), searched and filtered, with the
 // category-specific attributes of each one. Roles with catalog:write (admin, catalog_manager) also create,
 // edit, archive and delete products. Customers see the shop: active products only (the service filters).
+// Each sheet ends with "Souris similaires", computed by the lake (Spark) from the specs, clicks and orders.
 import { useEffect, useState, type ReactNode } from 'react'
 import { graphql } from '../api'
 import { MouseVisual } from '../components/MouseVisual'
 import { ErrorText, Panel } from '../components/Panel'
-import { useGraphql } from '../hooks/useApi'
+import { useApi, useGraphql } from '../hooks/useApi'
 import {
   ARCHIVE_PRODUCT,
   CATEGORIES_QUERY,
   CREATE_PRODUCT,
   DELETE_PRODUCT,
   EMPTY_FORM,
+  PRODUCT_QUERY,
   PRODUCTS_QUERY,
   UPDATE_PRODUCT,
   changesOf,
@@ -24,8 +26,9 @@ import {
 } from '../lib/catalog'
 import { formatCents, formatDateTime, formatInt } from '../lib/format'
 import { can } from '../lib/rbac'
+import { matchPercent, scoreBreakdown, similarPath, sourcesOf, topReasons } from '../lib/similar'
 import { gauge, hueOf, isUltralight, specsOf, STOCK_LABELS, stockLevel } from '../lib/specs'
-import type { Product, ProductPage, ProductStatus, Role } from '../lib/types'
+import type { Product, ProductPage, ProductStatus, Role, SimilarProducts } from '../lib/types'
 
 const PAGE = 20
 
@@ -60,6 +63,19 @@ export function Catalogue({ roles }: { roles: Role[] }) {
   const setFilter = (change: Partial<CatalogFilters>) => {
     setFilters({ ...filters, ...change })
     setOffset(0)
+  }
+
+  // a "souris similaire" may be on another page of the list: ask the catalog for it
+  const openProduct = async (productId: number) => {
+    try {
+      const { product } = await graphql<{ product: Product | null }>(PRODUCT_QUERY, { id: productId })
+      if (product) {
+        setSelected(product)
+        setNotice(undefined)
+      } else setNotice(`Le produit n° ${productId} n'est plus en vente.`)
+    } catch (err) {
+      setNotice(`Impossible d'ouvrir le produit n° ${productId} : ${(err as Error).message}`)
+    }
   }
 
   const afterChange = (product: Product | null, message: string) => {
@@ -217,6 +233,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
               setNotice(undefined)
             }}
             onChanged={afterChange}
+            onOpen={openProduct}
           />
         ) : (
           <Panel title="Fiche produit" className="product-sheet">
@@ -291,11 +308,13 @@ function ProductCard({
   writer,
   onEdit,
   onChanged,
+  onOpen,
 }: {
   product: Product
   writer: boolean
   onEdit: () => void
   onChanged: (product: Product | null, message: string) => void
+  onOpen: (productId: number) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -439,7 +458,55 @@ function ProductCard({
         </div>
       )}
       {error && <ErrorText error={error} />}
+      <SimilarMice productId={product.productId} onOpen={onOpen} />
     </Panel>
+  )
+}
+
+/** "Souris similaires": the lake's suggestions for this product (Spark batch), most similar first. */
+function SimilarMice({ productId, onOpen }: { productId: number; onOpen: (productId: number) => void }) {
+  const similar = useApi<SimilarProducts>(similarPath(productId))
+  const items = similar.data?.items ?? []
+  if (similar.loading && !similar.data) return <p className="muted small similar-wait">Recherche des souris similaires…</p>
+  if (similar.error) return <p className="muted small">Souris similaires indisponibles pour le moment.</p>
+  if (items.length === 0) return null // lake not run yet: nothing to suggest
+  return (
+    <section className="similar" aria-label="Souris similaires">
+      <div className="similar-head">
+        <h3>Souris similaires</h3>
+        <span className="muted small" title="score = 60 % caractéristiques (MongoDB) + 25 % vues dans les mêmes sessions (Kafka) + 15 % achats dans les mêmes commandes (PostgreSQL), sur 30 jours">
+          calculées par Spark{similar.data?.data_as_of ? ` le ${formatDateTime(similar.data.data_as_of)}` : ''}
+        </span>
+      </div>
+      <div className="similar-grid">
+        {items.map((item) => (
+          <button key={item.product_id} className="pcard similar-card" onClick={() => onOpen(item.product_id)} title={scoreBreakdown(item)}>
+            <span className="pcard-visual">
+              <MouseVisual hue={hueOf(item.brand ?? item.name ?? String(item.product_id))} wireless={null} />
+              <span className="similar-match">{matchPercent(item.score)} %</span>
+            </span>
+            <span className="pcard-body">
+              <span className="pcard-brand">{item.brand ?? `n° ${item.product_id}`}</span>
+              <span className="pcard-name">{item.name ?? `Produit n° ${item.product_id}`}</span>
+              <span className="gauge-track similar-track" aria-hidden="true">
+                <span className="gauge-bar" style={{ width: `${matchPercent(item.score)}%` }} />
+              </span>
+              <span className="similar-reasons">
+                {topReasons(item.reasons).map((r) => (
+                  <span key={r} className={`tag ${r.startsWith('vues') || r.startsWith('achetées') ? 'tag-accent' : ''}`}>
+                    {r}
+                  </span>
+                ))}
+              </span>
+              <span className="pcard-foot">
+                <span className="pcard-price">{item.price_cents != null ? formatCents(item.price_cents) : '–'}</span>
+                <span className="similar-sources">{sourcesOf(item).join(' + ')}</span>
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 

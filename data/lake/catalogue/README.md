@@ -9,8 +9,8 @@ Une fiche par table Delta du lake (MinIO, `s3a://<zone>/...`). Chaque fiche dit 
 | raw | [raw.md](raw.md) | 12 : les événements Kafka, 8 copies de tables PostgreSQL, le catalogue MongoDB, les 2 journaux d'extraction |
 | staging | [staging.md](staging.md) | 16 : 6 topics, 8 tables PostgreSQL, le catalogue MongoDB, le journal des passages en staging |
 | quarantine | [quarantine.md](quarantine.md) | 15 : les lignes rejetées de chaque table de staging |
-| curated | [curated.md](curated.md) | 6 : commandes, lignes de commande, stock par jour, sessions, expéditions, produits |
-| consumption | [consumption.md](consumption.md) | 7 : 5 tables du batch, 2 tables du temps réel |
+| curated | [curated.md](curated.md) | 7 : commandes, lignes de commande, stock par jour, sessions, produits vus par session, expéditions, produits |
+| consumption | [consumption.md](consumption.md) | 8 : 6 tables du batch (dont les souris similaires), 2 tables du temps réel |
 
 Les buckets `checkpoints` (état des requêtes Spark Streaming) et `backups` ne contiennent pas de tables de données : pas de fiche.
 
@@ -27,10 +27,10 @@ flowchart LR
   RP -.rejets.-> Q
   RM -->|raw_to_staging| SM[staging/mongo/catalog]
   RM -.rejets.-> Q
-  SE -->|staging_to_curated| C[curated/orders, order_lines,<br/>stock_daily, sessions, shipments, products]
+  SE -->|staging_to_curated| C[curated/orders, order_lines,<br/>stock_daily, sessions, session_products,<br/>shipments, products]
   SP --> C
   SM --> C
-  C -->|curated_to_consumption| CB[consumption/kpis_daily, orders_hourly,<br/>warehouse_fill_daily, top_products_daily,<br/>sales_by_category_daily]
+  C -->|curated_to_consumption| CB[consumption/kpis_daily, orders_hourly,<br/>warehouse_fill_daily, top_products_daily,<br/>sales_by_category_daily, product_similarity]
   K -->|streaming_alerts<br/>continu| CR[consumption/realtime_kpis, alerts]
   CB --> API[Dashboard API<br/>onglets 1 et 4]
   CR --> API

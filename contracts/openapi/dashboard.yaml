@@ -69,6 +69,49 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /v1/dashboard/products/{product_id}/similar:
+    get:
+      summary: "Souris similaires: the active products most like this one (tab Catalogue)"
+      description: >
+        Roles: every signed-in role (catalog:read), customers included: the shop shows them.
+        Computed by the lake batch (consumption/product_similarity, docs/recommandations.md): score = 60 % specs
+        (MongoDB catalog) + 25 % co-views (clicks, Kafka) + 15 % co-purchases (PostgreSQL orders) of the last 30 days.
+        Products archived since the batch are left out (live catalog). Empty list when the lake has not run yet.
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 4, minimum: 1, maximum: 6 } }
+      responses:
+        "200":
+          description: Most similar first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, items]
+                properties:
+                  product_id: { type: integer }
+                  data_as_of: { type: [string, "null"], format: date-time, description: When the lake computed them }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [rank, product_id, score, reasons]
+                      properties:
+                        rank: { type: integer }
+                        product_id: { type: integer }
+                        name: { type: [string, "null"] }
+                        brand: { type: [string, "null"] }
+                        price_cents: { type: [integer, "null"] }
+                        score: { type: number, minimum: 0, maximum: 1 }
+                        spec_score: { type: number, description: 0..1, closeness of the specs }
+                        view_score: { type: number, description: "0..1, co-views (1 = this product's strongest pair)" }
+                        purchase_score: { type: number, description: 0..1, co-purchases }
+                        co_views: { type: integer, description: Sessions that looked at both }
+                        co_purchases: { type: integer, description: Paid orders holding both }
+                        reasons: { type: array, items: { type: string }, example: ["même marque", "poids proche", "vues ensemble dans 12 sessions"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { description: product_id or limit out of range }
+
   /v1/dashboard/warehouses:
     get:
       summary: Live fill rate of each warehouse (Stock API) and units shipped today (lake) (tab Logistique)

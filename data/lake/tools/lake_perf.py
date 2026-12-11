@@ -91,7 +91,14 @@ for t, v in sorted(by_type.items()):
     print(f"  event to alert {t:<22} median {statistics.median(v):7.1f} s, max {max(v):7.1f} s over {len(v)} alerts")
 
 print("\nFreshness of the consumption tables (newest computed_at, or newest day)")
-for table in ["kpis_daily", "orders_hourly", "warehouse_fill_daily", "top_products_daily", "sales_by_category_daily"]:
+for table in [
+    "kpis_daily",
+    "orders_hourly",
+    "warehouse_fill_daily",
+    "top_products_daily",
+    "sales_by_category_daily",
+    "product_similarity",
+]:
     rs = rows(f"consumption/{table}")
     if not rs:
         print(f"  {table:<26} missing")

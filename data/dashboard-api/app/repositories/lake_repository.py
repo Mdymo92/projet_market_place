@@ -79,6 +79,16 @@ class LakeRepository:
         rows = [r for r in self._rows("top_products_daily") if r["day"] == day and r["rank"] <= limit]
         return sorted(rows, key=lambda r: r["rank"])
 
+    def similar_products(self, product_id: int) -> list[dict]:
+        """The "souris similaires" of one product (consumption/product_similarity, rebuilt each batch), best first."""
+        import pyarrow.compute as pc
+
+        data = self._arrow("product_similarity")
+        if data.num_rows == 0:
+            return []
+        rows = data.filter(pc.equal(data["product_id"], product_id)).to_pylist()
+        return sorted(rows, key=lambda r: r["rank"])
+
     def warehouse_fill(self, day: date) -> list[dict]:
         return [r for r in self._rows("warehouse_fill_daily") if r["day"] == day]
 

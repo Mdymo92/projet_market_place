@@ -18,6 +18,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 | Read **own** orders only (`orders:read_own`) | | | | | | ✓ | |
 | Create an order | ✓ | | | | ✓ | ✓ own | |
 | Read catalog | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ active | ✓ active |
+| "Souris similaires" of a product (`GET /v1/dashboard/products/{id}/similar`, `catalog:read`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | (token needed: Kong) |
 | Create / edit products | ✓ | ✓ | | | | | |
 | Read stock and warehouses | ✓ | | ✓ | ✓ | ✓ | | |
 | Change stock (`PUT /v1/inventory/{id}`) | ✓ | | | ✓ | ✓ | | |

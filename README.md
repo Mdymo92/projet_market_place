@@ -102,6 +102,7 @@ Inside each Python service:
 | Lake batch: PostgreSQL to raw, staging (checks, dedup, hashed email, quarantine), curated, consumption (`make lake`) | done, tested (local Spark + full stack) |
 | Pipeline performance: indicators, objectives and last measures (`docs/performance.md`, `data/lake/tools/lake_perf.py`, smoke test section) | done, measured by the smoke test |
 | Lake: MongoDB catalog to raw, staging, `curated/products`, `consumption/sales_by_category_daily` (`make lake-extract-catalog`) | done, tested on a local Spark; full stack to check |
+| "Souris similaires": Spark blends specs (MongoDB), co-views (Kafka clicks) and co-purchases (PostgreSQL) into `consumption/product_similarity`, `GET /v1/dashboard/products/{id}/similar`, section in the tab 3 product sheet (`docs/recommandations.md`) | done, tested (local Spark, API, UI); full stack to check |
 | Dashboard API: KPIs, hours, history, top products, low stock, warehouses, services health, alerts (+ live SSE), KPIs per minute | done, tested |
 | Streaming KPIs per minute and 5 alert types (`spark-alerts`) | done, tested (local Spark + full stack with a black friday) |
 | Data catalog: one sheet per lake table, in French (`data/lake/catalogue/`) | done, checked by `ci/tests/test_data_catalog.py` |
