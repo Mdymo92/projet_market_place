@@ -1558,3 +1558,57 @@ button.pcard.pcard-on {
   color: var(--text-2);
   letter-spacing: 0.03em;
 }
+
+/* ---------- tab 6: access and roles ---------- */
+.access-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .access-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.matrix .matrix-cell {
+  text-align: center;
+  white-space: nowrap;
+}
+.matrix th.matrix-cell {
+  font-size: 0.75rem;
+}
+.matrix-api {
+  display: block;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  margin-top: 0.15rem;
+}
+.form-stack {
+  display: grid;
+  gap: 0.8rem;
+}
+label.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+label.chip input {
+  accent-color: var(--accent-strong);
+  margin: 0;
+}
+label.chip.chip-on {
+  border-color: var(--accent-strong);
+  color: var(--text);
+}
