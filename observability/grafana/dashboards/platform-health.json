@@ -182,7 +182,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Kafka consumer lag",
+      "title": "Kafka consumer lag (consumer groups and Spark queries)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -202,8 +202,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag)",
+          "expr": "consumergroup_topic:kafka_lag_active:sum",
           "legendFormat": "{{consumergroup}} / {{topic}}"
+        },
+        {
+          "refId": "B",
+          "expr": "query_topic:spark_kafka_lag:sum",
+          "legendFormat": "spark:{{query}} / {{topic}}"
         }
       ]
     }
