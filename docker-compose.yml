@@ -70,6 +70,23 @@ services:
       retries: 20
     networks: [market]
 
+  # (re)creates the read-only user analytics_reader on every start: the initdb scripts only run on a
+  # fresh volume, so an older volume or a password changed in .env would make the catalog batch fail
+  mongo-users:
+    image: mongo:7.0.14
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    command: ["sh", "-c", 'mongosh --quiet --host mongo -u "$$MONGO_ROOT_USER" -p "$$MONGO_ROOT_PASSWORD" --authenticationDatabase admin /scripts/02_analytics_reader.js']
+    volumes:
+      - ./services/catalog-service/mongo:/scripts:ro
+    networks: [market]
+
   # ---------------------------------------------------------------- streaming
   kafka:
     image: apache/kafka:3.8.0
@@ -366,8 +383,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      mongo:
-        condition: service_healthy
+      mongo-users:
+        condition: service_completed_successfully
       minio-init:
         condition: service_completed_successfully
     env_file: .env

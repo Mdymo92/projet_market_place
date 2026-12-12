@@ -26,12 +26,7 @@
 Windows (no make): each target is one `docker compose` line, for example
 `docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw`.
 
-The read-only MongoDB user `analytics_reader` is made by `services/catalog-service/mongo/02_analytics_reader.js` on a fresh volume. On an existing volume, recreate the mongo container (it needs `ANALYTICS_DB_PASSWORD`) and run the script once:
-
-```powershell
-docker compose up -d mongo
-docker compose exec mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin /docker-entrypoint-initdb.d/02_analytics_reader.js'
-```
+The read-only MongoDB user `analytics_reader` is made by `services/catalog-service/mongo/02_analytics_reader.js`, on a fresh volume and again on every start by the one-shot service `mongo-users` (the batch waits for it). An older volume, or a password changed in `.env`, therefore heals itself: the script creates the user when missing, otherwise sets its password and role from `.env`. By hand: `docker compose up mongo-users` (then `docker compose logs mongo-users`).
 
 ## Dashboard API
 
