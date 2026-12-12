@@ -1,0 +1,126 @@
+"""Spark batch: MongoDB product catalog -> Delta table in the lake raw zone (volet 2).
+
+The catalog is the semi-structured source of the platform: each product has its own `attributes`
+(a wireless mouse has no cable, some have no weight, weights are integers or decimals).
+- reads market.catalog with the read-only MongoDB user analytics_reader (role "read" on market only),
+  through the MongoDB Spark connector; the password only comes from the environment (.env)
+- keeps each document whole, as received: `document` is its JSON text (every field, nested attributes
+  included), next to `product_id` and the MongoDB `_id`. The raw table schema never changes when a
+  product gets a new attribute: the structure is only read in staging (raw zone rule: nothing changed)
+- append only: each run adds a full snapshot tagged with `_batch_id`, `_extracted_at`, `_source`,
+  partitioned by ingest_date (same rules as batch_postgres_to_raw)
+- writes one line in raw/mongo/_runs (documents read, duration)
+
+Run: make lake-extract-catalog   (docker compose run of the spark-batch service)
+"""
+
+import os
+import sys
+import time
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import quote_plus
+
+DATABASE = "market"
+COLLECTIONS = ["catalog"]  # left out on purpose: counters (technical product_id sequence)
+RAW_ROOT = "s3a://raw/mongo"
+RUNS_PATH = f"{RAW_ROOT}/_runs"
+
+
+def raw_path(collection: str) -> str:
+    return f"{RAW_ROOT}/{collection}"
+
+
+def mongo_uri(env: dict | None = None) -> str:
+    """Connection of the read-only user. The password only comes from the environment (.env)."""
+    env = os.environ if env is None else env
+    password = env.get("ANALYTICS_DB_PASSWORD")
+    if not password:
+        raise SystemExit("ANALYTICS_DB_PASSWORD is not set (see .env)")
+    host = env.get("MONGO_HOST", "mongo")
+    port = env.get("MONGO_PORT", "27017")
+    return f"mongodb://analytics_reader:{quote_plus(password)}@{host}:{port}/{DATABASE}?authSource={DATABASE}"
+
+
+def summary_line(collection: str, rows: int, seconds: float) -> str:
+    return f"extracted mongo {DATABASE}.{collection}: {rows} documents in {seconds:.1f}s"
+
+
+# ---------------------------------------------------------------- transform (DataFrame in, DataFrame out)
+
+
+def to_raw(docs, collection: str, batch_id: str, extracted_at: datetime):
+    """Documents read by the connector -> raw rows: the whole document as JSON text, plus lineage."""
+    from pyspark.sql import functions as F
+    from pyspark.sql import types as T
+
+    fields = [c for c in docs.columns if c != "_id"]
+    product_id = F.col("product_id").cast("long") if "product_id" in docs.columns else F.lit(None).cast("long")
+    if "_id" not in docs.columns:
+        mongo_id = F.lit(None).cast("string")
+    elif isinstance(docs.schema["_id"].dataType, T.StringType):  # an ObjectId is read as its hex text
+        mongo_id = F.col("_id")
+    else:  # any other _id type: its JSON text
+        mongo_id = F.to_json(F.struct("_id"))
+    return docs.select(
+        mongo_id.alias("mongo_id"),
+        product_id.alias("product_id"),
+        F.to_json(F.struct(*[F.col(f"`{c}`") for c in fields])).alias("document"),
+        F.lit(batch_id).alias("_batch_id"),
+        F.lit(extracted_at).cast("timestamp").alias("_extracted_at"),
+        F.lit(f"mongo:{DATABASE}.{collection}").alias("_source"),
+        F.to_date(F.lit(extracted_at).cast("timestamp")).alias("ingest_date"),
+    )
+
+
+# ---------------------------------------------------------------- IO
+
+
+def main() -> None:
+    from pyspark.sql import SparkSession
+    from pyspark.sql import functions as F
+
+    spark = SparkSession.builder.appName("batch_mongo_to_raw").getOrCreate()
+    spark.sparkContext.setLogLevel("WARN")
+
+    uri = mongo_uri()
+    batch_id = str(uuid.uuid4())
+    extracted_at = datetime.now(timezone.utc).replace(tzinfo=None)  # noqa: UP017 (Python 3.10 in the Spark image)
+    runs, failed = [], []
+
+    for collection in COLLECTIONS:
+        start = time.monotonic()
+        try:
+            docs = (
+                spark.read.format("mongodb")
+                .option("connection.uri", uri)
+                .option("database", DATABASE)
+                .option("collection", collection)
+                .load()
+            )
+            to_raw(docs, collection, batch_id, extracted_at).write.format("delta").mode("append").partitionBy(
+                "ingest_date"
+            ).save(raw_path(collection))
+            rows = spark.read.format("delta").load(raw_path(collection)).where(F.col("_batch_id") == batch_id).count()
+            status = "ok"
+        except Exception as exc:  # report it and exit 1 at the end, like the PostgreSQL extract
+            rows, status = 0, f"failed: {type(exc).__name__}: {str(exc)[:300]}"
+            failed.append(collection)
+        seconds = time.monotonic() - start
+        print(summary_line(collection, rows, seconds) if status == "ok" else f"{collection} {status}", flush=True)
+        runs.append((batch_id, extracted_at, DATABASE, collection, rows, round(seconds, 2), status))
+
+    spark.createDataFrame(
+        runs,
+        "batch_id string, extracted_at timestamp, database string, collection string, "
+        "rows long, seconds double, status string",
+    ).write.format("delta").mode("append").save(RUNS_PATH)
+
+    print(f"batch {batch_id}: {len(COLLECTIONS) - len(failed)}/{len(COLLECTIONS)} collections extracted", flush=True)
+    spark.stop()
+    if failed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

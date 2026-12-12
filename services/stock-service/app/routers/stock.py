@@ -1,0 +1,62 @@
+"""/v1/inventory: stock lines and reservations (contract: contracts/openapi/stock.yaml)."""
+
+from fastapi import APIRouter, Depends, Header, Response
+
+from app.routers.warehouses import get_stock_service
+from app.schemas.stock import ReservationCreate, ReservationOut, StockLine, StockSet
+from app.security import Principal, require
+from app.services.stock_service import StockService
+
+router = APIRouter(prefix="/v1/inventory", tags=["stock"])
+
+
+@router.get("/stock", response_model=list[StockLine])
+def list_stock(
+    _: Principal = Depends(require("stock:read")),
+    product_id: int | None = None,
+    below: int | None = None,
+    service: StockService = Depends(get_stock_service),
+):
+    return service.stock_lines(product_id, below)
+
+
+@router.put("/{product_id}", response_model=StockLine)
+def set_stock(
+    product_id: int,
+    body: StockSet,
+    _: Principal = Depends(require("stock:write")),
+    service: StockService = Depends(get_stock_service),
+):
+    return service.set_stock(product_id, body)
+
+
+@router.post("/reservations", status_code=201, response_model=list[ReservationOut])
+def reserve(
+    body: ReservationCreate,
+    response: Response,
+    _: Principal = Depends(require("stock:reserve")),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=80),
+    service: StockService = Depends(get_stock_service),
+):
+    reservations, created = service.reserve(body, idempotency_key)
+    if not created:
+        response.status_code = 200  # same key again: same reservations, nothing changed
+    return reservations
+
+
+@router.post("/reservations/{order_id}/release", response_model=list[ReservationOut])
+def release(
+    order_id: int,
+    _: Principal = Depends(require("stock:reserve")),
+    service: StockService = Depends(get_stock_service),
+):
+    return service.release(order_id)
+
+
+@router.post("/reservations/{order_id}/commit", response_model=list[ReservationOut])
+def commit(
+    order_id: int,
+    _: Principal = Depends(require("stock:reserve")),
+    service: StockService = Depends(get_stock_service),
+):
+    return service.commit(order_id)
