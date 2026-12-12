@@ -28,3 +28,16 @@ Choices made during the import:
 - random values use a fixed seed, so the files are the same at every run.
 
 Regenerate after changing the sheet or the script: `make catalog`.
+
+## Mouse photos (web app, tab 3)
+
+One photo per mouse, shipped with the web app in `ui/public/mice/<product_id>.webp` (480 px max, white background made transparent), listed in `ui/src/lib/mouse-photos.json` with the URL it was downloaded from.
+
+| Step | Script | What it does |
+| --- | --- | --- |
+| Download | `scripts/fetch_mouse_photos.py` (stdlib only, needs Internet) | For each mouse: the product image announced by the manufacturer page (`og:image` of `page_produit`) when the page still exists, then the image results of `scripts/mouse_photo_urls.json`. Everything goes to `ui/mouse-photos-raw/` (not committed) |
+| Pick and shrink | `scripts/build_mouse_photos.py` (Pillow) | Keeps one candidate per mouse (`scripts/mouse_photo_choices.json` overrides the default, `"none"` keeps the drawing), trims it, writes the WebP and the credits |
+
+`mouse_photo_urls.json` holds the first Bing Images results for "<name> gaming mouse", collected once in a browser and ranked by how many words of the product name their title contains: queried from a script, Bing answers with unrelated pictures. Every chosen photo was checked by eye. 186 of the 198 mice have one; the other 12 keep the drawing: the 9 COUGAR mice (their site answers scripts with a picture of a puma), ROCCAT Kone Pure EMP (no right picture found), Cooler Master CM310 and Xtrfy M3 (only boxes or watermarked shots).
+
+Licence: these are product photos owned by the manufacturers or the shops that published them. We use them only to illustrate this non-commercial school project, with the source of each one kept in `mouse-photos.json`; they are not covered by the repository's licence. Remove `ui/public/mice/` (the app falls back to the drawings) before any other use.

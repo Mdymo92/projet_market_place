@@ -22,11 +22,6 @@ export function scoreBreakdown(item: Pick<SimilarProduct, 'spec_score' | 'view_s
   ].join(' · ')
 }
 
-/** Which sources back the suggestion: the catalog always, the clicks and the orders when the pair was seen. */
-export function sourcesOf(item: Pick<SimilarProduct, 'co_views' | 'co_purchases'>): string[] {
-  return ['MongoDB', ...(item.co_views > 0 ? ['Kafka'] : []), ...(item.co_purchases > 0 ? ['PostgreSQL'] : [])]
-}
-
 /** The reasons to show on a small card: behaviour first (it is what specs alone cannot say), at most `max`. */
 export function topReasons(reasons: string[], max = 3): string[] {
   const behaviour = reasons.filter((r) => r.startsWith('vues') || r.startsWith('achetées'))

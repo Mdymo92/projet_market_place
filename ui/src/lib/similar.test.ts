@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchPercent, scoreBreakdown, similarPath, sourcesOf, topReasons } from './similar'
+import { matchPercent, scoreBreakdown, similarPath, topReasons } from './similar'
 
 describe('similar mice', () => {
   it('asks the dashboard API for one product', () => {
@@ -15,8 +15,6 @@ describe('similar mice', () => {
 
   it('explains the score by source', () => {
     expect(scoreBreakdown({ spec_score: 0.8, view_score: 1, purchase_score: 0.5 })).toBe('specs 80 % · vues 100 % · achats 50 %')
-    expect(sourcesOf({ co_views: 12, co_purchases: 0 })).toEqual(['MongoDB', 'Kafka'])
-    expect(sourcesOf({ co_views: 0, co_purchases: 2 })).toEqual(['MongoDB', 'PostgreSQL'])
   })
 
   it('puts behaviour reasons first and keeps three', () => {
