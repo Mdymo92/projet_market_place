@@ -36,3 +36,6 @@ backups/*.archive
 # local test report
 smoke-report.txt
 ci/load/results/
+
+# Raw downloads of scripts/fetch_mouse_photos.py (the chosen photos go to ui/public/mice/)
+ui/mouse-photos-raw*

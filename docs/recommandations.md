@@ -23,7 +23,7 @@ flowchart LR
 | Produits vus ensemble | `staging_to_curated.py` → `curated/session_products` | Une ligne par visite et par produit regardé ou mis au panier |
 | Score | `curated_to_consumption.py` → `consumption/product_similarity` (`make lake-consumption`, dernier job de `make lake`) | Pour chaque produit, les 6 souris en vente les plus proches, avec un score et ses raisons |
 | Exposition | Dashboard API, `GET /v1/dashboard/products/{id}/similar?limit=4` | Lecture Delta sans Spark ; retire les produits archivés depuis le calcul (catalogue en direct) |
-| Affichage | `ui/src/pages/Catalogue.tsx`, `SimilarMice` | 4 cartes : pourcentage de ressemblance, raisons, sources, clic = ouvre la fiche de la souris proposée |
+| Affichage | `ui/src/pages/Catalogue.tsx`, `SimilarMice` | 4 cartes : photo, pourcentage de ressemblance, raisons (le détail par source est dans l'infobulle), clic = ouvre la fiche de la souris proposée |
 
 ## 2. Le score
 

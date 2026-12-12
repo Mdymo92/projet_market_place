@@ -4,7 +4,7 @@
 // Each sheet ends with "Souris similaires", computed by the lake (Spark) from the specs, clicks and orders.
 import { useEffect, useState, type ReactNode } from 'react'
 import { graphql } from '../api'
-import { MouseVisual } from '../components/MouseVisual'
+import { MousePicture } from '../components/MousePicture'
 import { ErrorText, Panel } from '../components/Panel'
 import { useApi, useGraphql } from '../hooks/useApi'
 import {
@@ -26,7 +26,7 @@ import {
 } from '../lib/catalog'
 import { formatCents, formatDateTime, formatInt } from '../lib/format'
 import { can } from '../lib/rbac'
-import { matchPercent, scoreBreakdown, similarPath, sourcesOf, topReasons } from '../lib/similar'
+import { matchPercent, scoreBreakdown, similarPath, topReasons } from '../lib/similar'
 import { gauge, hueOf, isUltralight, specsOf, STOCK_LABELS, stockLevel } from '../lib/specs'
 import type { Product, ProductPage, ProductStatus, Role, SimilarProducts } from '../lib/types'
 
@@ -256,7 +256,7 @@ function StockBadge({ stock }: { stock: number | null | undefined }) {
   )
 }
 
-/** One product of the grid: drawn visual, brand, name, three key specs, price and stock. */
+/** One product of the grid: photo (or drawn visual), brand, name, three key specs, price and stock. */
 function ProductTile({ product, selected, onSelect }: { product: Product; selected: boolean; onSelect: () => void }) {
   const specs = specsOf(product)
   const archived = product.status === 'inactive'
@@ -268,7 +268,7 @@ function ProductTile({ product, selected, onSelect }: { product: Product; select
   return (
     <button className={`pcard ${selected ? 'pcard-on' : ''} ${archived ? 'pcard-archived' : ''}`} aria-pressed={selected} onClick={onSelect}>
       <span className="pcard-visual">
-        <MouseVisual hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={archived} />
+        <MousePicture productId={product.productId} name={product.name} hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={archived} />
         <span className="pcard-flags">
           {archived && <span className="badge badge-neutral">Archivé</span>}
           {specs.wireless && <span className="flag">Sans fil</span>}
@@ -367,7 +367,7 @@ function ProductCard({
       actions={<span className={`badge ${product.status === 'active' ? 'badge-good' : 'badge-neutral'}`}>{product.status === 'active' ? 'Actif' : 'Archivé'}</span>}
     >
       <div className="sheet-hero">
-        <MouseVisual hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={product.status === 'inactive'} />
+        <MousePicture productId={product.productId} name={product.name} hue={hueOf(specs.brand ?? product.name)} wireless={specs.wireless} dimmed={product.status === 'inactive'} />
         <div className="sheet-buy">
           {specs.brand && <span className="pcard-brand">{specs.brand}</span>}
           <strong className="sheet-price">{formatCents(product.priceCents)}</strong>
@@ -482,7 +482,7 @@ function SimilarMice({ productId, onOpen }: { productId: number; onOpen: (produc
         {items.map((item) => (
           <button key={item.product_id} className="pcard similar-card" onClick={() => onOpen(item.product_id)} title={scoreBreakdown(item)}>
             <span className="pcard-visual">
-              <MouseVisual hue={hueOf(item.brand ?? item.name ?? String(item.product_id))} wireless={null} />
+              <MousePicture productId={item.product_id} name={item.name} hue={hueOf(item.brand ?? item.name ?? String(item.product_id))} wireless={null} />
               <span className="similar-match">{matchPercent(item.score)} %</span>
             </span>
             <span className="pcard-body">
@@ -500,7 +500,6 @@ function SimilarMice({ productId, onOpen }: { productId: number; onOpen: (produc
               </span>
               <span className="pcard-foot">
                 <span className="pcard-price">{item.price_cents != null ? formatCents(item.price_cents) : '–'}</span>
-                <span className="similar-sources">{sourcesOf(item).join(' + ')}</span>
               </span>
             </span>
           </button>

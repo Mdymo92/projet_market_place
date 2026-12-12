@@ -58,6 +58,8 @@ Orders of the seed (`make seed`) did not go through the Saga and have no trace. 
 
 Reads and writes go through `graphql()` in `src/api.ts` (one `POST /graphql`; a GraphQL error comes back as a `GraphqlError` with its `extensions.code`). Prices are typed in euros and parsed as text into integer cents (`parseEuros`, never `x * 100` on a float). `attributes` is the free JSON of each category, shown as a table and edited as JSON. An edit sends only the changed fields. Delete asks for a confirmation; the service archives instead when the product was already ordered, and the UI says so. While a mutation is not written in the catalog service, it answers `NOT_IMPLEMENTED` and the form says "pas encore disponible".
 
+Product pictures (`components/MousePicture.tsx`): the 198 seeded mice have a real photo in `public/mice/<product_id>.webp`, listed with its source URL in `src/lib/mouse-photos.json`. They ship with the app, so the demo works offline. A product created later, or a photo that fails to load, falls back to the mouse drawn from its specs (`MouseVisual`). See `data/sources/README.md` for how the photos were collected.
+
 ## Layout
 
 ```
