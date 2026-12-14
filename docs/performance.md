@@ -99,7 +99,7 @@ Le script imprime, à partir des tables du lake : le débit de chaque extraction
 - **Volumes de démonstration.** Quelques milliers de lignes : le temps de la chaîne batch est surtout le démarrage des conteneurs et de Spark (JVM, résolution des paquets), pas le traitement. Les débits (I2) sont donc des minima, pas des capacités.
 - **Spark en local.** `local[2]` et 2 Go par conteneur. Pour grossir : un cluster Spark (même code, `spark.master` change), plus de partitions de shuffle, des exécuteurs plus gros.
 - **Curated et consumption sont réécrites en entier** à chaque lancement : simple et sûr pour ces volumes. À plus grande échelle, on ne recalculerait que les jours touchés (`replaceWhere` sur la date, comme en staging).
-- **Entretien Delta.** Pas encore de `OPTIMIZE` ni de `VACUUM` : les petits fichiers s'accumulent dans raw à chaque micro-batch de 10 s. Une tâche quotidienne de compactage serait la prochaine étape.
+- **Entretien Delta.** `consumption/alerts` est compactée (`OPTIMIZE`) par le job temps réel, au démarrage puis tous les 100 ajouts : avant, ses ~1 500 petits fichiers étaient relus à chaque sauvegarde d'alertes, les micro-batchs duraient 40 à 85 s au lieu de 10 s et le retard Kafka dépassait 100 s sur le PC. Pas encore de `OPTIMIZE` ni de `VACUUM` sur raw, où les petits fichiers s'accumulent à chaque micro-batch de 10 s : une tâche quotidienne de compactage serait la prochaine étape.
 - **Le pic de commandes** dépend de la fenêtre d'une minute : une fenêtre glissante de 10 s le verrait plus tôt, au prix de 6 fois plus d'état à garder.
 
 ## 7. Test de charge des bases et du Saga (critère 4)

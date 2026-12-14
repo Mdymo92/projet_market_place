@@ -34,6 +34,11 @@ def main() -> None:
         .option("subscribe", TOPICS)
         .option("startingOffsets", "earliest")
         .option("maxOffsetsPerTrigger", 50_000)  # back-pressure during Black Friday mode
+        # Kafka emptied (volume removed) while the checkpoint on MinIO kept the old offsets: without this the query
+        # stops on "offset was changed from 524 to 0" at every restart and the raw zone is no longer fed (seen on
+        # the PC: 121 restarts). With it Spark logs the gap and goes on from the new offsets; staging drops
+        # duplicates on event_id
+        .option("failOnDataLoss", "false")
         .load()
     )
 
