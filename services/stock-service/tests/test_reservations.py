@@ -59,6 +59,12 @@ class FakeRepository:
         self.reservations.append(r)
         return r
 
+    def has_reservations(self, product_id):
+        return any(r.product_id == product_id for r in self.reservations)
+
+    def delete_lines(self, lines):
+        self.stock = [s for s in self.stock if s not in lines]
+
     def touch(self, *rows):
         pass
 
@@ -158,3 +164,24 @@ def test_stock_events_follow_the_contract(repo):
     assert len(repo.events) == 7
     for _, event in repo.events:
         jsonschema.validate(event, CONTRACT)
+
+
+def test_remove_product_drops_its_empty_lines_only(repo):
+    StockService(repo).set_stock(9, StockSet(warehouse_id=1, quantity=0))
+    StockService(repo).set_stock(9, StockSet(warehouse_id=2, quantity=0))
+    events = len(repo.events)
+    StockService(repo).remove_product(9)
+    assert [s.product_id for s in repo.stock] == [1, 1, 2]
+    assert len(repo.events) == events  # nothing moved: no event
+    StockService(repo).remove_product(9)  # nothing left: no error
+
+
+def test_remove_product_refuses_to_lose_units_or_reservations(repo):
+    with pytest.raises(Conflict, match="units"):
+        StockService(repo).remove_product(1)
+    StockService(repo).set_stock(2, StockSet(warehouse_id=1, quantity=0))
+    reserve(repo, [(1, 1)])
+    repo.reservations[0].product_id = 2  # a reservation of product 2, whose line is now empty
+    with pytest.raises(Conflict, match="reservations"):
+        StockService(repo).remove_product(2)
+    assert len(repo.stock) == 3 and repo.rollbacks == 2

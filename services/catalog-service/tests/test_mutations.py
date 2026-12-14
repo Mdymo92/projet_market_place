@@ -43,13 +43,20 @@ class FakeAuth(Down):
 
 
 class FakeStock(Down):
+    remove_status = 204
+
     def __init__(self):
-        self.calls = []
+        self.calls, self.removed = [], []
 
     async def set_stock(self, product_id, warehouse_id, quantity, token):
         self.check()
         self.calls.append((product_id, warehouse_id, quantity, token))
         return httpx.Response(200, json={}, request=httpx.Request("PUT", "http://stock"))
+
+    async def remove_product(self, product_id, token):
+        self.check()
+        self.removed.append((product_id, token))
+        return httpx.Response(self.remove_status, request=httpx.Request("DELETE", "http://stock"))
 
 
 class FakeOrders(Down):
@@ -189,6 +196,21 @@ def test_delete_a_product_never_ordered(db, fakes, gql):
     data, _ = gql("mutation { deleteProduct(productId: 2) { productId deleted status } }", "catalog_manager")
     assert data["deleteProduct"] == {"productId": 2, "deleted": True, "status": "inactive"}
     assert db["catalog"].find_one({"product_id": 2}) is None
+    assert fakes.stock.removed == [(2, "svc-token")]  # its empty stock lines go too
+
+
+@pytest.mark.parametrize("status", [409, 503])
+def test_delete_keeps_going_when_the_stock_lines_stay(db, fakes, gql, status):
+    """Units left (409) or stock service down: the product is deleted all the same, only lines at 0 remain."""
+    fakes.stock.remove_status = status
+    data, err = gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")
+    assert err is None and data["deleteProduct"]["deleted"] is True
+    assert db["catalog"].find_one({"product_id": 2}) is None
+
+
+def test_delete_an_ordered_product_keeps_its_stock_lines(db, fakes, gql):
+    gql("mutation { deleteProduct(productId: 1) { deleted } }", "admin")
+    assert fakes.stock.removed == []
 
 
 def test_delete_an_ordered_product_archives_it(db, fakes, gql):

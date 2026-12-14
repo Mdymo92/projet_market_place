@@ -56,6 +56,14 @@ class StockRepository:
         self.session.add(line)
         return line
 
+    def has_reservations(self, product_id: int) -> bool:
+        query = select(Reservation.id).where(Reservation.product_id == product_id).limit(1)
+        return self.session.scalars(query).first() is not None
+
+    def delete_lines(self, lines: list[Stock]) -> None:
+        for line in lines:
+            self.session.delete(line)
+
     def reservations_by_key(self, key: str) -> list[Reservation]:
         query = select(Reservation).where(Reservation.idempotency_key == key).order_by(Reservation.id)
         return list(self.session.scalars(query))

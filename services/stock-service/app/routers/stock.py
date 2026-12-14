@@ -30,6 +30,16 @@ def set_stock(
     return service.set_stock(product_id, body)
 
 
+@router.delete("/{product_id}", status_code=204)
+def remove_product(
+    product_id: int,
+    _: Principal = Depends(require("stock:write")),
+    service: StockService = Depends(get_stock_service),
+):
+    service.remove_product(product_id)
+    return Response(status_code=204)
+
+
 @router.post("/reservations", status_code=201, response_model=list[ReservationOut])
 def reserve(
     body: ReservationCreate,
