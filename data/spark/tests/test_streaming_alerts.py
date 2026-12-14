@@ -157,3 +157,15 @@ def test_alerts_are_saved_by_one_query_at_a_time():
     [t.join() for t in threads]
     assert most[0] == 1
     assert job.save_alerts.__wrapped__  # the real save_alerts goes through it
+
+
+def test_only_alerts_never_stored_are_kept():
+    """save_alerts checks the alerts of a micro-batch against the ids kept in the driver, not the whole table
+    (reading it back at every save made each micro-batch last 40-85 s on a laptop)."""
+    from collections import namedtuple
+
+    row = namedtuple("Row", "alert_id n")
+    rows = [row("a", 1), row("known", 2), row("b", 3), row("a", 4)]
+    fresh = job.new_alert_rows(rows, {"known"})
+    assert [(r.alert_id, r.n) for r in fresh] == [("a", 1), ("b", 3)]
+    assert job.new_alert_rows([], {"known"}) == []

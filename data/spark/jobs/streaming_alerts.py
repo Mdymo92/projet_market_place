@@ -16,11 +16,13 @@ schemas of their contracts, and runs three streaming queries (trigger every 10 s
                                          with analytics_reader, then + every stock delta)
 
 Every alert has a deterministic alert_id: only alerts never seen are published on the Kafka topic `alerts`
-(contract contracts/events/alert.json), then MERGEd into consumption/alerts. A replayed micro-batch can publish
-an alert twice at worst (at least once); consumers drop the same alert_id.
+(contract contracts/events/alert.json), then appended to consumption/alerts. The ids already stored are read
+once at start and kept in the driver (KnownAlerts): reading them back from the table at every save made each
+micro-batch last 40-85 s on a laptop. A replayed micro-batch can publish an alert twice at worst (at least
+once); consumers drop the same alert_id. The table is compacted (OPTIMIZE) at start and every 100 appends.
 The three queries run their micro-batches in parallel threads of the same driver and all write consumption/alerts:
-save_alerts takes a lock, else two Delta MERGEs on the same partition fail with ConcurrentAppendException, the
-query stops, the container restarts and the alerts come minutes late (seen in the smoke test).
+save_alerts takes a lock, so that they share KNOWN safely (it was added when they MERGEd: two MERGEs on the same
+partition failed with ConcurrentAppendException and the alerts came minutes late).
 
 Run: always on in the spark-alerts container (profile data).
 """
@@ -311,35 +313,109 @@ def one_at_a_time(fn):
     return wrapper
 
 
+class KnownAlerts:
+    """alert_id of every stored alert, kept in the driver: read once from the table, then grown by each save.
+
+    Before, every save read alert_id back from the whole table to find the new alerts: with ~1,500 small files on
+    MinIO, 4 saves per round of the three queries, one after the other, a micro-batch took 40 to 85 s instead of
+    10 s and the Kafka lag reached 200 s on a laptop. A few thousand ids a day fit in memory.
+    """
+
+    def __init__(self) -> None:
+        self.ids: set[str] | None = None
+        self.appends_since_compaction = 0
+        self.days_to_compact: set[str] = set()
+
+    def load(self, spark) -> set[str]:
+        if self.ids is None:
+            from delta.tables import DeltaTable
+
+            self.ids = set()
+            if DeltaTable.isDeltaTable(spark, ALERTS_PATH):
+                rows = spark.read.format("delta").load(ALERTS_PATH).select("alert_id").distinct().collect()
+                self.ids = {r.alert_id for r in rows}
+            print(f"alerts: {len(self.ids)} known alert ids loaded", flush=True)
+        return self.ids
+
+
+KNOWN = KnownAlerts()
+# each new alert batch appends one small file per day: compact the days written every COMPACT_EVERY appends
+COMPACT_EVERY = int(os.getenv("ALERTS_COMPACT_EVERY", "100"))
+
+
+def compact_alerts(spark, days=None) -> None:
+    """Delta OPTIMIZE (bin-packing) of the alerts table, all of it or only some `day` partitions.
+
+    Readers keep their snapshot and appends do not conflict with it; old files stay until a VACUUM.
+    """
+    from delta.tables import DeltaTable
+
+    if not DeltaTable.isDeltaTable(spark, ALERTS_PATH):
+        return
+    started = time.monotonic()
+    optimize = DeltaTable.forPath(spark, ALERTS_PATH).optimize()
+    if days:
+        optimize = optimize.where(" OR ".join(f"day = '{d}'" for d in sorted(days)))
+    metrics = optimize.executeCompaction().select("metrics.numFilesRemoved", "metrics.numFilesAdded").first()
+    removed, added = (metrics[0], metrics[1]) if metrics else (0, 0)
+    took = time.monotonic() - started
+    which = ", ".join(sorted(days)) if days else "all days"
+    print(f"alerts compaction ({which}): {removed} files -> {added} in {took:.1f} s", flush=True)
+
+
+def new_alert_rows(rows, known: set[str]) -> list:
+    """Rows whose alert_id was never stored, each id once (first row wins)."""
+    fresh, seen = [], set()
+    for row in rows:
+        if row.alert_id not in known and row.alert_id not in seen:
+            seen.add(row.alert_id)
+            fresh.append(row)
+    return fresh
+
+
+def publish_alerts(alerts, bootstrap: str) -> None:
+    to_alert_event(alerts).write.format("kafka").option("kafka.bootstrap.servers", bootstrap).option(
+        "topic", "alerts"
+    ).save()
+
+
 @one_at_a_time
 def save_alerts(spark, alerts, bootstrap: str) -> int:
-    """Keep only alerts never seen, publish them on Kafka, then store them (MERGE on alert_id). Returns how many."""
-    from delta.tables import DeltaTable
+    """Keep only alerts never seen, publish them on Kafka, then append them to the table. Returns how many.
+
+    A micro-batch raises a handful of alerts at most: they are collected to the driver and checked against the
+    alert_ids already stored (KNOWN), so the table is never read here. Plain appends, no MERGE: Delta never
+    makes two appends conflict, and the lock keeps KNOWN consistent between the three queries.
+    """
+    from datetime import datetime, timezone
+
     from pyspark.sql import functions as F
 
-    alerts = alerts.dropDuplicates(["alert_id"]).withColumn("detected_at", F.current_timestamp())
-    alerts = alerts.withColumn("latency_ms", ms_between(F.col("detected_at"), F.col("at"))).withColumn(
-        "day", F.to_date("at")
+    fresh = new_alert_rows(alerts.collect(), KNOWN.load(spark))
+    if not fresh:
+        return 0
+    detected_at = F.lit(datetime.now(timezone.utc)).cast("timestamp")  # noqa: UP017  Python 3.10 in the image
+    new = (
+        spark.createDataFrame(fresh, alerts.schema)
+        .withColumn("detected_at", detected_at)
+        .withColumn("latency_ms", ms_between(detected_at, F.col("at")))
+        .withColumn("day", F.to_date("at"))
     )
-    if DeltaTable.isDeltaTable(spark, ALERTS_PATH):
-        known = spark.read.format("delta").load(ALERTS_PATH).select("alert_id")
-        alerts = alerts.join(known, "alert_id", "left_anti")
-    # freeze the new alerts now: computed again after the MERGE, "never seen" would be empty
-    alerts = alerts.localCheckpoint(eager=True)
-    count = alerts.count()
-    if count:
-        # Kafka first: if the MERGE then fails, the replay publishes again and consumers drop the same alert_id;
-        # the other way round, an alert could be stored and never published
-        to_alert_event(alerts).write.format("kafka").option("kafka.bootstrap.servers", bootstrap).option(
-            "topic", "alerts"
-        ).save()
-        if DeltaTable.isDeltaTable(spark, ALERTS_PATH):
-            DeltaTable.forPath(spark, ALERTS_PATH).alias("t").merge(
-                alerts.alias("s"), "t.alert_id = s.alert_id"
-            ).whenNotMatchedInsertAll().execute()
-        else:
-            alerts.write.format("delta").partitionBy("day").save(ALERTS_PATH)
-    return count
+    # Kafka first: if the append then fails, the replay publishes again and consumers drop the same alert_id;
+    # the other way round, an alert could be stored and never published
+    publish_alerts(new, bootstrap)
+    new.write.format("delta").mode("append").partitionBy("day").save(ALERTS_PATH)
+    KNOWN.ids.update(row.alert_id for row in fresh)
+    KNOWN.days_to_compact.update(row.at.date().isoformat() for row in fresh if row.at is not None)
+    KNOWN.appends_since_compaction += 1
+    if KNOWN.appends_since_compaction >= COMPACT_EVERY:
+        KNOWN.appends_since_compaction = 0
+        try:
+            compact_alerts(spark, KNOWN.days_to_compact)
+            KNOWN.days_to_compact = set()
+        except Exception as error:  # noqa: BLE001  the alerts are saved; the files wait for the next try
+            print(f"alerts compaction failed: {error}", flush=True)
+    return len(fresh)
 
 
 # ---------------------------------------------------------------- IO
@@ -367,6 +443,11 @@ def main() -> None:
     spark.sparkContext.setLogLevel("WARN")
     bootstrap = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
     stream_metrics.install(spark)
+    try:
+        compact_alerts(spark)  # the small files of the previous runs, once, before the queries start
+    except Exception as error:  # noqa: BLE001  a failed compaction only leaves the files as they were
+        print(f"alerts compaction skipped: {error}", flush=True)
+    KNOWN.load(spark)
 
     kafka = (
         spark.readStream.format("kafka")
@@ -387,8 +468,9 @@ def main() -> None:
         started = time.monotonic()
         batch = batch.cache()
         if DeltaTable.isDeltaTable(spark, KPIS_PATH):
+            # day first: Delta reads only the partitions of the open windows, not the whole table
             DeltaTable.forPath(spark, KPIS_PATH).alias("t").merge(
-                batch.alias("s"), "t.window_start = s.window_start"
+                batch.alias("s"), "t.day = s.day AND t.window_start = s.window_start"
             ).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
         else:
             batch.write.format("delta").partitionBy("day").save(KPIS_PATH)
@@ -415,10 +497,14 @@ def main() -> None:
     def stock_batch(batch, batch_id):
         # `base` holds the running stock per warehouse: snapshot at start + every delta seen since
         nonlocal base
+        if batch.isEmpty():  # no stock event in 10 s (most of the time): nothing moved, leave the cores to the KPIs
+            return
+        started = time.monotonic()
         low = save_alerts(spark, low_stock_alerts(batch), bootstrap)
         base = apply_deltas(base, batch).localCheckpoint()
         full = save_alerts(spark, warehouse_alerts(base, F.current_timestamp()), bootstrap)
-        print(f"stock batch {batch_id}: {low} low stock, {full} saturation alerts", flush=True)
+        took = time.monotonic() - started
+        print(f"stock batch {batch_id}: {low} low stock, {full} saturation alerts in {took:.1f} s", flush=True)
 
     queries = [
         kpis_per_minute(events)
