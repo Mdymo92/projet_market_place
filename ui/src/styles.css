@@ -771,6 +771,15 @@ td > .badge:first-child,
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
+/* time since the previous line: the steps are ms apart, this shows their order */
+.saga-gap {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85em;
+  padding: 0 0.35em;
+  border-radius: 0.6em;
+  background: var(--surface-2, rgba(127, 127, 127, 0.15));
+  color: var(--text-2);
+}
 
 /* tab 5, Observabilité */
 .series-3 .line {

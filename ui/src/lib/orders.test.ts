@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, ordersPath, sagaDurationMs, sagaStages } from './orders'
+import { formatDuration, ordersPath, sagaDurationMs, sagaGapsMs, sagaStages } from './orders'
 import type { OrderStatus, SagaStep } from './types'
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 6, 12, 0, s)).toISOString()
@@ -43,6 +43,16 @@ describe('saga duration', () => {
   it('from the order to its last step', () => {
     expect(sagaDurationMs({ created_at: at(0), saga: [step('reserve_stock', 'ok', 1), step('confirm', 'ok', 3)] })).toBe(3000)
     expect(sagaDurationMs({ created_at: at(0), saga: [] })).toBeNull()
+  })
+  it('gap of each line: since the order, then since the line before', () => {
+    const ms = (n: number) => new Date(Date.UTC(2026, 11, 6, 12, 0, 0, n)).toISOString()
+    const saga: SagaStep[] = [
+      { step: 'reserve_stock', outcome: 'ok', at: ms(38) },
+      { step: 'pay', outcome: 'ok', at: ms(112) },
+      { step: 'confirm', outcome: 'ok', at: ms(151) },
+    ]
+    const gaps = sagaGapsMs({ created_at: ms(0), saga })
+    expect(saga.map((s) => gaps.get(s))).toEqual([38, 74, 39])
   })
   it('formats ms, s and min', () => {
     expect(formatDuration(240)).toBe('240 ms')
