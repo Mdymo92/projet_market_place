@@ -407,7 +407,10 @@ Check 'Delta files measured for the streaming and batch tables (analyst indicato
 function GatewayRps { @((JObj (Http GET "$GW/v1/dashboard/performance?minutes=5" $ADM).body).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 }
 WaitFor 'gateway traffic in the KPIs' { GatewayRps } 90 | Out-Null
 $ind = @((JObj (Http GET "$GW/v1/dashboard/performance?minutes=5" $ADM).body).indicators)
-Check 'performance KPIs as admin: 11 indicators, gateway traffic measured' ("{0} {1}" -f $ind.Count, (@($ind | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1)) '11 True'
+# measured = a rate above 0 somewhere in the last 5 minutes: the last point alone is rounded to 0.1/s and the few
+# calls of this script can leave it at 0 a second after the wait above saw traffic
+$gwSeen = @($ind | Where-Object { $_.id -eq 'gateway_rps' } | ForEach-Object { $_.values } | Where-Object { $null -ne $_ -and $_ -gt 0 }).Count -gt 0
+Check 'performance KPIs as admin: 11 indicators, gateway traffic measured' ("{0} {1}" -f $ind.Count, $gwSeen) '11 True'
 Check 'performance KPIs as analyst -> 403' (Http GET "$GW/v1/dashboard/performance" $A).code 403
 
 # ---------------------------------------------------------------- 4. Saga, load, failures
@@ -476,7 +479,10 @@ $LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD
 $load = New-Object System.Collections.ArrayList
 foreach ($w in 1..3) {
     $q = if ($w -eq 1) { $hotStock } else { 0 }
-    $null = $load.Add("stock of product $hot in warehouse $w set to ${q}: $((Http PUT "$GW/v1/inventory/$hot" $LOG "{""warehouse_id"":$w,""quantity"":$q}").code)")
+    # the body in a variable: written inside "...$(...)..." its doubled quotes were eaten by the outer string (422)
+    $body = '{"warehouse_id": ' + $w + ', "quantity": ' + $q + '}'
+    $code = (Http PUT "$GW/v1/inventory/$hot" $LOG $body).code
+    $null = $load.Add("stock of product $hot in warehouse $w set to ${q}: $code")
 }
 $since = Psql 'SELECT coalesce(max(id), 0) FROM orders.orders'
 $null = $load.Add("orders after id $since belong to the test; 12 orders/s and 15 reads/s for 60s")
