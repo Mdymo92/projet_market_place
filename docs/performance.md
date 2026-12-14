@@ -200,7 +200,7 @@ Les sections 4 et 7 mesurent la plateforme à un instant (smoke test, test de ch
 | Messages Kafka par seconde (I7) | `market:kafka_messages:rate1m` | kafka-exporter | suivi | Débit du transfert vers Kafka |
 | Commande (Saga complet), p95 | `market:orders_latency_ms:p95_1m` | service commandes | ≤ 1 s | Même budget que `make load` |
 | Lectures des services, p95 | `market:reads_latency_ms:p95_1m` | les 6 services, `GET` | ≤ 500 ms | Même budget que `make load` |
-| Réponse à travers Kong, p95 | `market:gateway_latency_ms:p95_1m` | Kong | ≤ 1 s | Ce que le client voit, passerelle comprise |
+| Réponse à travers Kong, p95 | `market:gateway_latency_ms:p95_1m` | Kong | ≤ 1 s | Ce que le client voit, passerelle comprise ; sans le flux des alertes en direct (route `dashboard-stream`, une connexion SSE ouverte plusieurs minutes) |
 | Événement → Kafka, max par minute (I3) | `market:pipeline_ingest_latency_ms:max` | lake (`realtime_kpis`), via la Dashboard API | ≤ 1 s | Objectif I3 |
 | Réponses en erreur (5xx) | `market:http_errors:ratio_rate1m` | les 6 services | ≤ 1 % | Seuil de l'alerte `ServiceDegradedErrors` |
 | Retard des consommateurs Kafka (I7) | `market:kafka_lag_seconds:max` (en messages par requête et topic : `query_topic:spark_kafka_lag:sum`) | kafka-exporter et les jobs Spark | ≤ 60 s | Seuil de l'alerte `KafkaConsumerLagHigh`. Spark lit toutes les 10 s : environ 10 s de messages attendent toujours |
