@@ -1,4 +1,6 @@
-"""Calls to the stock service: create the stock lines of a new product, read the stock lines."""
+"""Calls to the stock service: create the stock lines of a new product, read them, remove them on delete."""
+
+import httpx
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings
@@ -21,3 +23,8 @@ class StockClient:
         resp = await self._http.get("/v1/inventory/stock", headers={"Authorization": f"Bearer {token}"})
         resp.raise_for_status()
         return resp.json()
+
+    async def remove_product(self, product_id: int, token: str) -> httpx.Response:
+        """Drop the empty stock lines of a deleted product (204; 409 if units or reservations are left)."""
+        headers = {"Authorization": f"Bearer {token}"}
+        return await self._http.request("DELETE", f"/v1/inventory/{product_id}", headers=headers)

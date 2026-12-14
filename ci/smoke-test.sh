@@ -457,6 +457,7 @@ check "an archived product is hidden from visitors" "$(jq_ 'd["data"]["product"]
 gq "$CAT" "mutation { deleteProduct(productId: ${NP:-0}) { deleted status } }"
 check "deleteProduct of a product never ordered -> deleted" "$(jq_ 'd["data"]["deleteProduct"]["deleted"]')" True
 check "it is gone from MongoDB" "$($MONGO "db.catalog.countDocuments({product_id: ${NP:-0}})" 2>&1 | tail -1 | tr -d '\r ')" 0
+check "its empty stock lines are gone too" "$($PSQL -c "SELECT count(*) FROM inventory.stock WHERE product_id = ${NP:-0}" | tr -d '\r ')" 0
 gq "$CAT" 'mutation { deleteProduct(productId: 18) { deleted status } }'
 check "deleteProduct of an ordered product -> archived instead (orders API)" "$(jq_ '(d["data"]["deleteProduct"]["deleted"], d["data"]["deleteProduct"]["status"])')" "(False, 'inactive')"
 gq "$CAT" 'mutation { updateProduct(productId: 18, input: {status: active}) { status } }'

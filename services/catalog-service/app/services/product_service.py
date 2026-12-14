@@ -219,4 +219,11 @@ class ProductService:
         else:  # Kafka down: deleting now would lose the events of the product
             raise DependencyUnavailable("events of this product not yet sent to Kafka, product kept, retry later")
         log.info("product %s deleted (never ordered)", product_id, extra={"product_id": product_id})
+        # its empty stock lines go too, else they stay in the low stock list without a name. The product is
+        # already gone: a refusal or a stock service down only leaves lines at 0, so it is logged, not raised
+        try:
+            resp = await self.clients.stock.remove_product(product_id, token)
+            resp.raise_for_status()
+        except DOWN as exc:
+            log.warning("product %s deleted but its stock lines were kept: %s", product_id, exc)
         return {"productId": product_id, "deleted": True, "status": "inactive"}

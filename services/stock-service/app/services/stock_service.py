@@ -8,6 +8,7 @@ Fill rate and saturation status for the tab Logistique, and the stock steps of t
   release  = put the reserved quantities back, status released (Saga compensation; twice = no extra effect)
   commit   = status committed (the units have left: they are no longer in stock nor reserved)
   set      = create or set a stock line (new product, restock, inventory count)
+  remove   = drop the empty lines of a product deleted from the catalog (never ordered: no reservation)
 Every movement writes a stock_changed event in the outbox (topic inventory, key warehouse_id) in the same
 transaction, published to Kafka by the relay (app/core/events.py).
 """
@@ -105,6 +106,21 @@ class StockService:
             quantity=line.quantity,
             updated_at=line.updated_at,
         )
+
+    def remove_product(self, product_id: int) -> None:
+        """The catalog deleted a product never ordered: its empty lines go too, or they stay as nameless rows
+        in the low stock list. Refused if a unit or a reservation would be lost; no event (no quantity moves)."""
+        lines = self.repository.lock_lines([product_id])
+        full = [s for s in lines if s.quantity > 0]
+        if full:
+            self.repository.rollback()
+            units = sum(s.quantity for s in full)
+            raise Conflict(f"product {product_id} still has {units} units in stock: set them to 0 first")
+        if self.repository.has_reservations(product_id):
+            self.repository.rollback()
+            raise Conflict(f"product {product_id} has reservations: it was ordered, archive it instead")
+        self.repository.delete_lines(lines)
+        self.repository.commit()
 
     def reserve(self, body: ReservationCreate, idempotency_key: str) -> tuple[list[ReservationOut], bool]:
         """Returns (reservations, created). created=False: the key was already used, nothing changed."""
