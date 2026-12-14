@@ -497,6 +497,8 @@ def main() -> None:
     def stock_batch(batch, batch_id):
         # `base` holds the running stock per warehouse: snapshot at start + every delta seen since
         nonlocal base
+        if batch.isEmpty():  # no stock event in 10 s (most of the time): nothing moved, leave the cores to the KPIs
+            return
         started = time.monotonic()
         low = save_alerts(spark, low_stock_alerts(batch), bootstrap)
         base = apply_deltas(base, batch).localCheckpoint()
