@@ -1,17 +1,27 @@
-# Smoke test of the whole platform on Windows (Docker Desktop).
-# Run from the repo root:  powershell -ExecutionPolicy Bypass -File ci\smoke-test.ps1
-# Writes smoke-report.txt (git-ignored) with every check and the logs of failing containers.
+# Smoke test of the whole platform on Windows (Docker Desktop, Windows PowerShell 5.1 or PowerShell 7).
+# Same checks as ci/smoke-test.sh (the CI reference), in the same order. Run from the repo root:
+#   powershell -ExecutionPolicy Bypass -File ci\smoke-test.ps1
+# Writes smoke-report.txt (git-ignored) with every check and the logs of failing containers; exits 1 if a check fails.
+#
+# Unlike the CI, this script usually runs on a stack that has already been used (demo, k6, earlier runs):
+# counts are compared with what PostgreSQL and MongoDB hold at the time of the run, not with the seed
+# (60 orders, 594 stock lines, 198 mice), and every Idempotency-Key carries the run id.
+# This file stays ASCII: Windows PowerShell 5.1 reads a script without BOM as ANSI.
 
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path $PSScriptRoot -Parent)
+# native commands (docker) speak UTF-8: decode and send it as such (Windows PowerShell defaults to the OEM code page)
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Report = Join-Path (Get-Location) 'smoke-report.txt'
-Set-Content -Path $Report -Value "Market smoke test - $(Get-Date -Format s)" -Encoding UTF8
-$Results = @()
+Set-Content -Path $Report -Value "Market smoke test - $(Get-Date -Format s) - PowerShell $($PSVersionTable.PSVersion)" -Encoding UTF8
+$Results = New-Object System.Collections.ArrayList
+$RunId = [DateTimeOffset]::Now.ToUnixTimeSeconds()   # Idempotency-Keys of this run: a used stack already knows smoke-0003
+$GW = 'http://localhost:8000'
 
 function Log([string]$m) { Write-Host $m; Add-Content -Path $Report -Value $m -Encoding UTF8 }
 function Run([string]$title, [scriptblock]$cmd) {
     Log "`n### $title"
-    $out = & $cmd 2>&1 | Out-String
+    $out = & $cmd 2>&1 | ForEach-Object { "$_" } | Out-String
     Add-Content -Path $Report -Value $out -Encoding UTF8
     return $out
 }
@@ -19,17 +29,25 @@ function Check([string]$name, $actual, $expected) {
     $ok = "$actual" -eq "$expected"
     $line = "{0,-4} {1}  (expected {2}, got {3})" -f ($(if ($ok) { 'OK' } else { 'FAIL' }), $name, $expected, $actual)
     Log $line
-    $script:Results += [pscustomobject]@{ ok = $ok; name = $name }
+    $null = $script:Results.Add([pscustomobject]@{ ok = $ok; name = $name })
 }
 function Http([string]$method, [string]$url, $headers = @{}, $body = $null) {
     try {
         $r = Invoke-WebRequest -UseBasicParsing -Method $method -Uri $url -Headers $headers -Body $body -ContentType 'application/json' -TimeoutSec 15
-        return [pscustomobject]@{ code = [int]$r.StatusCode; body = $r.Content }
+        # always UTF-8: Windows PowerShell decodes a JSON answer without charset as ISO-8859-1
+        return [pscustomobject]@{ code = [int]$r.StatusCode; body = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) }
     } catch {
-        if ($_.Exception.Response) { return [pscustomobject]@{ code = [int]$_.Exception.Response.StatusCode; body = '' } }
+        if ($_.Exception.Response) { return [pscustomobject]@{ code = [int]$_.Exception.Response.StatusCode; body = "$($_.ErrorDetails.Message)" } }
         return [pscustomobject]@{ code = -1; body = $_.Exception.Message }
     }
 }
+# JSON array -> one pipeline item per element. Windows PowerShell 5.1 passes the whole array of ConvertFrom-Json
+# as ONE object, so @($body | ConvertFrom-Json).Count is 1 there: always go through this.
+function JList([string]$json) {
+    try { $v = ConvertFrom-Json $json } catch { return }
+    foreach ($x in $v) { $x }
+}
+function JObj([string]$json) { try { ConvertFrom-Json $json } catch { $null } }
 function WaitFor([string]$name, [scriptblock]$test, [int]$seconds = 240) {
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt $seconds) {
@@ -37,6 +55,31 @@ function WaitFor([string]$name, [scriptblock]$test, [int]$seconds = 240) {
         Start-Sleep -Seconds 5
     }
     Log "TIMEOUT waiting for $name ($seconds s)"; return $false
+}
+function Login([string]$mail, [string]$pw) {
+    $r = Http POST "$GW/v1/auth/login" @{} ("{""email"":""$mail"",""password"":""$pw""}")
+    if ($r.code -ne 200) { Log "login $mail -> $($r.code) $($r.body)" }
+    $t = (JObj $r.body).access_token
+    return @{ Authorization = "Bearer $t" }
+}
+function Psql([string]$sql) { ((docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c $sql 2>&1 | ForEach-Object { "$_" } | Out-String).Trim()) }
+# mongosh --eval: the JavaScript must hold no double quote. Windows PowerShell 5.1 does not escape the double quotes
+# of an argument given to a native command, so "x" reached mongosh as x ("x is not defined"): write strings with '
+function Mongo([string]$js, [string]$user = $E.MONGO_ROOT_USER, [string]$pw = $E.MONGO_ROOT_PASSWORD, [string]$authDb = 'admin') {
+    $js = $js.Replace('"', "'")
+    $out = docker compose exec -T mongo mongosh --quiet -u $user -p $pw --authenticationDatabase $authDb market --eval $js 2>&1 | ForEach-Object { "$_" } | Out-String
+    Add-Content -Path $Report -Value "mongosh> $js`n$($out.Trim())" -Encoding UTF8
+    return ($out.Trim() -split "`n")[-1].Trim()
+}
+function Offsets([string]$topic) {
+    $sum = 0
+    docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic $topic 2>$null | ForEach-Object { if ("$_" -match ':(\d+)\s*$') { $sum += [long]$Matches[1] } }
+    return $sum
+}
+function LakeLs([string]$zone) { (docker compose --profile data run --rm --no-deps minio-init ls $zone 2>&1 | ForEach-Object { "$_" }) -join "`n" }
+function Missing([string]$listing, [string[]]$tables, [string]$prefix = '') {
+    $m = @($tables | Where-Object { $listing -notmatch ('(?m)^' + [regex]::Escape("$prefix$_/_delta_log/")) } | ForEach-Object { "missing $_" })
+    return (($m + 'done') -join ' ')
 }
 
 # ---------------------------------------------------------------- setup
@@ -48,76 +91,93 @@ Run 'git' { git log --oneline -1 } | Out-Null
 
 # ---------------------------------------------------------------- 1. core
 Run '1. core: build and start (databases, Kafka, Kong, services)' { docker compose up -d --build } | Out-Null
-WaitFor 'Kong' { (Http GET 'http://localhost:8000/v1/orders').code -eq 401 } | Out-Null
+WaitFor 'Kong' { (Http GET "$GW/v1/orders").code -eq 401 } 300 | Out-Null
 # Kong answers 502/503 while the auth service is still starting; a 401 on a bad login means auth answers
-WaitFor 'auth service' { (Http POST 'http://localhost:8000/v1/auth/login' @{} '{"email":"x@x.x","password":"wrong-password"}').code -eq 401 } | Out-Null
+WaitFor 'auth service' { (Http POST "$GW/v1/auth/login" @{} '{"email":"x@x.x","password":"wrong-password"}').code -eq 401 } 180 | Out-Null
 Run 'seed users' { docker compose exec -T auth-service python -m app.seed_users } | Out-Null
 
 Log "`n### Security checks (volet 3)"
-Check 'GET /v1/orders without token -> 401 (Kong)' (Http GET 'http://localhost:8000/v1/orders').code 401
-Check 'login with wrong password -> 401' (Http POST 'http://localhost:8000/v1/auth/login' @{} '{"email":"analyst@market.local","password":"wrong-password"}').code 401
-$login = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""analyst@market.local"",""password"":""$($E.SEED_ANALYST_PASSWORD)""}")
+Check 'GET /v1/orders without token -> 401 (Kong)' (Http GET "$GW/v1/orders").code 401
+Check 'login with wrong password -> 401' (Http POST "$GW/v1/auth/login" @{} '{"email":"analyst@market.local","password":"wrong-password"}').code 401
+$login = Http POST "$GW/v1/auth/login" @{} ("{""email"":""analyst@market.local"",""password"":""$($E.SEED_ANALYST_PASSWORD)""}")
 Check 'login analyst -> 200' $login.code 200
-$A = @{ Authorization = 'Bearer ' + ($login.body | ConvertFrom-Json).access_token }
-$adminLogin = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""admin@market.local"",""password"":""$($E.SEED_ADMIN_PASSWORD)""}")
-$ADM = @{ Authorization = 'Bearer ' + ($adminLogin.body | ConvertFrom-Json).access_token }
-Check 'GET /v1/auth/me as analyst -> 200' (Http GET 'http://localhost:8000/v1/auth/me' $A).code 200
-Check 'POST /v1/orders as analyst -> 403' (Http POST 'http://localhost:8000/v1/orders' ($A + @{ 'Idempotency-Key' = 'smoke-0001' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
-Check 'GET /v1/admin/users as analyst -> 403' (Http GET 'http://localhost:8000/v1/admin/users' $A).code 403
-Check 'GET /v1/admin/users as admin -> 200' (Http GET 'http://localhost:8000/v1/admin/users' $ADM).code 200
-$all = Http GET 'http://localhost:8000/v1/orders' $A
+$A = @{ Authorization = 'Bearer ' + (JObj $login.body).access_token }
+$ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
+# a token signed with the right secret but expired a minute ago (HS256, same claims as the auth service)
+function B64Url([byte[]]$b) { [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+$jh = B64Url ([Text.Encoding]::UTF8.GetBytes('{"alg": "HS256", "typ": "JWT"}'))
+$jp = B64Url ([Text.Encoding]::UTF8.GetBytes(('{{"sub": "1", "roles": ["admin"], "iss": "{0}", "exp": {1}}}' -f $E.JWT_ISSUER, ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 60))))
+$hmac = New-Object System.Security.Cryptography.HMACSHA256 (, [Text.Encoding]::UTF8.GetBytes($E.JWT_SECRET))
+$EXPIRED = @{ Authorization = "Bearer $jh.$jp." + (B64Url $hmac.ComputeHash([Text.Encoding]::ASCII.GetBytes("$jh.$jp"))) }
+Check 'GET /v1/orders with expired token -> 401 (Kong)' (Http GET "$GW/v1/orders" $EXPIRED).code 401
+Check 'GET /v1/auth/me as analyst -> 200' (Http GET "$GW/v1/auth/me" $A).code 200
+Check 'POST /v1/orders as analyst -> 403' (Http POST "$GW/v1/orders" ($A + @{ 'Idempotency-Key' = "smoke-$RunId-0001" }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
+Check 'GET /v1/admin/users as analyst -> 403' (Http GET "$GW/v1/admin/users" $A).code 403
+Check 'GET /v1/admin/users as admin -> 200' (Http GET "$GW/v1/admin/users" $ADM).code 200
+$all = Http GET "$GW/v1/orders" $A
 Check 'GET /v1/orders as analyst -> 200 (all orders)' $all.code 200
-$other = (($all.body | ConvertFrom-Json) | Where-Object { $_.customer_id -ne 36 } | Select-Object -First 1).id
+$other = (JList $all.body | Where-Object { $_.customer_id -ne 36 } | Select-Object -First 1).id
 
 Log "`n### Stock service (SQLAlchemy + Alembic)"
-$logLogin = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""logistics@market.local"",""password"":""$($E.SEED_LOGISTICS_PASSWORD)""}")
-$LOG = @{ Authorization = 'Bearer ' + ($logLogin.body | ConvertFrom-Json).access_token }
-$wh = Http GET 'http://localhost:8000/v1/warehouses' $LOG
+$LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD
+$wh = Http GET "$GW/v1/warehouses" $LOG
 Check 'GET /v1/warehouses as logistics -> 200' $wh.code 200
-Check 'warehouses near saturation (fill > 90%)' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'near_saturation' } | ForEach-Object { $_.name }) -join ',') 'Marseille Vitrolles'
-Check 'PUT /v1/inventory/1 as analyst -> 403 (stock:write)' (Http PUT 'http://localhost:8000/v1/inventory/1' $A '{"warehouse_id":1,"quantity":5}').code 403
+Add-Content -Path $Report -Value $wh.body -Encoding UTF8
+Check 'warehouses near saturation (fill > 90%)' ((JList $wh.body | Where-Object { $_.status -eq 'near_saturation' } | ForEach-Object { $_.name }) -join ',') 'Marseille Vitrolles'
+Check 'PUT /v1/inventory/1 as analyst -> 403 (stock:write)' (Http PUT "$GW/v1/inventory/1" $A '{"warehouse_id":1,"quantity":5}').code 403
 
 Log "`n### Catalog (GraphQL + MongoDB)"
-$q = '{"query":"{ products(limit: 3) { total items { productId name priceCents category } } categories }"}'
-$g = Http POST 'http://localhost:8000/graphql' $A $q
+# the catalog as MongoDB holds it now (a used stack may have more mice or an archived one): 198 on a fresh stack
+$mongoAll = Mongo 'db.catalog.countDocuments()'
+$mongoActive = Mongo 'db.catalog.countDocuments({status: "active"})'
+Log "MongoDB catalog: $mongoAll products, $mongoActive active (198 and 198 on a fresh stack)"
+$g = Http POST "$GW/graphql" $A '{"query":"{ products(limit: 3) { total items { productId name priceCents category } } categories }"}'
 Check 'GraphQL products query -> 200' $g.code 200
 Add-Content -Path $Report -Value $g.body -Encoding UTF8
-try { Check 'catalog has 198 mice' ($g.body | ConvertFrom-Json).data.products.total 198 } catch { Check 'catalog has 198 mice' 'no data' 198 }
-$m = Http POST 'http://localhost:8000/graphql' $A '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
+Check "catalog has the $mongoActive mice on sale" "$((JObj $g.body).data.products.total)" $mongoActive
+$m = Http POST "$GW/graphql" $A '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
 Check 'GraphQL mutation as analyst is refused (FORBIDDEN)' ([bool]($m.body -match 'FORBIDDEN|forbidden')) $true
 
 Log "`n### Customers (teacher's note: browse without account, log in to order)"
-$pub = Http POST 'http://localhost:8000/graphql' @{} '{"query":"{ products(limit: 1) { total } }"}'
+$pub = Http POST "$GW/graphql" @{} '{"query":"{ products(limit: 1) { total } }"}'
 Check 'GraphQL catalog without token -> 200 (public)' $pub.code 200
-Check 'visitor sees the 198 active mice' (($pub.body | ConvertFrom-Json).data.products.total) 198
-$mut = Http POST 'http://localhost:8000/graphql' @{} '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
-Check 'GraphQL mutation without token is refused (FORBIDDEN)' ([bool]($mut.body -match 'FORBIDDEN')) $true
-$mail = "smoke-$([DateTimeOffset]::Now.ToUnixTimeSeconds())@example.com"
+Check "visitor sees the $mongoActive active mice" "$((JObj $pub.body).data.products.total)" $mongoActive
+$mut = Http POST "$GW/graphql" @{} '{"query":"mutation { archiveProduct(productId: 1) { productId } }"}'
+Check 'GraphQL mutation without token is refused (FORBIDDEN)' ([bool]($mut.body -match 'FORBIDDEN|forbidden')) $true
+Check 'GraphQL with an expired token -> 401 (catalog service)' (Http POST "$GW/graphql" $EXPIRED '{"query":"{ categories }"}').code 401
+$mail = "smoke-$RunId@example.com"
 $reg = "{""email"":""$mail"",""password"":""smoke-password-123"",""name"":""Smoke""}"
-Check 'customer sign-up -> 201' (Http POST 'http://localhost:8000/v1/auth/register' @{} $reg).code 201
-Check 'same email again -> 409' (Http POST 'http://localhost:8000/v1/auth/register' @{} $reg).code 409
-$cl = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""client36@example.com"",""password"":""$($E.SEED_CUSTOMER_PASSWORD)""}")
+$r = Http POST "$GW/v1/auth/register" @{} $reg
+Check 'customer sign-up -> 201' $r.code 201
+$NEW = @{ Authorization = 'Bearer ' + (JObj $r.body).access_token }
+Check 'same email again -> 409' (Http POST "$GW/v1/auth/register" @{} $reg).code 409
+$r = Http GET "$GW/v1/orders" $NEW
+Check 'GET /v1/orders as the new customer -> 200' $r.code 200
+Check 'new customer has no orders yet' @(JList $r.body).Count 0
+$cl = Http POST "$GW/v1/auth/login" @{} ("{""email"":""client36@example.com"",""password"":""$($E.SEED_CUSTOMER_PASSWORD)""}")
 Check 'login customer client36 -> 200' $cl.code 200
-$CUS = @{ Authorization = 'Bearer ' + ($cl.body | ConvertFrom-Json).access_token }
-$mine = Http GET 'http://localhost:8000/v1/orders?customer_id=1' $CUS
+$CUS = @{ Authorization = 'Bearer ' + (JObj $cl.body).access_token }
+$mine = Http GET "$GW/v1/orders?customer_id=1" $CUS
 Check 'GET /v1/orders as customer -> 200' $mine.code 200
-$o = @($mine.body | ConvertFrom-Json)
-Check 'customer only gets their own 3 orders' ("{0} {1}" -f $o.Count, (($o | ForEach-Object { $_.customer_id } | Sort-Object -Unique) -join ',')) '3 36'
-Check "GET another customer's order as customer -> 403" (Http GET "http://localhost:8000/v1/orders/$other" $CUS).code 403
-Check 'POST /v1/orders for another customer -> 403' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0002' }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
-Check 'POST /v1/orders as customer passes RBAC (501 = Saga not written yet)' (Http POST 'http://localhost:8000/v1/orders' ($CUS + @{ 'Idempotency-Key' = 'smoke-0003' }) '{"items":[{"product_id":1,"quantity":1}]}').code 501
-Check 'GET /v1/warehouses as customer -> 403' (Http GET 'http://localhost:8000/v1/warehouses' $CUS).code 403
-Check 'GET /v1/dashboard/summary as customer -> 403' (Http GET 'http://localhost:8000/v1/dashboard/summary' $CUS).code 403
+$o = @(JList $mine.body)
+# 3 seed orders on a fresh stack; the list returns 50 at most
+$own = Psql 'SELECT least(count(*), 50) FROM orders.orders WHERE customer_id = 36'
+Check "customer only gets their own $own orders" ("{0} {1}" -f $o.Count, (($o | ForEach-Object { $_.customer_id } | Sort-Object -Unique) -join ',')) "$own 36"
+Check "GET another customer's order as customer -> 403" (Http GET "$GW/v1/orders/$other" $CUS).code 403
+Check 'POST /v1/orders for another customer -> 403' (Http POST "$GW/v1/orders" ($CUS + @{ 'Idempotency-Key' = "smoke-$RunId-0002" }) '{"customer_id":1,"items":[{"product_id":1,"quantity":1}]}').code 403
+Check 'GET /v1/warehouses as customer -> 403' (Http GET "$GW/v1/warehouses" $CUS).code 403
+# `up --build` above may have just recreated the dashboard API: Kong answers 502/503 until it is up again
+WaitFor 'dashboard API' { (Http GET "$GW/v1/dashboard/summary" $CUS).code -notin 502, 503 } 120 | Out-Null
+Check 'GET /v1/dashboard/summary as customer -> 403' (Http GET "$GW/v1/dashboard/summary" $CUS).code 403
 
 Log "`n### Databases (volet 1)"
 $u = $E.POSTGRES_USER
 Run 'warehouse fill rates' { docker compose exec -T postgres psql -U $u -d market -c "SELECT w.name, round(100.0*sum(s.quantity)/w.capacity_units,1) AS fill_pct FROM inventory.warehouses w JOIN inventory.stock s ON s.warehouse_id=w.id GROUP BY w.id ORDER BY w.id;" } | Out-Null
 $iso = Run 'isolation: orders_svc reads inventory.stock (must fail)' { docker compose exec -T -e PGPASSWORD=$($E.ORDERS_DB_PASSWORD) postgres psql -h localhost -U orders_svc -d market -c 'SELECT 1 FROM inventory.stock LIMIT 1;' }
 Check 'orders_svc cannot read inventory' ([bool]($iso -match 'permission denied')) $true
-$mc = Run 'mongo catalog count' { docker compose exec -T mongo mongosh --quiet -u $E.MONGO_ROOT_USER -p $E.MONGO_ROOT_PASSWORD --authenticationDatabase admin --eval 'db.getSiblingDB("market").catalog.countDocuments()' }
-Check 'mongo has 198 products' ($mc.Trim() -split "`n")[-1].Trim() 198
-function Mongo([string]$js) { ((docker compose exec -T mongo mongosh --quiet -u $E.MONGO_ROOT_USER -p $E.MONGO_ROOT_PASSWORD --authenticationDatabase admin market --eval $js 2>&1 | Out-String).Trim() -split "`n")[-1].Trim() }
-Check 'mongo product_id counter at 198' (Mongo 'db.counters.findOne({_id: "product_id"}).seq') 198
+Check "mongo has the $mongoAll products" $mongoAll $(if ($mongoAll -match '^\d+$' -and [int]$mongoAll -ge 198) { $mongoAll } else { '198 or more' })
+# the counter only goes up (a product created then deleted keeps its id): never behind the highest product_id
+Check 'mongo product_id counter not behind the catalog (198 on a fresh stack)' (Mongo 'db.counters.findOne({_id: "product_id"}).seq >= db.catalog.find().sort({product_id: -1}).limit(1).next().product_id') 'true'
 Check 'mongo catalog indexes' (Mongo 'db.catalog.getIndexes().map(i => i.name + (i.unique ? "(unique)" : "")).sort().join(",")') '_id_,category_1,name_text_description_text,product_id_1(unique)'
 Check 'mongo validator rejects a product without price' (Mongo 'try { db.catalog.insertOne({product_id: NumberInt(9999), name: "x", category: "x", status: "active"}); "accepted" } catch (e) { e.code === 121 ? "rejected" : e.message }') 'rejected'
 Check 'mongo refuses a duplicate product_id' (Mongo 'try { db.catalog.insertOne({product_id: NumberInt(1), name: "x", category: "x", price_cents: NumberInt(1), status: "active"}); "accepted" } catch (e) { e.code === 11000 ? "rejected" : e.message }') 'rejected'
@@ -125,22 +185,30 @@ Run 'kafka topics' { docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh
 
 # ---------------------------------------------------------------- 2. data
 Run '2. data profile: MinIO, Spark streaming, generator' { docker compose --profile data up -d --build } | Out-Null
-Log 'waiting 120 s for Spark to download its packages and start...'
-Start-Sleep -Seconds 120
+WaitFor 'Spark writes the raw zone' { (LakeLs raw) -match '_delta_log' } 420 | Out-Null
 Run 'minio-init' { docker compose --profile data logs --tail 5 minio-init } | Out-Null
 Run 'generator' { docker compose --profile data logs --tail 5 generator } | Out-Null
 Run 'spark-streaming' { docker compose --profile data logs --tail 25 spark-streaming } | Out-Null
 $off = Run 'messages in topic clicks' { docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic clicks }
 Check 'generator is producing to Kafka' ([bool]($off -match 'clicks:\d+:[1-9]')) $true
-$raw = Run 'files in lake raw zone' { docker compose --profile data run --rm --no-deps minio-init ls raw }
+$raw = LakeLs raw
+Add-Content -Path $Report -Value (($raw -split "`n" | Select-Object -First 8) -join "`n") -Encoding UTF8
 Check 'Spark wrote Delta files in raw' ([bool]($raw -match '_delta_log')) $true
 
 Log "`n### Data quality: bad messages sent to Kafka on purpose (docs/qualite-donnees.md)"
 # 3 messages that break the shipment contract, and one real message delivered twice (Kafka is at least once):
-# raw_to_staging must put the 3 in quarantine with their reasons and drop the copy, without losing a row
+# raw_to_staging must put the 3 in quarantine with their reasons and drop the copy, without losing a row.
+# The real message is the LAST one of the topic: staging only reads the last 2 days of raw, and on a used stack
+# the first message of the topic is older than that (its copy would then be alone in the window, not a duplicate).
 $kt = '/opt/kafka/bin'
 $nowIso = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-$real = ((docker compose exec -T kafka "$kt/kafka-console-consumer.sh" --bootstrap-server localhost:9092 --topic shipments --from-beginning --max-messages 1 --timeout-ms 30000 2>$null) | Select-Object -First 1)
+$last = docker compose exec -T kafka "$kt/kafka-get-offsets.sh" --bootstrap-server localhost:9092 --topic shipments 2>$null |
+    ForEach-Object { if ("$_" -match '^shipments:(\d+):(\d+)') { [pscustomobject]@{ p = [int]$Matches[1]; o = [long]$Matches[2] } } } |
+    Where-Object { $_.o -gt 0 } | Sort-Object o -Descending | Select-Object -First 1
+$real = ''
+if ($last) {
+    $real = "$((docker compose exec -T kafka "$kt/kafka-console-consumer.sh" --bootstrap-server localhost:9092 --topic shipments --partition $last.p --offset ($last.o - 1) --max-messages 1 --timeout-ms 30000 2>$null) | Select-Object -First 1)"
+}
 $bad = @(
     '{"event_id": "smoke-broken-json", "event_type": ',
     ('{"event_id": "' + [guid]::NewGuid() + '", "event_type": "shipment_lost", "occurred_at": "' + $nowIso + '", "producer": "smoke-test", "payload": {"shipment_id": "smoke-1", "order_id": 1, "warehouse_id": 1, "units": 0}}'),
@@ -148,49 +216,67 @@ $bad = @(
     $real
 )
 $bad | docker compose exec -T kafka "$kt/kafka-console-producer.sh" --bootstrap-server localhost:9092 --topic shipments 2>&1 | Out-Null
-Check 'a real shipment message read back to send it twice' ([bool]("$real" -match '"event_id"')) $true
+Check 'a real shipment message read back to send it twice' ([bool]($real -match '"event_id"')) $true
 
 $jobs = [ordered]@{}
 Log "`n### Lake batch: PostgreSQL -> raw (make lake-extract, role analytics_reader)"
-$sw = [Diagnostics.Stopwatch]::StartNew(); $batch = (Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }) -join "`n"; $jobs['batch_postgres_to_raw'] = [int]$sw.Elapsed.TotalSeconds
+$pgOrders = Psql 'SELECT count(*) FROM orders.orders'
+$pgStock = Psql 'SELECT count(*) FROM inventory.stock'
+$pgCustomers = Psql 'SELECT count(*) FROM orders.customers'
+Log "PostgreSQL now: $pgOrders orders, $pgStock stock lines, $pgCustomers customers (60, 594 and 50 on a fresh stack)"
+$sw = [Diagnostics.Stopwatch]::StartNew(); $batch = Run 'spark-batch' { docker compose --profile data --profile batch run --rm spark-batch }; $jobs['batch_postgres_to_raw'] = [int]$sw.Elapsed.TotalSeconds
 Check 'batch job extracted every table' ([regex]::Match($batch, '\d+/\d+ tables extracted').Value) '8/8 tables extracted'
-Check 'raw has the 60 orders' ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) '60'
-Check 'raw has the 594 stock lines' ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) '594'
+Check "raw has the $pgOrders orders of PostgreSQL" ([regex]::Match($batch, 'extracted orders\.orders: (\d+) rows').Groups[1].Value) $pgOrders
+Check "raw has the $pgStock stock lines of PostgreSQL" ([regex]::Match($batch, 'extracted inventory\.stock: (\d+) rows').Groups[1].Value) $pgStock
+Check 'raw/postgres holds Delta tables (orders, stock, runs log)' (Missing (LakeLs raw) @('orders/orders', 'inventory/stock', '_runs') 'postgres/') 'done'
 
 Log "`n### Lake batch: MongoDB catalog -> raw (make lake-extract-catalog, user analytics_reader)"
-$sw = [Diagnostics.Stopwatch]::StartNew(); $mbatch = (Run 'batch_mongo_to_raw' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw }) -join "`n"; $jobs['batch_mongo_to_raw'] = [int]$sw.Elapsed.TotalSeconds
+$sw = [Diagnostics.Stopwatch]::StartNew(); $mbatch = Run 'batch_mongo_to_raw' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh batch_mongo_to_raw }; $jobs['batch_mongo_to_raw'] = [int]$sw.Elapsed.TotalSeconds
 Check 'catalog extract finished' ([regex]::Match($mbatch, '\d+/\d+ collections extracted').Value) '1/1 collections extracted'
-Check 'raw has the 198 catalog documents' ([regex]::Match($mbatch, 'extracted mongo market\.catalog: (\d+) documents').Groups[1].Value) '198'
-$ro = ((docker compose exec -T mongo mongosh --quiet -u analytics_reader -p $E.ANALYTICS_DB_PASSWORD --authenticationDatabase market market --eval 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 2>&1 | Out-String).Trim() -split "`n")[-1].Trim()
-Check 'analytics_reader cannot write to MongoDB' $ro 'refused'
+Check "raw has the $mongoAll catalog documents" ([regex]::Match($mbatch, 'extracted mongo market\.catalog: (\d+) documents').Groups[1].Value) $mongoAll
+Check 'analytics_reader cannot write to MongoDB' (Mongo 'try { db.catalog.insertOne({product_id: NumberInt(9998)}); "accepted" } catch (e) { e.code === 13 ? "refused" : e.message }' 'analytics_reader' $E.ANALYTICS_DB_PASSWORD 'market') 'refused'
 
 Log "`n### Lake staging: raw -> staging + quarantine (make lake-staging)"
-$sw = [Diagnostics.Stopwatch]::StartNew(); $stage = (Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }) -join "`n"; $jobs['raw_to_staging'] = [int]$sw.Elapsed.TotalSeconds
-function Staged([string]$name) { [regex]::Match($stage, "staged $([regex]::Escape($name)): (read \d+, valid \d+, quarantined \d+)").Groups[1].Value }
+$sw = [Diagnostics.Stopwatch]::StartNew(); $stage = Run 'raw_to_staging' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging }; $jobs['raw_to_staging'] = [int]$sw.Elapsed.TotalSeconds
+function Staged([string]$name, [string]$text = $stage) {
+    $mm = [regex]::Match($text, "staged $([regex]::Escape($name)): read (\d+), valid (\d+), quarantined (\d+)(?:, duplicates (\d+))?")
+    if (-not $mm.Success) { return $null }
+    [pscustomobject]@{ read = [long]$mm.Groups[1].Value; valid = [long]$mm.Groups[2].Value; bad = [long]$mm.Groups[3].Value; dupes = [long]("0" + $mm.Groups[4].Value) }
+}
+# staging reads the last 2 days of raw and keeps the last snapshot of each day: on a stack extracted yesterday too,
+# a table reads yesterday's rows + today's. So: nothing in quarantine, and at least today's snapshot in it.
+function SnapshotStaged([string]$name, $today) {
+    $s = Staged $name
+    if (-not $s) { return 'not staged' }
+    return "{0} quarantined {1}" -f ($s.valid -ge [long]$today -and $s.read -eq $s.valid + $s.bad), $s.bad
+}
 Check 'staging job finished (6 topics + 8 tables + catalog)' ([regex]::Match($stage, '\d+ datasets staged').Value) '15 datasets staged'
-Check '198 catalog products staged, none quarantined' (Staged 'mongo/catalog') 'read 198, valid 198, quarantined 0'
-Check '60 orders staged, none quarantined' (Staged 'postgres/orders/orders') 'read 60, valid 60, quarantined 0'
-Check '594 stock lines staged' (Staged 'postgres/inventory/stock') 'read 594, valid 594, quarantined 0'
-Check '50 customers staged (email hashed)' (Staged 'postgres/orders/customers') 'read 50, valid 50, quarantined 0'
-Check 'generator clicks pass every contract check' ([regex]::Match((Staged 'events/clicks'), 'quarantined \d+').Value) 'quarantined 0'
-Check 'the 3 bad shipments in quarantine, the copy dropped' ([regex]::Match($stage, 'staged events/shipments: .*?(quarantined \d+, duplicates \d+)').Groups[1].Value) 'quarantined 3, duplicates 1'
+Check "catalog staged ($mongoAll products), none quarantined" (SnapshotStaged 'mongo/catalog' $mongoAll) 'True quarantined 0'
+Check "orders staged ($pgOrders), none quarantined" (SnapshotStaged 'postgres/orders/orders' $pgOrders) 'True quarantined 0'
+Check "stock lines staged ($pgStock), none quarantined" (SnapshotStaged 'postgres/inventory/stock' $pgStock) 'True quarantined 0'
+Check "customers staged ($pgCustomers, email hashed), none quarantined" (SnapshotStaged 'postgres/orders/customers' $pgCustomers) 'True quarantined 0'
+Check 'generator clicks pass every contract check' "quarantined $((Staged 'events/clicks').bad)" 'quarantined 0'
+# >= : the bad messages of an earlier run of the same day or the day before are still in the 2-day window
+$sh = Staged 'events/shipments'
+Check 'the 3 bad shipments in quarantine, the copy dropped (3 and 1 on a fresh stack, more after earlier runs)' ("{0} {1}" -f ($sh.bad -ge 3), ($sh.dupes -ge 1)) 'True True'
+Check 'clicks staged' ((Staged 'events/clicks').valid -gt 0) $true
+Check 'staging holds Delta tables (clicks, customers, runs log)' (Missing (LakeLs staging) @('events/clicks', 'postgres/orders/customers', '_runs')) 'done'
 
 Log "`n### Lake curated and consumption (make lake-curated, make lake-consumption)"
-$sw = [Diagnostics.Stopwatch]::StartNew(); $cur = (Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }) -join "`n"; $jobs['staging_to_curated'] = [int]$sw.Elapsed.TotalSeconds
+$sw = [Diagnostics.Stopwatch]::StartNew(); $cur = Run 'staging_to_curated' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh staging_to_curated }; $jobs['staging_to_curated'] = [int]$sw.Elapsed.TotalSeconds
 Check 'curated job built every table' ([regex]::Match($cur, '\d+/\d+ curated tables built').Value) '7/7 curated tables built'
-Check 'curated orders: the 60 orders' ([regex]::Match($cur, 'curated orders: \d+ rows').Value) 'curated orders: 60 rows'
-Check 'curated products: the 198 products' ([regex]::Match($cur, 'curated products: \d+ rows').Value) 'curated products: 198 rows'
-$sw = [Diagnostics.Stopwatch]::StartNew(); $con = (Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }) -join "`n"; $jobs['curated_to_consumption'] = [int]$sw.Elapsed.TotalSeconds
+Check "curated orders: the $pgOrders orders" ([regex]::Match($cur, '(?m)^curated orders: \d+ rows').Value) "curated orders: $pgOrders rows"
+Check "curated products: the $mongoAll products" ([regex]::Match($cur, '(?m)^curated products: \d+ rows').Value) "curated products: $mongoAll rows"
+$sw = [Diagnostics.Stopwatch]::StartNew(); $con = Run 'curated_to_consumption' { docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh curated_to_consumption }; $jobs['curated_to_consumption'] = [int]$sw.Elapsed.TotalSeconds
 Check 'consumption job built every table' ([regex]::Match($con, '\d+/\d+ consumption tables built').Value) '6/6 consumption tables built'
-Check 'souris similaires for every product of the catalog' ([regex]::Match($con, 'product_similarity: \d+ products').Value) 'product_similarity: 198 products'
+Check 'souris similaires for every product of the catalog' ([regex]::Match($con, 'product_similarity: \d+ products').Value) "product_similarity: $mongoAll products"
 Check 'every product sold is in the MongoDB catalog' ([regex]::Match($con, 'order lines vs catalog: (\d+)').Groups[1].Value) '0'
-$pg = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders").Trim()
+$pg = Psql "SELECT 'orders ' || count(*) FILTER (WHERE status IN ('paid','preparing','delivered')) || ', placed ' || count(*) || ', revenue_cents ' || sum(total_cents) FILTER (WHERE status IN ('paid','preparing','delivered')) FROM orders.orders"
 Check "KPIs in the lake match PostgreSQL ($pg)" ([regex]::Match($con, 'kpis_daily totals: (.*)').Groups[1].Value.Trim()) $pg
+Check 'consumption holds the 6 Delta tables' (Missing (LakeLs consumption) @('kpis_daily', 'orders_hourly', 'warehouse_fill_daily', 'top_products_daily', 'sales_by_category_daily', 'product_similarity')) 'done'
 
 Log "`n### Data quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)"
-# the report has accents: send and read UTF-8 (Windows PowerShell defaults to ASCII for native pipes)
-$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$quality = (Get-Content -Raw -Encoding UTF8 data/lake/tools/lake_quality.py | docker compose exec -T dashboard-api python - --check 2>&1 | Out-String)
+$quality = (Get-Content -Raw -Encoding UTF8 data/lake/tools/lake_quality.py | docker compose exec -T dashboard-api python - --check 2>&1 | ForEach-Object { "$_" } | Out-String)
 $qualityRc = $LASTEXITCODE
 Log $quality
 Check 'quality report: every objective met' ("$qualityRc " + [regex]::Match($quality, 'Objectifs atteints : \d+/\d+').Value) '0 Objectifs atteints : 5/5'
@@ -198,20 +284,30 @@ $missing = @('invalid_json', 'unknown_event_type', 'units_below_1', 'missing_war
 Check 'quality report lists the reasons of the bad shipments' ("$missing" -eq '') $true
 
 Log "`n### Dashboard API on the lake (tabs 1 and 4)"
-function Login([string]$mail, [string]$pw) { $r = Http POST 'http://localhost:8000/v1/auth/login' @{} ("{""email"":""$mail"",""password"":""$pw""}"); @{ Authorization = 'Bearer ' + ($r.body | ConvertFrom-Json).access_token } }
+# fresh tokens: the Spark jobs above take longer than the 15 minutes a token lives
 $A = Login 'analyst@market.local' $E.SEED_ANALYST_PASSWORD; $LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD; $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
-$pgToday = (docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c "SELECT count(*) FROM orders.orders WHERE status IN ('paid','preparing','delivered') AND (created_at AT TIME ZONE 'Europe/Paris')::date = (now() AT TIME ZONE 'Europe/Paris')::date").Trim()
-$sum = Http GET 'http://localhost:8000/v1/dashboard/summary' $A
+$pgToday = Psql "SELECT count(*) FROM orders.orders WHERE status IN ('paid','preparing','delivered') AND (created_at AT TIME ZONE 'Europe/Paris')::date = (now() AT TIME ZONE 'Europe/Paris')::date"
+$sum = Http GET "$GW/v1/dashboard/summary" $A
 Check 'GET /v1/dashboard/summary as analyst -> 200' $sum.code 200
-Check "today's orders on the dashboard = PostgreSQL ($pgToday)" "$(($sum.body | ConvertFrom-Json).orders_today)" $pgToday
-Check 'hourly orders: 24 points' (@((Http GET 'http://localhost:8000/v1/dashboard/hourly-orders' $A).body | ConvertFrom-Json).Count) 24
-$wh = Http GET 'http://localhost:8000/v1/dashboard/warehouses' $LOG
-Check 'warehouses: Marseille near saturation' ((($wh.body | ConvertFrom-Json) | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
+Add-Content -Path $Report -Value $sum.body -Encoding UTF8
+Check "today's orders on the dashboard = PostgreSQL ($pgToday)" "$((JObj $sum.body).orders_today)" $pgToday
+Check 'summary says when the lake computed it' ($null -ne (JObj $sum.body).data_as_of) $true
+$r = Http GET "$GW/v1/dashboard/hourly-orders" $A
+Check 'hourly orders: 24 points' ("{0} {1}" -f $r.code, @(JList $r.body).Count) '200 24'
+Check 'daily history -> 200' (Http GET "$GW/v1/dashboard/daily?days=14" $A).code 200
+$tp = @(JList (Http GET "$GW/v1/dashboard/top-products" $A).body)
+Check 'top products have catalog names' (@($tp | Where-Object { -not $_.product_name }).Count -eq 0) $true
+$ls = @(JList (Http GET "$GW/v1/dashboard/low-stock" $LOG).body)
+$noName = @($ls | Where-Object { -not $_.product_name -or -not $_.warehouse })
+if ($noName) { Log ("low stock lines without a name: " + (($noName | ForEach-Object { "product $($_.product_id) in warehouse $($_.warehouse_id) ($($_.quantity))" }) -join ', ')) }
+Check 'low stock as logistics -> 200 with names' ($ls.Count -gt 0 -and $noName.Count -eq 0) $true
+Check 'warehouses: Marseille near saturation' ((JList (Http GET "$GW/v1/dashboard/warehouses" $LOG).body | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
+Check 'services health as analyst -> 403' (Http GET "$GW/v1/dashboard/services-health" $A).code 403
 $CUS = Login 'client36@example.com' $E.SEED_CUSTOMER_PASSWORD
-$sim = Http GET 'http://localhost:8000/v1/dashboard/products/1/similar?limit=4' $CUS
+$sim = Http GET "$GW/v1/dashboard/products/1/similar?limit=4" $CUS
 Check 'souris similaires as customer -> 200' $sim.code 200
-$simItems = @(try { ($sim.body | ConvertFrom-Json).items } catch { @() })
-Check 'souris similaires: 4 other mice, scores in 0..1, with reasons' ("{0} {1}" -f $simItems.Count, (@($simItems | Where-Object { $_.product_id -ne 1 -and $_.score -ge 0 -and $_.score -le 1 -and $_.reasons.Count -gt 0 }).Count -eq $simItems.Count)) '4 True'
+$simItems = @((JObj $sim.body).items)
+Check 'souris similaires: 4 other mice, scores in 0..1, with reasons' ("{0} {1}" -f $simItems.Count, (@($simItems | Where-Object { $_.product_id -ne 1 -and $_.score -ge 0 -and $_.score -le 1 -and @($_.reasons).Count -gt 0 }).Count -eq $simItems.Count)) '4 True'
 
 Log "`n### Performance of the pipelines (docs/performance.md)"
 foreach ($j in $jobs.Keys) { Log ("batch job {0}: {1} s (container start, Spark start, job)" -f $j, $jobs[$j]) }
@@ -225,18 +321,49 @@ function Latency([string]$name, $headers, [string]$url, $body = $null) {
     Log "API ${name}: median $med ms, p95 $p95 ms over 20 calls"
     return $med
 }
-$med = Latency 'GET /v1/dashboard/summary (lake)' $A 'http://localhost:8000/v1/dashboard/summary'
-$null = Latency 'GET /v1/dashboard/top-products (lake)' $A 'http://localhost:8000/v1/dashboard/top-products'
-$null = Latency 'GET /v1/dashboard/hourly-orders (lake)' $A 'http://localhost:8000/v1/dashboard/hourly-orders'
-$null = Latency 'GET /v1/dashboard/warehouses (Stock API, live)' $LOG 'http://localhost:8000/v1/dashboard/warehouses'
-$null = Latency 'POST /graphql products (MongoDB)' $A 'http://localhost:8000/graphql' '{"query":"{ products(limit: 20) { total items { productId name } } }"}'
+$med = Latency 'GET /v1/dashboard/summary (lake)' $A "$GW/v1/dashboard/summary"
+$null = Latency 'GET /v1/dashboard/top-products (lake)' $A "$GW/v1/dashboard/top-products"
+$null = Latency 'GET /v1/dashboard/hourly-orders (lake)' $A "$GW/v1/dashboard/hourly-orders"
+$null = Latency 'GET /v1/dashboard/warehouses (Stock API, live)' $LOG "$GW/v1/dashboard/warehouses"
+$null = Latency 'POST /graphql products (MongoDB)' $A "$GW/graphql" '{"query":"{ products(limit: 20) { total items { productId name } } }"}'
 Check 'dashboard summary answers in under 300 ms (median)' ($med -lt 300) $true
 
 Log "`n### Real time: Spark streaming KPIs and alerts (spark-alerts)"
-WaitFor 'spark-alerts started' { [bool]((docker compose --profile data logs spark-alerts 2>$null) -match 'streaming_alerts started') } 420
-$wa = Http GET 'http://localhost:8000/v1/dashboard/alerts?type=warehouse_saturation' $LOG
-Check 'warehouse saturation alert at start (Marseille 93 %)' ([bool]($wa.body -match 'Marseille Vitrolles est plein à 93 %')) $true
-WaitFor 'KPIs per minute in the lake' { @((Http GET 'http://localhost:8000/v1/dashboard/realtime?minutes=10' $A).body | ConvertFrom-Json | Where-Object { $_.events -gt 0 }).Count -gt 0 } 240
+WaitFor 'spark-alerts started' { [bool]((docker compose --profile data logs spark-alerts 2>$null | ForEach-Object { "$_" }) -match 'streaming_alerts started') } 420 | Out-Null
+Run 'spark-alerts' { docker compose --profile data logs spark-alerts 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'startup|snapshot|started|Error|Exception' } | Select-Object -Last 8 } | Out-Null
+function AlertsOf([string]$type) { (JList (Http GET "$GW/v1/dashboard/alerts?type=$type&limit=50" $LOG).body | ForEach-Object { $_.message }) -join ' | ' }
+# one alert per warehouse and per UTC day; the fill of a used stack may be a point lower than the seed's 93 %
+Check 'warehouse saturation alert (Marseille above 90 %, 93 % on a fresh stack)' ([bool]((AlertsOf 'warehouse_saturation') -match 'Marseille Vitrolles est plein . 9\d %')) $true
+WaitFor 'KPIs per minute in the lake' { @(JList (Http GET "$GW/v1/dashboard/realtime?minutes=10" $A).body | Where-Object { $_.events -gt 0 }).Count -gt 0 } 240 | Out-Null
+$rt = Http GET "$GW/v1/dashboard/realtime?minutes=10" $A
+$rtm = @(JList $rt.body)
+Check 'realtime KPIs per minute -> 200 with events' ("{0} {1}" -f $rt.code, (@($rtm | Where-Object { $_.events -gt 0 }).Count -gt 0)) '200 True'
+if ($rtm.Count) { Log ("ingest latency (event to Kafka): avg {0:N0} ms, max {1:N0} ms over {2} minutes" -f ($rtm | Measure-Object avg_ingest_latency_ms -Average).Average, ($rtm | Measure-Object max_ingest_latency_ms -Maximum).Maximum, $rtm.Count) }
+# live alerts: an SSE client (curl.exe, in Windows 10 and later) listens while the generator runs a black friday for 90 s
+$curl = (Get-Command curl.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$sseFile = Join-Path $env:TEMP "smoke_sse_$RunId.txt"
+$sse = $null
+if ($curl) {
+    $sse = Start-Process -FilePath $curl -PassThru -NoNewWindow -ArgumentList @('-sN', '--max-time', '240', '-o', "`"$sseFile`"", '-H', "`"Authorization: $($LOG.Authorization)`"", "$GW/v1/dashboard/alerts/stream")
+} else { Log 'curl.exe not found: the SSE check below cannot run' }
+docker rm -f market-black-friday 2>$null | Out-Null
+docker compose --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator 2>&1 | Out-Null
+Start-Sleep -Seconds 90
+docker stop market-black-friday 2>&1 | Out-Null
+WaitFor 'order spike alert' { (Http GET "$GW/v1/dashboard/alerts?type=order_spike" $LOG).body -match 'order_spike' } 180 | Out-Null
+Check 'black friday raises an order_spike alert' ([bool]((AlertsOf 'order_spike') -match 'passages en caisse et commandes en une minute')) $true
+Check 'abandoned carts of identified customers are detected' ([bool]((AlertsOf 'abandoned_cart') -match 'Le client \d+ a laiss')) $true
+if ($sse -and -not $sse.HasExited) { Stop-Process -Id $sse.Id -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 1
+$sseText = if (Test-Path $sseFile) { Get-Content -Raw -Encoding UTF8 $sseFile } else { '' }
+Check 'SSE stream pushed live alerts through Kong' ([bool]("$sseText" -match '(?m)^event: alert')) $true
+Add-Content -Path $Report -Value ("$sseText".Substring(0, [math]::Min(600, "$sseText".Length))) -Encoding UTF8
+$al = @(JList (Http GET "$GW/v1/dashboard/alerts?limit=200" $LOG).body | Where-Object { $null -ne $_.latency_ms })
+foreach ($grp in ($al | Group-Object type | Sort-Object Name)) {
+    $v = @($grp.Group | ForEach-Object { $_.latency_ms / 1000 } | Sort-Object)
+    $mid = if ($v.Count % 2) { $v[[int][math]::Floor($v.Count / 2)] } else { ($v[$v.Count / 2 - 1] + $v[$v.Count / 2]) / 2 }
+    Log ("alert latency {0,-22} median {1,6:N1} s over {2} alerts (event time to alert)" -f $grp.Name, $mid, $v.Count)
+}
 
 # ---------------------------------------------------------------- 3. obs
 Run '3. obs profile: Prometheus, Grafana, OTel, Jaeger, Loki' { docker compose --profile data --profile obs up -d } | Out-Null
@@ -249,50 +376,164 @@ try {
     Log "`n### Prometheus targets"
     $t.data.activeTargets | ForEach-Object { Log ("{0,-16} {1,-28} {2} {3}" -f $_.labels.job, $_.labels.instance, $_.health, $_.lastError) }
     Check 'all service targets up' (@($t.data.activeTargets | Where-Object { $_.labels.job -eq 'services' -and $_.health -ne 'up' }).Count) 0
-} catch { Log "Prometheus targets: $($_.Exception.Message)" }
+} catch { Check 'all service targets up' $_.Exception.Message 0 }
+# tab 5 reads the same Prometheus through the Dashboard API (admin only)
 $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
-$health = Http GET 'http://localhost:8000/v1/dashboard/services-health' $ADM
-Check 'services health as admin: 7 services (2 orders instances), none down' ("{0} {1}" -f @($health.body | ConvertFrom-Json).Count, (@($health.body | ConvertFrom-Json) | Where-Object { $_.status -eq 'down' }).Count) '7 0'
+$health = @(JList (Http GET "$GW/v1/dashboard/services-health" $ADM).body)
+Check 'services health as admin: 7 services (2 orders instances), none down' ("{0} {1}" -f $health.Count, @($health | Where-Object { $_.status -eq 'down' }).Count) '7 0'
 # performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
+function RulesOf([string]$group) { @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq $group } | ForEach-Object { $_.rules }) }
 try {
-    $rules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'kpis' } | ForEach-Object { $_.rules })
+    $rules = RulesOf 'kpis'
     Check 'KPI recording rules loaded and evaluated without error' ("{0} {1}" -f ($rules.Count -ge 18), (@($rules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
 } catch { Check 'KPI recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
 # Kafka lag of the Spark streaming queries: Spark commits no offsets to Kafka, its jobs serve them (stream_metrics.py)
-function SparkQueries { try { $r = (Invoke-RestMethod 'http://localhost:9090/api/v1/query' -Body @{ query = 'count(count by (query) (query_topic:spark_kafka_lag:sum))' } -TimeoutSec 15).data.result; if ($r) { $r[0].value[1] } else { 0 } } catch { 0 } }
+function PromQ([string]$q) { try { @((Invoke-RestMethod 'http://localhost:9090/api/v1/query' -Body @{ query = $q } -TimeoutSec 15).data.result) } catch { @() } }
+function SparkQueries { $r = @(PromQ 'count(count by (query) (query_topic:spark_kafka_lag:sum))'); if ($r.Count) { $r[0].value[1] } else { 0 } }
 WaitFor 'Spark offsets in Prometheus' { (SparkQueries) -eq '4' } 90 | Out-Null
+PromQ 'query_topic:spark_kafka_lag:sum' | ForEach-Object { Log ("spark lag {0,-16} {1,-16} {2} messages" -f $_.metric.query, $_.metric.topic, $_.value[1]) }
 Check 'Kafka lag measured for the 4 Spark streaming queries (kafka_to_raw + 3 alert queries)' (SparkQueries) 4
 $gauth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("$($E.GRAFANA_ADMIN_USER):$($E.GRAFANA_ADMIN_PASSWORD)"))
 Check 'Grafana has the KPI dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-kpis' @{ Authorization = $gauth }).code 200
 Check 'Grafana has the per-role dashboard' (Http GET 'http://localhost:3000/api/dashboards/uid/market-roles' @{ Authorization = $gauth }).code 200
 try {
-    $roleRules = @((Invoke-RestMethod 'http://localhost:9090/api/v1/rules' -TimeoutSec 15).data.groups | Where-Object { $_.name -eq 'roles' } | ForEach-Object { $_.rules })
+    $roleRules = RulesOf 'roles'
     Check 'per-role recording rules loaded and evaluated without error' ("{0} {1}" -f ($roleRules.Count -ge 11), (@($roleRules | Where-Object { $_.health -ne 'ok' }).Count -eq 0)) 'True True'
 } catch { Check 'per-role recording rules loaded and evaluated without error' $_.Exception.Message 'True True' }
-function LakeTables { try { $r = (Invoke-RestMethod 'http://localhost:9090/api/v1/query' -Body @{ query = 'count(table:lake_files:max)' } -TimeoutSec 15).data.result; if ($r) { $r[0].value[1] } else { 0 } } catch { 0 } }
+function LakeTables { $r = @(PromQ 'count(table:lake_files:max)'); if ($r.Count) { $r[0].value[1] } else { 0 } }
 WaitFor 'Delta file counts in Prometheus' { (LakeTables) -eq '3' } 120 | Out-Null
 Check 'Delta files measured for the streaming and batch tables (analyst indicator)' (LakeTables) 3
 # Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
-WaitFor 'gateway traffic in the KPIs' { @(((Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM).body | ConvertFrom-Json).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 } 90 | Out-Null
-$perf = Http GET 'http://localhost:8000/v1/dashboard/performance?minutes=5' $ADM
-$ind = @(($perf.body | ConvertFrom-Json).indicators)
+function GatewayRps { @((JObj (Http GET "$GW/v1/dashboard/performance?minutes=5" $ADM).body).indicators | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1 }
+WaitFor 'gateway traffic in the KPIs' { GatewayRps } 90 | Out-Null
+$ind = @((JObj (Http GET "$GW/v1/dashboard/performance?minutes=5" $ADM).body).indicators)
 Check 'performance KPIs as admin: 11 indicators, gateway traffic measured' ("{0} {1}" -f $ind.Count, (@($ind | Where-Object { $_.id -eq 'gateway_rps' -and $_.value -gt 0 }).Count -eq 1)) '11 True'
+Check 'performance KPIs as analyst -> 403' (Http GET "$GW/v1/dashboard/performance" $A).code 403
+
+# ---------------------------------------------------------------- 4. Saga, load, failures
+# After the lake checks on purpose: they count the orders of PostgreSQL before these ones.
+Log "`n### Order Saga (reserve stock -> pay -> confirm, or compensate)"
+$ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD; $LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD
+$CUS = Login 'client36@example.com' $E.SEED_CUSTOMER_PASSWORD; $A = Login 'analyst@market.local' $E.SEED_ANALYST_PASSWORD
+function StockOf([int]$p) { Psql "SELECT coalesce(sum(quantity), 0) FROM inventory.stock WHERE product_id = $p" }
+function SagaOf($id) { ((JObj (Http GET "$GW/v1/orders/$id" $ADM).body).saga | ForEach-Object { "$($_.step):$($_.outcome)" }) -join ' ' }
+function Order($headers, [string]$key, [string]$body) { Http POST "$GW/v1/orders" ($headers + @{ 'Idempotency-Key' = "smoke-$RunId-$key" }) $body }
+$s1 = [int](StockOf 1)
+$r = Order $CUS '0003' '{"items":[{"product_id":1,"quantity":2}]}'
+Check 'customer places their own order -> 201' $r.code 201
+$o1 = JObj $r.body
+Check 'the order is paid, for customer 36, at the catalog price' ("{0} {1} {2}" -f $o1.status, $o1.customer_id, $o1.total_cents) 'paid 36 7998'
+Check 'Saga trace: reserve, pay, confirm' (SagaOf $o1.id) 'reserve_stock:ok pay:ok confirm:ok'
+Check 'stock of product 1 went down by 2' ($s1 - [int](StockOf 1)) 2
+$r = Order $CUS '0003' '{"items":[{"product_id":1,"quantity":2}]}'
+Check 'same Idempotency-Key again -> 200, same order' ("{0} {1}" -f $r.code, (JObj $r.body).id) "200 $($o1.id)"
+Check 'stock not taken twice' ($s1 - [int](StockOf 1)) 2
+$s11 = StockOf 11
+$r = Order $ADM '0004' '{"customer_id":5,"items":[{"product_id":11,"quantity":2}]}'
+$o2 = JObj $r.body
+Check 'order above 200 EUR -> 201 payment_failed' ("{0} {1}" -f $r.code, $o2.status) '201 payment_failed'
+Check 'Saga trace: reserve, payment refused, stock released (compensation)' (SagaOf $o2.id) 'reserve_stock:ok pay:failed release_stock:compensated'
+Check 'stock of product 11 back to where it was' (StockOf 11) $s11
+Check 'more than the stock -> 409, order cancelled' (Order $ADM '0005' '{"customer_id":5,"items":[{"product_id":2,"quantity":20},{"product_id":2,"quantity":20},{"product_id":2,"quantity":20},{"product_id":2,"quantity":20}]}').code 409
+Check 'payments of the refused order, as analyst -> 1 failed payment' ((JList (Http GET "$GW/v1/payments?order_id=$($o2.id)" $A).body | ForEach-Object { "$($_.status):$($_.failure_reason)" }) -join ',') 'failed:amount_above_limit'
+Start-Sleep -Seconds 5
+$evo = Offsets 'orders'; $evp = Offsets 'payments'; $evi = Offsets 'inventory'
+Check 'order, payment and stock events are in Kafka' $(if ($evo -ge 5 -and $evp -ge 2 -and $evi -ge 3) { 'True' } else { "False (orders $evo, payments $evp, inventory $evi)" }) 'True'
+try {
+    $tr = Invoke-RestMethod 'http://localhost:16686/api/traces?service=orders-service&limit=200&lookback=1h' -TimeoutSec 15
+    $ops = @($tr.data | ForEach-Object { $_.spans } | ForEach-Object { $_.operationName } | Sort-Object -Unique)
+    Log "Jaeger: $(@($tr.data).Count) traces of orders-service, operations: $($ops -join ', ')"
+    Check 'Jaeger has the Saga spans (orders -> stock, payment)' (@('saga reserve_stock', 'saga pay', 'saga confirm', 'saga release_stock' | Where-Object { $ops -notcontains $_ }).Count -eq 0) $true
+} catch { Check 'Jaeger has the Saga spans (orders -> stock, payment)' $_.Exception.Message $true }
+
+# Load test and failover test: PowerShell versions of ci/load/run.sh and ci/load/failover.sh (k6 runs in a container)
+function WaitSagasDone([string]$since) {
+    $left = ''
+    foreach ($i in 1..40) {
+        $left = Psql "SELECT (SELECT count(*) FROM orders.orders WHERE id > $since AND status = 'pending') + (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)"
+        if ($left -eq '0') { break }
+        Start-Sleep -Seconds 3
+    }
+}
+function Integrity([string]$since, [int]$hot, [string]$hotInitial) {
+    $out = Get-Content -Raw ci/load/integrity.sql | docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -v since=$since -v hot=$hot -v hot_initial=$hotInitial -f - 2>&1 | ForEach-Object { "$_" } | Out-String
+    $bad = 0
+    foreach ($l in $out -split "`n") { if ($l -match '^ \d\d\.' -and ($l -split '\|').Count -ge 2) { $bad += [int](($l -split '\|')[1].Trim()) } }
+    return "$out`nintegrity: $bad violations"
+}
+function K6Args($envs, [string]$script) {
+    $a = @('compose', '--profile', 'load', 'run', '--rm')
+    foreach ($k in $envs.Keys) { $a += @('-e', "$k=$($envs[$k])") }
+    return $a + @('k6', 'run', '--quiet', $script)
+}
+
+Log "`n### Load test (k6): Saga and databases under load, then integrity checks (ci/load)"
+# latency budgets of the CI smoke test (the laptop also runs Spark and the whole stack): only a hang fails here;
+# `make load` on its own keeps 1 s / 500 ms. Errors, sold out, quota and the 11 integrity rules stay strict.
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$hot = 42; $hotStock = 60
+$LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD
+$load = New-Object System.Collections.ArrayList
+foreach ($w in 1..3) {
+    $q = if ($w -eq 1) { $hotStock } else { 0 }
+    $null = $load.Add("stock of product $hot in warehouse $w set to ${q}: $((Http PUT "$GW/v1/inventory/$hot" $LOG "{""warehouse_id"":$w,""quantity"":$q}").code)")
+}
+$since = Psql 'SELECT coalesce(max(id), 0) FROM orders.orders'
+$null = $load.Add("orders after id $since belong to the test; 12 orders/s and 15 reads/s for 60s")
+$k6out = & docker (K6Args ([ordered]@{ RATE = 12; READ_RATE = 15; DURATION = '60s'; HOT_PRODUCT = $hot; ORDERS_P95_MS = 10000; READS_P95_MS = 5000 }) '/scripts/orders.js') 2>&1 | ForEach-Object { "$_" } | Out-String
+$k6rc = $LASTEXITCODE
+$null = $load.Add($k6out); $null = $load.Add("k6 exit code: $k6rc (0 = every threshold met)")
+WaitSagasDone $since
+$null = $load.Add((Integrity $since $hot $hotStock))
+$loadText = $load -join "`n"
+Log $loadText
+Log "load test took $([int]$sw.Elapsed.TotalSeconds) s"
+Check 'k6 thresholds met (p95, errors, sold out, gateway quota)' "k6 exit code: $k6rc" 'k6 exit code: 0'
+Check 'integrity after the load test: 0 violations' ([regex]::Match($loadText, 'integrity: \d+ violations').Value) 'integrity: 0 violations'
+# the same load seen live by Prometheus (tab 5 and Grafana): peaks of the last 5 minutes
+$ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
+$ind = @((JObj (Http GET "$GW/v1/dashboard/performance?minutes=5" $ADM).body).indicators)
+foreach ($i in $ind) {
+    $known = @($i.values | Where-Object { $null -ne $_ })
+    $peak = if ($known.Count) { ($known | Measure-Object -Maximum).Maximum } else { 'None' }
+    Log ("live KPI {0,-20} peak {1,10} {2,-6} objective {3}" -f $i.id, $peak, $i.unit, $i.objective)
+}
+$ops = @($ind | Where-Object { $_.id -eq 'orders_per_s' } | ForEach-Object { $_.values } | Where-Object { $null -ne $_ })
+Check 'Prometheus saw the load: more than 5 orders/s at the peak' ($ops.Count -gt 0 -and ($ops | Measure-Object -Maximum).Maximum -gt 5) $true
+# the KPI query of spark-alerts runs 1 to 3 min behind: the alert can come more than a minute after the load test
+if (-not (WaitFor 'payment_failure alert' { (Http GET "$GW/v1/dashboard/alerts?type=payment_failure" $LOG).body -match 'payment_failure' } 300)) {
+    JList (Http GET "$GW/v1/dashboard/realtime?minutes=15" $A).body | Where-Object { $_.payments } | ForEach-Object { Log ("minute {0}: {1} payments, {2} failed" -f $_.window_start, $_.payments, $_.payments_failed) }
+    Run 'spark-alerts' { docker compose --profile data logs spark-alerts 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'batch|Exception|started' } | Select-Object -Last 25 } | Out-Null
+}
+Check 'refused payments under load raise a payment_failure alert' ([bool]((AlertsOf 'payment_failure') -match 'paiements ont .chou')) $true
+Check 'the hot product selling out raises a low_stock alert' ([bool](AlertsOf 'low_stock')) $true
+
+Log "`n### Failure test 1: payment service down during an order"
+Run 'stop payment-service' { docker compose stop payment-service } | Out-Null
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$r = Order $ADM '0006' '{"customer_id":6,"items":[{"product_id":12,"quantity":1}]}'
+Check 'order while payment is down -> 503 (no hanging)' $r.code 503
+Log "answered in $([int]$sw.Elapsed.TotalMilliseconds) ms: $("$($r.body)".Substring(0, [math]::Min(200, "$($r.body)".Length)))"
+$o3 = Psql "SELECT order_id FROM orders.idempotency_keys WHERE key = 'smoke-$RunId-0006'"
+Check 'the order is kept pending, stock reserved, failed step in its trace' ("{0} {1}" -f (JObj (Http GET "$GW/v1/orders/$o3" $ADM).body).status, (SagaOf $o3)) 'pending reserve_stock:ok pay:failed'
+Run 'start payment-service' { docker compose start payment-service } | Out-Null
+$sw = [Diagnostics.Stopwatch]::StartNew()
+WaitFor 'Saga resumed by the recovery task' { (Http GET "$GW/v1/orders/$o3" $ADM).body -match '"status":\s*"paid"' } 180 | Out-Null
+Log "order $o3 paid $([int]$sw.Elapsed.TotalSeconds) s after the payment service was started again"
+Check 'after the restart the order ends paid, without a client retry' (JObj (Http GET "$GW/v1/orders/$o3" $ADM).body).status 'paid'
+Check 'one payment only' (Psql "SELECT count(*) FROM payments.payments WHERE order_id = $o3") '1'
 
 # ---------------------------------------------------------------- catalog mutations
-# At the end on purpose: the lake checks above count the 198 mice. Product 18 is in 3 seed orders.
+# After the lake checks on purpose: they count the mice. Product 18 is in 3 seed orders.
 Log "`n### Catalog mutations (catalog_manager, GraphQL): create, update, archive, delete"
 $CAT = Login 'catalog@market.local' $E.SEED_CATALOG_MANAGER_PASSWORD
 function Gq($headers, [string]$q) {
-    $r = Http POST 'http://localhost:8000/graphql' $headers (@{ query = $q } | ConvertTo-Json -Compress)
-    try { return $r.body | ConvertFrom-Json } catch { return [pscustomobject]@{ data = $null; errors = @(@{ extensions = @{ code = "HTTP $($r.code)" } }) } }
+    $r = Http POST "$GW/graphql" $headers (@{ query = $q } | ConvertTo-Json -Compress)
+    $j = JObj $r.body
+    if ($j) { return $j }
+    return [pscustomobject]@{ data = $null; errors = @(@{ extensions = @{ code = "HTTP $($r.code)" } }) }
 }
 function ErrCode($g) { if ($g.errors) { $g.errors[0].extensions.code } else { 'none' } }
-function Offsets([string]$topic) {
-    $sum = 0
-    docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic $topic 2>$null | ForEach-Object { $sum += [int](($_ -split ':')[-1]) }
-    return $sum
-}
-function Psql([string]$sql) { ((docker compose exec -T postgres psql -U $E.POSTGRES_USER -d market -tA -c $sql 2>&1 | Out-String).Trim()) }
 $ev0 = Offsets 'product_updated'
 $g = Gq $CAT 'mutation { createProduct(input: {name: "Souris smoke", category: "Souris gamer filaire", priceCents: 4990, tags: ["smoke"], attributes: {dpi_max: 12000}}) { productId status priceCents } }'
 $np = [int]$g.data.createProduct.productId
@@ -300,7 +541,7 @@ Check 'createProduct as catalog_manager -> new id after the 198 mice, active' ("
 Check 'the new product has an empty stock line in each of the 3 warehouses' (Psql "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = $np") '3 0'
 Check 'a visitor sees the new product in the shop' (Gq @{} "{ product(productId: $np) { name } }").data.product.name 'Souris smoke'
 Start-Sleep -Seconds 6  # the catalog keeps the stock totals 5 s
-Check 'a visitor sees the total stock of a product, from the inventory service' ([string](Gq @{} '{ product(productId: 2) { stock } }').data.product.stock) (Psql 'SELECT sum(quantity) FROM inventory.stock WHERE product_id = 2')
+Check 'a visitor sees the total stock of a product, from the inventory service' ([string](Gq @{} '{ product(productId: 2) { stock } }').data.product.stock) (StockOf 2)
 Check 'updateProduct changes the price' (Gq $CAT "mutation { updateProduct(productId: $np, input: {priceCents: 5490}) { priceCents } }").data.updateProduct.priceCents 5490
 Check 'archiveProduct -> inactive' (Gq $CAT "mutation { archiveProduct(productId: $np) { status } }").data.archiveProduct.status 'inactive'
 Check 'an archived product is hidden from visitors' ($null -eq (Gq @{} "{ product(productId: $np) { name } }").data.product) 'True'
@@ -310,16 +551,109 @@ $g = Gq $CAT 'mutation { deleteProduct(productId: 18) { deleted status } }'
 Check 'deleteProduct of an ordered product -> archived instead (orders API)' ("{0} {1}" -f $g.data.deleteProduct.deleted, $g.data.deleteProduct.status) 'False inactive'
 Check 'product 18 back on sale' (Gq $CAT 'mutation { updateProduct(productId: 18, input: {status: active}) { status } }').data.updateProduct.status 'active'
 Check 'negative price -> BAD_USER_INPUT' (ErrCode (Gq $CAT 'mutation { createProduct(input: {name: "x", category: "x", priceCents: -1}) { productId } }')) 'BAD_USER_INPUT'
-Check 'catalog_manager cannot change stock itself -> 403 (the catalog uses its service account)' (Http PUT 'http://localhost:8000/v1/inventory/1' $CAT '{"warehouse_id":1,"quantity":5}').code 403
+Check 'catalog_manager cannot change stock itself -> 403 (the catalog uses its service account)' (Http PUT "$GW/v1/inventory/1" $CAT '{"warehouse_id":1,"quantity":5}').code 403
 Start-Sleep -Seconds 3
 Check '5 product_updated events in Kafka (create, update, archive, archive, back on sale)' ((Offsets 'product_updated') - $ev0) 5
-Check 'no event left waiting in the MongoDB documents' (Mongo 'db.catalog.countDocuments({''outbox.0'': {$exists: true}})') '0'
+Check 'no event left waiting in the MongoDB documents' (Mongo 'db.catalog.countDocuments({"outbox.0": {$exists: true}})') '0'
+
+Log "`n### Service events in the lake: staging checks them against the contracts"
+Start-Sleep -Seconds 15  # kafka_to_raw writes raw every 10 s
+$stage2 = (docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Add-Content -Path $Report -Value (($stage2 -split "`n" | Where-Object { $_ -match '^staged events' }) -join "`n") -Encoding UTF8
+foreach ($topic in 'orders', 'payments', 'inventory', 'product_updated') {
+    $s = Staged "events/$topic" $stage2
+    Check "events/$topic staged, none quarantined" $(if ($s -and $s.valid -gt 0 -and $s.bad -eq 0) { 1 } else { 0 }) 1
+}
+
+Log "`n### Failure test 2: Kafka down (outbox)"
+Run 'stop kafka' { docker compose stop kafka } | Out-Null
+$ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
+$r = Order $ADM '0007' '{"customer_id":7,"items":[{"product_id":13,"quantity":1}]}'
+Check 'order while Kafka is down -> 201 paid (Kafka is not on the request path)' ("{0} {1}" -f $r.code, (JObj $r.body).status) '201 paid'
+Start-Sleep -Seconds 3
+$waiting = Psql 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL'
+Check 'its events wait in the outbox' $(if ($waiting -match '^\d+$' -and [int]$waiting -ge 2) { 'True' } else { "False ($waiting)" }) 'True'
+Run 'start kafka' { docker compose start kafka } | Out-Null
+$sw = [Diagnostics.Stopwatch]::StartNew()
+WaitFor 'outbox emptied after Kafka is back' { (Psql 'SELECT (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)') -eq '0' } 180 | Out-Null
+Log "outbox empty $([int]$sw.Elapsed.TotalSeconds) s after Kafka was started again"
+Check 'every event published once Kafka is back' (Psql 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL') '0'
+
+Log "`n### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
+# orders through Kong for 90 s; one instance is stopped then started, the other killed then started.
+# Wider latency budget than `make failover` (client retries included); failures and integrity stay strict.
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$fo = New-Object System.Collections.ArrayList
+function FoLog([string]$m) { $null = $fo.Add("[$(Get-Date -Format HH:mm:ss)] $m") }
+# what Kong thinks of each instance: "orders-1=HEALTHY orders-2=UNHEALTHY" (fixed IPs of docker-compose.yml)
+function KongHealth {
+    $names = @{ '10.213.200.11:8000' = 'orders-1'; '10.213.200.12:8000' = 'orders-2' }
+    try {
+        $h = Invoke-RestMethod 'http://localhost:8001/upstreams/orders-upstream/health' -TimeoutSec 5
+        return (@($h.data | ForEach-Object { '{0}={1}' -f $(if ($names[$_.target]) { $names[$_.target] } else { $_.target }), $_.health } | Sort-Object) -join ' ')
+    } catch { return "Kong admin API: $($_.Exception.Message)" }
+}
+function WaitHealthy([int]$seconds) {
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt $seconds) { if ((KongHealth) -eq 'orders-1=HEALTHY orders-2=HEALTHY') { return $true }; Start-Sleep -Seconds 1 }
+    return $false
+}
+docker compose start orders-service orders-service-2 2>&1 | Out-Null
+$returned = $false; $back = $false; $foRc = -1
+if (-not (WaitHealthy 90)) { FoLog "instances not healthy before the test: $(KongHealth)" }
+else {
+    FoLog "before: $(KongHealth)"
+    $fsince = Psql 'SELECT coalesce(max(id), 0) FROM orders.orders'
+    $hotBefore = StockOf $hot
+    FoLog "orders after id $fsince belong to the test"
+    New-Item -ItemType Directory -Force ci/load/results | Out-Null
+    $foOut = Join-Path (Get-Location) 'ci/load/results/failover-k6.txt'; $foErr = Join-Path (Get-Location) 'ci/load/results/failover-k6-warnings.txt'
+    $T0 = Get-Date
+    function At([int]$s) { while (((Get-Date) - $T0).TotalSeconds -lt $s) { Start-Sleep -Milliseconds 500 } }
+    function Elapsed { [int]((Get-Date) - $T0).TotalSeconds }
+    $k6 = Start-Process -FilePath docker -PassThru -NoNewWindow -RedirectStandardOutput $foOut -RedirectStandardError $foErr `
+        -ArgumentList (K6Args ([ordered]@{ RATE = 5; READ_RATE = 2; DURATION = '90s'; ORDERS_P95_MS = 6000 }) '/scripts/failover.js')
+    $null = $k6.Handle  # without it Windows PowerShell may lose the exit code
+    At 20; FoLog "t=$(Elapsed) s: docker compose stop orders-service (clean stop)"
+    docker compose stop orders-service 2>&1 | Out-Null
+    At 26; FoLog "t=$(Elapsed) s: Kong sees $(KongHealth)"
+    At 35; FoLog "t=$(Elapsed) s: docker compose start orders-service"
+    docker compose start orders-service 2>&1 | Out-Null
+    # killing the other one while this one is still out would leave no instance: that is not failover, stop there
+    if (WaitHealthy 18) { $returned = $true; FoLog "t=$(Elapsed) s: back in the rotation: $(KongHealth)" }
+    else { FoLog "t=$(Elapsed) s: FAIL orders-1 not back in the rotation 18 s after its start: $(KongHealth); orders-2 is not killed" }
+    if ($returned) {
+        At 55; FoLog "t=$(Elapsed) s: docker compose kill orders-service-2 (crash, SIGKILL)"
+        docker compose kill orders-service-2 2>&1 | Out-Null
+        At 61; FoLog "t=$(Elapsed) s: Kong sees $(KongHealth)"
+        At 70; FoLog "t=$(Elapsed) s: docker compose start orders-service-2"
+        docker compose start orders-service-2 2>&1 | Out-Null
+    }
+    $k6.WaitForExit(); $foRc = $k6.ExitCode
+    $warn = @(Get-Content $foErr -ErrorAction SilentlyContinue)
+    $null = $fo.Add(((Get-Content $foOut -ErrorAction SilentlyContinue) + ($warn | Where-Object { $_ -notmatch 'level=warn' })) -join "`n")
+    $null = $fo.Add('client retries (time, call, what the gateway answered):')
+    $warn | Where-Object { $_ -match 'level=warn' } | Select-Object -First 40 | ForEach-Object { if ($_ -match 'time="[^T]*T([0-9:]+)[^"]*".*msg="([^"]*)"') { $null = $fo.Add("  $($Matches[1]) $($Matches[2])") } }
+    $null = $fo.Add("k6 exit code: $foRc (0 = every order answered, both instances used)")
+    if (WaitHealthy 60) { $back = $true; FoLog "after: $(KongHealth)" } else { FoLog "an instance did not come back: $(KongHealth)" }
+    WaitSagasDone $fsince
+    $null = $fo.Add((Integrity $fsince $hot $hotBefore))
+}
+$foText = $fo -join "`n"
+Log $foText
+Log "failover test took $([int]$sw.Elapsed.TotalSeconds) s"
+Check 'no order failed while an instance was stopped, then killed' ([regex]::Match($foText, 'FAILED \d+; reads FAILED \d+').Value) 'FAILED 0; reads FAILED 0'
+Check 'Kong used both instances' ([regex]::Matches($foText, 'answers_by_instance\{instance:orders-[12]\} ok').Count) 2
+Check "the stopped instance is back in Kong's rotation before the other is killed" $returned $true
+Check 'both instances healthy again in Kong' $back $true
+Check 'integrity after the failover test: 0 violations' ([regex]::Match($foText, 'integrity: \d+ violations').Value) 'integrity: 0 violations'
+Check 'failover test passed (k6 exit code)' $foRc 0
 
 # ---------------------------------------------------------------- summary
 Run 'containers' { docker compose --profile data --profile obs ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' } | Out-Null
 $ps = docker compose --profile data --profile obs ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'
 foreach ($line in $ps) {
-    $svc, $state, $status = $line -split '\|'
+    $svc, $state, $status = "$line" -split '\|'
     $doneOk = $state -eq 'exited' -and $status -match 'Exited \(0\)'
     if (($state -ne 'running' -and -not $doneOk) -or $status -match 'unhealthy|Restarting') {
         Run "logs of $svc ($status)" { docker compose --profile data --profile obs logs --tail 60 $svc } | Out-Null
@@ -329,3 +663,4 @@ $failed = @($Results | Where-Object { -not $_.ok })
 Log "`n=== $($Results.Count - $failed.Count)/$($Results.Count) checks passed ==="
 $failed | ForEach-Object { Log "FAIL: $($_.name)" }
 Log "Report: $Report"
+if ($failed.Count) { exit 1 }
