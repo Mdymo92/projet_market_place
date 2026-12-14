@@ -6,7 +6,7 @@ import { getJson, postJson } from '../api'
 import { ErrorText, Panel } from '../components/Panel'
 import { useApi, useGraphql } from '../hooks/useApi'
 import { PRODUCTS_QUERY, productNamesQuery } from '../lib/catalog'
-import { formatCents, formatDateTime, formatInt, formatTime } from '../lib/format'
+import { formatCents, formatDateTime, formatInt, formatTimeMs } from '../lib/format'
 import {
   OUTCOME_LABELS,
   STATUS_LABELS,
@@ -16,6 +16,7 @@ import {
   newIdempotencyKey,
   ordersPath,
   sagaDurationMs,
+  sagaGapsMs,
   sagaStages,
   type OrderFilters,
   type StageState,
@@ -222,6 +223,7 @@ function SagaTrace({ order }: { order: OrderDetail }) {
     return <p className="muted small">Pas de trace de Saga : commande importée par le jeu de données (make seed), pas passée par POST /v1/orders.</p>
   }
   const stages = sagaStages(order)
+  const gaps = sagaGapsMs(order)
   return (
     <div className="saga">
       <div className="saga-head">
@@ -241,7 +243,11 @@ function SagaTrace({ order }: { order: OrderDetail }) {
               </div>
               {s.entries.map((e, n) => (
                 <p key={n} className="small saga-entry">
-                  <time dateTime={e.at}>{formatTime(e.at)}</time> {OUTCOME_LABELS[e.outcome]} {e.detail && <span className="muted">· {e.detail}</span>}
+                  <time dateTime={e.at}>{formatTimeMs(e.at)}</time>{' '}
+                  <span className="saga-gap" title="Temps écoulé depuis la ligne précédente de la Saga (la première : depuis la création de la commande)">
+                    +{formatDuration(gaps.get(e) ?? null)}
+                  </span>{' '}
+                  {OUTCOME_LABELS[e.outcome]} {e.detail && <span className="muted">· {e.detail}</span>}
                 </p>
               ))}
             </div>

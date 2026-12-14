@@ -68,6 +68,18 @@ export function sagaDurationMs(order: Pick<OrderDetail, 'created_at' | 'saga'>):
   return Math.max(0, Date.parse(last.at) - Date.parse(order.created_at))
 }
 
+/** For each line of the trace, the ms since the line before it (the first one: since the order was created). */
+export function sagaGapsMs(order: Pick<OrderDetail, 'created_at' | 'saga'>): Map<SagaStep, number> {
+  const gaps = new Map<SagaStep, number>()
+  let previous = Date.parse(order.created_at)
+  for (const s of order.saga) {
+    const t = Date.parse(s.at)
+    gaps.set(s, Math.max(0, t - previous))
+    previous = t
+  }
+  return gaps
+}
+
 export function formatDuration(ms: number | null): string {
   if (ms == null) return '–'
   if (ms < 1000) return `${Math.round(ms)} ms`
