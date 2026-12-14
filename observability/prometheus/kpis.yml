@@ -55,8 +55,9 @@ groups:
       - record: market:gateway_rejected:rate1m   # 429: the quota of 600 calls per minute per consumer
         expr: sum(rate(kong_http_requests_total{code="429"}[1m])) or vector(0)
 
+      # the stream excepted: one SSE connection lasts minutes and put the p95 at 60 000 ms (top bucket)
       - record: market:gateway_latency_ms:p95_1m
-        expr: histogram_quantile(0.95, sum by (le) (rate(kong_request_latency_ms_bucket[1m])))
+        expr: histogram_quantile(0.95, sum by (le) (rate(kong_request_latency_ms_bucket{route!="dashboard-stream"}[1m])))
 
       # ------------------------------------------------------------ Kafka and the outbox (data transfer)
       - record: topic:kafka_messages:rate1m
