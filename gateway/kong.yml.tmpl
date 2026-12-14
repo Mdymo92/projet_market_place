@@ -159,7 +159,13 @@ services:
       - name: dashboard
         paths: ["/v1/dashboard"]
         strip_path: false
-        response_buffering: false   # /v1/dashboard/alerts/stream is Server-Sent Events: pass each event at once
+        response_buffering: false
+      # the live alerts (Server-Sent Events): a connection kept open for minutes. A route of its own (Kong picks the
+      # longest path) so the gateway p95 of observability/prometheus/kpis.yml can leave it out (route label)
+      - name: dashboard-stream
+        paths: ["/v1/dashboard/alerts/stream"]
+        strip_path: false
+        response_buffering: false   # pass each event at once
     plugins:
       - name: jwt
         config:
