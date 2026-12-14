@@ -21,7 +21,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 | "Souris similaires" of a product (`GET /v1/dashboard/products/{id}/similar`, `catalog:read`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | (token needed: Kong) |
 | Create / edit products | ✓ | ✓ | | | | | |
 | Read stock and warehouses | ✓ | | ✓ | ✓ | ✓ | | |
-| Change stock (`PUT`, `DELETE /v1/inventory/{id}`) | ✓ | | | ✓ | ✓ | | |
+| Change stock (`PUT /v1/inventory/{id}`) | ✓ | | | ✓ | ✓ | | |
 | Reserve / release stock (Saga) | ✓ | | | | ✓ | | |
 | Create a payment | | | | | ✓ | | |
 | Read payments | ✓ | | ✓ | | | | |
