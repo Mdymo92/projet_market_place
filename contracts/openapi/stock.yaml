@@ -67,6 +67,19 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "Unknown warehouse (the product id belongs to the catalog and is not checked here)" }
+    delete:
+      summary: Remove the stock lines of a product deleted from the catalog
+      description: |
+        Roles: admin, logistics, service_account. Called by the catalog service when a product that was never
+        ordered is deleted. Only empty lines go: refused (409) if a line still holds units or if the product has
+        a reservation. No event: no quantity changes. A product without lines gives 204 too (idempotent).
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Lines removed (or there were none) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "A line still holds units, or the product has reservations: nothing removed" }
 
   /v1/inventory/reservations:
     post:

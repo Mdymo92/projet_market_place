@@ -15,3 +15,7 @@ def test_only_saga_roles_can_reserve(client, token):
     body = {"order_id": 1, "items": [{"product_id": 1, "quantity": 1}]}
     r = client.post("/v1/inventory/reservations", json=body, headers=token("logistics") | {"Idempotency-Key": "k-1"})
     assert r.status_code == 403
+
+
+def test_catalog_manager_cannot_remove_stock_lines(client, token):
+    assert client.delete("/v1/inventory/1", headers=token("catalog_manager")).status_code == 403
