@@ -24,6 +24,13 @@ export function formatTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+/** HH:MM:SS.mmm in French time: the steps of a Saga are a few ms apart, the seconds alone hide their order. */
+export function formatTimeMs(iso: string | null | undefined): string {
+  if (!iso) return '–'
+  const ms = new Date(iso).getUTCMilliseconds() // the same in every time zone
+  return `${formatTime(iso)}.${String(ms).padStart(3, '0')}`
+}
+
 export function formatHour(iso: string): string {
   return new Date(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 }
