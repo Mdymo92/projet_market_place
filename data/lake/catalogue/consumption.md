@@ -195,7 +195,7 @@ Six tables viennent du batch (`curated_to_consumption.py`, `make lake-consumptio
 | Contenu | L'historique des alertes : pic de commandes, paiements échoués, panier abandonné, stock bas, entrepôt plein |
 | Une ligne = | Une alerte |
 | Sources | Topics Kafka `clicks`, `orders`, `payments`, `inventory`, plus une photo du stock par entrepôt lue dans PostgreSQL au démarrage (rôle `analytics_reader`) |
-| Écrite par | `streaming_alerts.py`. Une alerte jamais vue est d'abord publiée sur le topic Kafka `alerts` (contrat `alert.json`), puis ajoutée ici par MERGE sur `alert_id` : une alerte n'est jamais gardée sans avoir été publiée |
+| Écrite par | `streaming_alerts.py`. Une alerte jamais vue est d'abord publiée sur le topic Kafka `alerts` (contrat `alert.json`), puis ajoutée ici (append) : une alerte n'est jamais gardée sans avoir été publiée. Les `alert_id` déjà gardés sont lus une fois au démarrage et tenus en mémoire par le job. Table compactée (`OPTIMIZE`) au démarrage du job puis tous les 100 ajouts |
 | Partition | `day` |
 | Clé | `alert_id`, fixe pour une même situation (type + objet + moment) : rejouer les mêmes événements ne crée pas de seconde alerte |
 | Lue par | `GET /v1/dashboard/alerts` (onglets 1 et 4 : historique, rechargé après une coupure du flux). Le flux en direct `/alerts/stream` lit le topic Kafka, pas cette table |
