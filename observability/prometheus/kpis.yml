@@ -42,9 +42,10 @@ groups:
           ((sum(rate(http_requests_total{job="services", status="5xx"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
             / ((sum(rate(http_requests_total{job="services"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
 
-      # orders placed (the whole Saga: catalog, stock reservation, payment, confirmation), answered 2xx
+      # orders placed (the whole Saga: catalog, stock reservation, payment, confirmation), answered 2xx.
+      # "or vector(0)": the series only exists after the first order since orders-service started
       - record: market:orders_created:rate1m
-        expr: sum(rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m]))
+        expr: sum(rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])) or vector(0)
 
       - record: market:orders_latency_ms:p95_1m
         expr: |

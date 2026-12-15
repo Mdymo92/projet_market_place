@@ -1,4 +1,4 @@
-# Unit test of the 5xx KPI (kpis.yml, market:http_errors:ratio_rate1m), run in CI (ci.yml) like kafka_lag_test.yml.
+# Unit test of the 5xx KPI (kpis.yml, market:http_errors:ratio_rate1m) and of the KPIs that must read 0 at rest, run in CI (ci.yml) like kafka_lag_test.yml.
 # A service restarting: Kong answers 502 itself and no service counts the request; it must still show.
 rule_files:
   - ../kpis.yml
@@ -66,4 +66,10 @@ tests:
         eval_time: 5m
         exp_samples:
           - labels: 'market:http_errors:ratio_rate1m'
+            value: 0
+      # no order since orders-service started: 0 orders per second, not "no data"
+      - expr: market:orders_created:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:orders_created:rate1m'
             value: 0
