@@ -34,11 +34,13 @@ groups:
       - record: market:gateway_errors:rate1m
         expr: sum(rate(kong_http_requests_total{source!="service", code=~"5.."}[1m])) or vector(0)
 
-      # every 5xx a client got: from a service, or from Kong when the service could not answer
+      # every 5xx a client got: from a service, or from Kong when the service could not answer.
+      # "or vector(0)": a service only has a status="5xx" series after its first 5xx since it started, and an
+      # empty sum would make the whole ratio empty (Kong's 502 lost while the services had none)
       - record: market:http_errors:ratio_rate1m
         expr: |
-          (sum(rate(http_requests_total{job="services", status="5xx"}[1m])) + market:gateway_errors:rate1m)
-            / (sum(rate(http_requests_total{job="services"}[1m])) + market:gateway_errors:rate1m)
+          ((sum(rate(http_requests_total{job="services", status="5xx"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
+            / ((sum(rate(http_requests_total{job="services"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
 
       # orders placed (the whole Saga: catalog, stock reservation, payment, confirmation), answered 2xx
       - record: market:orders_created:rate1m
