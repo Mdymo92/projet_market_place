@@ -19,25 +19,38 @@ export function formatRate(rate: number | null | undefined): string {
   return rate == null ? '–' : percent.format(rate)
 }
 
+/** A date sent without its offset ("2026-12-15T10:05:00", MongoDB) is UTC, not the browser's time. */
+export function parseIso(iso: string): Date {
+  return new Date(/T[\d:.]+$/.test(iso) ? `${iso}Z` : iso)
+}
+
 export function formatTime(iso: string | null | undefined): string {
   if (!iso) return '–'
-  return new Date(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return parseIso(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 /** HH:MM:SS.mmm in French time: the steps of a Saga are a few ms apart, the seconds alone hide their order. */
 export function formatTimeMs(iso: string | null | undefined): string {
   if (!iso) return '–'
-  const ms = new Date(iso).getUTCMilliseconds() // the same in every time zone
+  const ms = parseIso(iso).getUTCMilliseconds() // the same in every time zone
   return `${formatTime(iso)}.${String(ms).padStart(3, '0')}`
 }
 
 export function formatHour(iso: string): string {
-  return new Date(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
+  return parseIso(iso).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '–'
-  return new Date(iso).toLocaleString('fr-FR', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' })
+  return parseIso(iso).toLocaleString('fr-FR', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' })
+}
+
+/** "15/12 10:03" in French time: an alert line, short but with its day. */
+export function formatDayTime(iso: string | null | undefined): string {
+  if (!iso) return '–'
+  return parseIso(iso)
+    .toLocaleString('fr-FR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .replace(',', '')
 }
 
 export function formatDay(day: string): string {

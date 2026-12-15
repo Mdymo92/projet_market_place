@@ -53,6 +53,8 @@ class KpiDefinition:
     unit: str  # per_s, ms, s, count, ratio
     expr: str
     objective: float | None = None  # highest value allowed; None = followed without a threshold
+    # no value = no request in the minute (a p95 or a ratio of nothing is NaN in Prometheus): shown as 0
+    zero_when_idle: bool = False
 
 
 # Objectives and their reasons: docs/performance.md, section "Suivi en direct".
@@ -67,7 +69,13 @@ PERFORMANCE_KPIS = [
         "kafka_msgs_per_s", "Messages Kafka par seconde", "throughput", "per_s", "market:kafka_messages:rate1m"
     ),
     KpiDefinition(
-        "orders_p95_ms", "Commande (Saga complet), p95", "latency", "ms", "market:orders_latency_ms:p95_1m", 1000
+        "orders_p95_ms",
+        "Commande (Saga complet), p95",
+        "latency",
+        "ms",
+        "market:orders_latency_ms:p95_1m",
+        1000,
+        zero_when_idle=True,
     ),
     KpiDefinition("reads_p95_ms", "Lectures des services, p95", "latency", "ms", "market:reads_latency_ms:p95_1m", 500),
     KpiDefinition(
@@ -82,7 +90,13 @@ PERFORMANCE_KPIS = [
         1000,
     ),
     KpiDefinition(
-        "error_ratio", "Réponses en erreur (5xx)", "health", "ratio", "market:http_errors:ratio_rate1m", 0.01
+        "error_ratio",
+        "Réponses en erreur (5xx)",
+        "health",
+        "ratio",
+        "market:http_errors:ratio_rate1m",
+        0.01,
+        zero_when_idle=True,
     ),
     # messages not read yet, in seconds of traffic (consumer groups and Spark queries, see kpis.yml)
     KpiDefinition("kafka_lag", "Retard des consommateurs Kafka", "health", "s", "market:kafka_lag_seconds:max", 60),
@@ -308,6 +322,8 @@ class DashboardService:
         indicators = []
         for kpi, points in zip(PERFORMANCE_KPIS, ranges, strict=True):
             values = [_round(points.get(t)) for t in grid]
+            if kpi.zero_when_idle:
+                values = [0.0 if v is None else v for v in values]
             value = values[-1]
             ok = None if kpi.objective is None or value is None else value <= kpi.objective
             indicators.append(

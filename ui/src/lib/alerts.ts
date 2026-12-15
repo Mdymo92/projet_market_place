@@ -62,3 +62,61 @@ export const ALERT_LABELS: Record<AlertType, string> = {
 export function backoff(attempt: number, base = 1000): number {
   return Math.min(30_000, base * 2 ** attempt)
 }
+
+/** For display: newest first (the logistics tab reads its alerts as a log). */
+export function byDate(alerts: readonly Alert[]): Alert[] {
+  return [...alerts].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
+
+/** Names the alert text can use: products from the catalog, warehouses from the Stock API. */
+export interface AlertNames {
+  product?: (id: number) => string | undefined
+  warehouse?: (id: number) => string | undefined
+}
+
+const pct = (rate: number) => Math.round(rate * 100).toLocaleString('fr-FR')
+
+function num(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  return Number.isFinite(n) ? n : undefined
+}
+
+// alerts written before the messages were in French (they stay in the lake): same facts, French words
+const LEGACY: [RegExp, (...m: string[]) => string][] = [
+  [/^(.+) is (\d+) % full$/, (name, p) => `${name} est plein à ${p} %`],
+  [/^Customer (\d+) left (\d+) product\(s\) in the cart$/, (c, n) => `Le client ${c} a laissé ${n} produit(s) dans son panier`],
+  [/^(\d+) checkouts and orders in one minute \(threshold (\d+)\)$/, (n, t) => `${n} passages en caisse et commandes en une minute (seuil ${t})`],
+  [/^(\d+) % of payments failed in one minute \((\d+) of (\d+)\)$/, (p, f, n) => `${p} % des paiements ont échoué en une minute (${f} sur ${n})`],
+  [/^Product (\d+): (-?\d+) left in warehouse (\d+)$/, (p, q, w) => `Produit ${p} : plus que ${q} en stock dans l'entrepôt ${w}`],
+]
+
+/**
+ * The text of an alert in French, with the product and warehouse names when they are known.
+ * Stock and warehouse alerts are rebuilt from their context (ids, quantities); the others keep the
+ * message of spark-alerts, translated if it is an old English one.
+ */
+export function alertText(alert: Alert, names: AlertNames = {}): string {
+  const ctx = alert.context ?? {}
+  const warehouseId = num(ctx.warehouse_id)
+  const warehouse = warehouseId === undefined ? undefined : names.warehouse?.(warehouseId)
+  if (alert.type === 'low_stock') {
+    const productId = num(ctx.product_id)
+    const left = num(ctx.quantity_after)
+    if (productId !== undefined && left !== undefined) {
+      const product = names.product?.(productId) ?? `Produit ${productId}`
+      const where = `l'entrepôt ${warehouse ?? warehouseId ?? '?'}`
+      if (left <= 0) return `${product} : rupture de stock dans ${where}`
+      return `${product} : plus que ${left} unité${left > 1 ? 's' : ''} en stock dans ${where}`
+    }
+  }
+  if (alert.type === 'warehouse_saturation') {
+    const rate = num(ctx.fill_rate)
+    const name = warehouse ?? /^(.+?) (?:is|est plein à) \d+ %/.exec(alert.message)?.[1]
+    if (rate !== undefined && name) return `${name} est plein à ${pct(rate)} %`
+  }
+  for (const [pattern, french] of LEGACY) {
+    const m = pattern.exec(alert.message)
+    if (m) return french(...m.slice(1))
+  }
+  return alert.message
+}

@@ -12,7 +12,7 @@ Source of truth in code: `app/security/rbac.py`, identical in every service (edi
 
 | Action | admin | catalog_manager | analyst | logistics | service_account | customer | visitor |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Create users, assign roles (`POST /v1/admin/users`, `/v1/admin/roles`) | ✓ | | | | | | |
+| Create and delete users, assign roles (`POST /v1/admin/users`, `DELETE /v1/admin/users/{id}`, `/v1/admin/roles`) | ✓ | | | | | | |
 | Sign up as a customer (`POST /v1/auth/register`) | | | | | | | ✓ |
 | Read all orders (`GET /v1/orders`) | ✓ | | ✓ | ✓ | ✓ | | |
 | Read **own** orders only (`orders:read_own`) | | | | | | ✓ | |

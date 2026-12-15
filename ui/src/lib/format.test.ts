@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCents, formatTimeMs, todayInParis } from './format'
+import { formatCents, formatDateTime, formatDayTime, formatTimeMs, todayInParis } from './format'
 
 describe('format', () => {
   it('turns integer cents into euros', () => {
@@ -16,5 +16,17 @@ describe('format', () => {
   it('gives the French day, not the UTC one', () => {
     // 23:30 UTC on 3 December is already 4 December in Paris (UTC+1)
     expect(todayInParis(new Date('2026-12-03T23:30:00Z'))).toBe('2026-12-04')
+  })
+})
+
+describe('dates without an offset', () => {
+  it('reads them as UTC (MongoDB gives naive UTC datetimes), shown in French time', () => {
+    expect(formatDateTime('2026-12-15T10:05:00')).toBe(formatDateTime('2026-12-15T10:05:00Z'))
+    expect(formatDateTime('2026-12-15T10:05:00.123456')).toContain('11:05')
+    expect(formatDateTime('2026-12-15T10:05:00+00:00')).toContain('11:05')
+  })
+
+  it('gives an alert its day and time', () => {
+    expect(formatDayTime('2026-12-15T09:03:00Z')).toBe('15/12 10:03')
   })
 })

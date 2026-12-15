@@ -85,6 +85,16 @@ class AuthService:
         self.session.commit()
         return to_out(user)
 
+    def delete_user(self, user_id: int, by_subject: str) -> None:
+        """Roles and refresh tokens go with it (ON DELETE CASCADE). An admin cannot remove their own account."""
+        if str(user_id) == by_subject:
+            raise Conflict("you cannot delete your own account")
+        user = self.users.by_id(user_id)
+        if not user:
+            raise NotFound(f"user {user_id} not found")
+        self.users.delete(user)
+        self.session.commit()
+
     def assign_roles(self, user_id: int, roles: list[str]) -> UserOut:
         user = self.users.by_id(user_id)
         if not user:

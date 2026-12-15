@@ -68,3 +68,15 @@ def test_mongo_filter():
         "price_cents": {"$lte": 5000},
         "$text": {"$search": "viper"},
     }
+
+
+def test_dates_are_sent_with_their_utc_offset():
+    # MongoDB gives back naive UTC datetimes: without +00:00 the web app showed them as French time (1 h early)
+    from datetime import UTC, datetime, timedelta, timezone
+
+    from app.routers.graphql import _serialize_dt
+
+    assert _serialize_dt(datetime(2026, 12, 15, 10, 5)) == "2026-12-15T10:05:00+00:00"
+    paris = timezone(timedelta(hours=1))
+    assert _serialize_dt(datetime(2026, 12, 15, 11, 5, tzinfo=paris)) == "2026-12-15T11:05:00+01:00"
+    assert _serialize_dt(datetime(2026, 12, 15, 10, 5, tzinfo=UTC)).endswith("+00:00")

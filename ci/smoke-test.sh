@@ -94,6 +94,11 @@ NEW="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/
 check "same email again -> 409" "$(code POST $GW/v1/auth/register -- "{\"email\":\"$NEWMAIL\",\"password\":\"smoke-password-123\",\"name\":\"Smoke\"}")" 409
 check "GET /v1/orders as the new customer -> 200" "$(code GET $GW/v1/orders "$NEW")" 200
 check "new customer has no orders yet" "$(python3 -c 'import json;print(len(json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 0
+# the test account is removed again, so tab 6 "Accès & rôles" does not fill up with smoke-...@example.com
+code GET $GW/v1/auth/me "$NEW" > /dev/null
+NEWID=$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("id",""))' 2>/dev/null)
+check "admin deletes the test customer -> 204" "$(code DELETE "$GW/v1/admin/users/$NEWID" "$ADM")" 204
+check "deleted customer can no longer log in -> 401" "$(code POST $GW/v1/auth/login -- "{\"email\":\"$NEWMAIL\",\"password\":\"smoke-password-123\"}")" 401
 check "login customer client36 -> 200" "$(code POST $GW/v1/auth/login -- "{\"email\":\"client36@example.com\",\"password\":\"$SEED_CUSTOMER_PASSWORD\"}")" 200
 CUS="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
 check "GET /v1/orders as customer -> 200" "$(code GET $GW/v1/orders?customer_id=1 "$CUS")" 200

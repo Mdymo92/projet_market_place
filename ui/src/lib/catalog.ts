@@ -1,6 +1,6 @@
 // Tab 3, Catalogue: GraphQL documents of contracts/graphql/schema.graphql and the product form.
 // Prices are typed in euros and sent in integer cents, parsed from the text (never through a float).
-import type { Product, ProductInput, ProductStatus } from './types'
+import type { Product, ProductInput, ProductPage, ProductStatus } from './types'
 
 const PRODUCT_FIELDS = 'productId name category priceCents status tags description attributes stock indexedAt'
 
@@ -16,6 +16,23 @@ export const CREATE_PRODUCT = `mutation Create($input: ProductInput!) { createPr
 export const UPDATE_PRODUCT = `mutation Update($id: Int!, $input: ProductUpdate!) { updateProduct(productId: $id, input: $input) { ${PRODUCT_FIELDS} } }`
 export const ARCHIVE_PRODUCT = `mutation Archive($id: Int!) { archiveProduct(productId: $id) { ${PRODUCT_FIELDS} } }`
 export const DELETE_PRODUCT = 'mutation Delete($id: Int!) { deleteProduct(productId: $id) { productId deleted status } }'
+
+/** The catalog service gives at most 100 products per page (product_service.py). */
+export const MAX_PAGE = 100
+
+/**
+ * Every product of a filter, page after page (the catalog caps a page at 100 and has 198 mice), sorted by name.
+ * `fetchPage` runs PRODUCTS_QUERY with the given limit and offset.
+ */
+export async function allProducts(fetchPage: (limit: number, offset: number) => Promise<ProductPage>): Promise<Product[]> {
+  const items: Product[] = []
+  for (let offset = 0; ; offset += MAX_PAGE) {
+    const page = await fetchPage(MAX_PAGE, offset)
+    items.push(...page.items)
+    if (page.items.length < MAX_PAGE || items.length >= page.total) break
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+}
 
 /** Names of some products in one request (aliases p1, p2...), for the lines of an order. */
 export function productNamesQuery(ids: number[]): string | null {

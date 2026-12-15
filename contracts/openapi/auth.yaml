@@ -151,6 +151,19 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { description: Email already used }
 
+  /v1/admin/users/{user_id}:
+    delete:
+      tags: [admin]
+      summary: Delete a user (admin), e.g. the customer accounts made by the smoke tests
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: "Deleted, with its roles and refresh tokens" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown user }
+        "409": { description: An admin cannot delete their own account }
+
   /v1/admin/roles:
     post:
       tags: [admin]

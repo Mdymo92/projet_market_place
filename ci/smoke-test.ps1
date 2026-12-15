@@ -159,6 +159,13 @@ Check 'same email again -> 409' (Http POST "$GW/v1/auth/register" @{} $reg).code
 $r = Http GET "$GW/v1/orders" $NEW
 Check 'GET /v1/orders as the new customer -> 200' $r.code 200
 Check 'new customer has no orders yet' @(JList $r.body).Count 0
+# the test account is removed again (and those of older runs), so tab 6 does not fill up with smoke-...@example.com
+$me = JObj (Http GET "$GW/v1/auth/me" $NEW).body
+Check 'admin deletes the test customer -> 204' (Http DELETE "$GW/v1/admin/users/$($me.id)" $ADM).code 204
+Check 'deleted customer can no longer log in -> 401' (Http POST "$GW/v1/auth/login" @{} ("{""email"":""$mail"",""password"":""smoke-password-123""}")).code 401
+$old = @(JList (Http GET "$GW/v1/admin/users" $ADM).body | Where-Object { $_.email -like 'smoke-*@example.com' })
+foreach ($u in $old) { $null = Http DELETE "$GW/v1/admin/users/$($u.id)" $ADM }
+if ($old.Count -gt 0) { Log "removed $($old.Count) test accounts left by older runs" }
 $cl = Http POST "$GW/v1/auth/login" @{} ("{""email"":""client36@example.com"",""password"":""$($E.SEED_CUSTOMER_PASSWORD)""}")
 Check 'login customer client36 -> 200' $cl.code 200
 $CUS = @{ Authorization = 'Bearer ' + (JObj $cl.body).access_token }

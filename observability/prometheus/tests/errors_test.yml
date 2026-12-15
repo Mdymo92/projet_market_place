@@ -1,0 +1,75 @@
+# Unit test of the 5xx KPI (kpis.yml, market:http_errors:ratio_rate1m) and of the KPIs that must read 0 at rest, run in CI (ci.yml) like kafka_lag_test.yml.
+# A service restarting: Kong answers 502 itself and no service counts the request; it must still show.
+rule_files:
+  - ../kpis.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      # dashboard-api: 60 requests per minute, 6 of them 5xx sent by the service itself
+      - series: 'http_requests_total{job="services",instance="dashboard-api:8000",status="2xx"}'
+        values: '0+13.5x20'
+      - series: 'http_requests_total{job="services",instance="dashboard-api:8000",status="5xx"}'
+        values: '0+1.5x20'
+      # Kong passed those 6 service 5xx on (source="service"): not to be counted twice
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="500",source="service"}'
+        values: '0+1.5x20'
+      # and answered 30 502 per minute itself while the container restarted
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="502",source="kong"}'
+        values: '0+7.5x20'
+      # its own 401 and 429 are not errors of the platform
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="429",source="kong"}'
+        values: '0+100x20'
+    promql_expr_test:
+      - expr: market:gateway_errors:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:gateway_errors:rate1m'
+            value: 0.5
+      # (6 + 30) / (60 + 30) per minute
+      - expr: round(market:http_errors:ratio_rate1m, 0.001)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.4
+
+  - interval: 15s
+    input_series:
+      # what happened on Ilyes's PC: the services restarted and have sent no 5xx since (no status="5xx" series at
+      # all), Kong answered 30 502 per minute while dashboard-api was stopped
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="2xx"}'
+        values: '0+22.5x20'
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="502",source="kong"}'
+        values: '0+7.5x20'
+    promql_expr_test:
+      # 30 / (90 + 30) per minute
+      - expr: round(market:http_errors:ratio_rate1m, 0.001)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+
+  - interval: 15s
+    input_series:
+      # quiet platform, Kong has never answered a 5xx itself: the KPI is the services' ratio alone
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="2xx"}'
+        values: '0+15x20'
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="5xx"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: market:gateway_errors:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:gateway_errors:rate1m'
+            value: 0
+      - expr: market:http_errors:ratio_rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:http_errors:ratio_rate1m'
+            value: 0
+      # no order since orders-service started: 0 orders per second, not "no data"
+      - expr: market:orders_created:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:orders_created:rate1m'
+            value: 0

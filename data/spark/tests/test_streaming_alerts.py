@@ -101,7 +101,7 @@ def test_low_stock_alerts_and_hourly_dedup_id(events):
     alerts = {a.alert_id: a for a in job.low_stock_alerts(events(rows), threshold=5).collect()}
     assert set(alerts) == {"low_stock:5:3:2026-12-02T10", "low_stock:6:1:2026-12-02T10"}
     assert alerts["low_stock:5:3:2026-12-02T10"].severity == "critical"
-    assert alerts["low_stock:5:3:2026-12-02T10"].message == "Produit 5 : plus que 0 en stock dans l'entrepôt 3"
+    assert alerts["low_stock:5:3:2026-12-02T10"].message == "Produit 5 : rupture de stock dans l'entrepôt 3"
 
 
 def test_warehouse_saturation_follows_the_running_stock(spark, events):
