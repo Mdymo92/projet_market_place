@@ -1,7 +1,8 @@
-// Shell: login gate, then the tabs the role may open (src/lib/rbac.ts, from docs/rbac.md).
-import { useEffect, useState } from 'react'
+// Shell: visitors and customers get the shop (pages/Shop.tsx); staff log in and get the tabs their role may open
+// (src/lib/rbac.ts, from docs/rbac.md).
+import { useEffect } from 'react'
 import { logout } from './api'
-import { ROLE_LABELS, tabsFor, type TabId } from './lib/rbac'
+import { ROLE_LABELS, tabsFor } from './lib/rbac'
 import { useSession } from './lib/session'
 import { otherTheme, setTheme, useTheme } from './lib/theme'
 import { Logo } from './components/Logo'
@@ -12,24 +13,29 @@ import { Logistics } from './pages/Logistics'
 import { Observability } from './pages/Observability'
 import { Orders } from './pages/Orders'
 import { Overview } from './pages/Overview'
-
-/** The tab lives in the URL hash (#logistics) so a link or a reload lands on it after login. */
-function useHashTab(): [string, (id: TabId) => void] {
-  const [hash, setHash] = useState(() => window.location.hash.slice(1))
-  useEffect(() => {
-    const onChange = () => setHash(window.location.hash.slice(1))
-    window.addEventListener('hashchange', onChange)
-    return () => window.removeEventListener('hashchange', onChange)
-  }, [])
-  return [hash, (id) => (window.location.hash = id)]
-}
+import { Shop } from './pages/Shop'
+import { getCart } from './lib/cart'
+import { navigate, useHash } from './lib/hash'
+import { isShopper, parseShopHash } from './lib/shop'
 
 export default function App() {
   const session = useSession()
-  const [hash, go] = useHashTab()
+  const hash = useHash()
   const theme = useTheme()
 
-  if (!session) return <Login />
+  // once logged in from the shop, leave the login page: back to the cart if it holds something
+  const onLoginPage = hash === 'connexion' || hash === 'inscription'
+  useEffect(() => {
+    if (session && onLoginPage) navigate(isShopper(session.roles) && getCart().length > 0 ? 'panier' : '')
+  }, [session, onLoginPage])
+
+  if (!session) {
+    const route = parseShopHash(hash)
+    if (route.view === 'login') return <Login fromShop />
+    if (route.view === 'register') return <Login mode="register" fromShop />
+    return <Shop session={null} route={route} />
+  }
+  if (isShopper(session.roles)) return <Shop session={session} route={parseShopHash(hash)} />
 
   const tabs = tabsFor(session.roles)
   const tab = tabs.find((t) => t.id === hash) ?? tabs[0]
@@ -42,7 +48,10 @@ export default function App() {
         </span>
         <nav className="tabs" aria-label="Onglets">
           {tabs.map((t) => (
-            <a key={t.id} href={`#${t.id}`} className={t.id === tab?.id ? 'tab tab-active' : 'tab'} aria-current={t.id === tab?.id ? 'page' : undefined} onClick={() => go(t.id)}>
+            <a key={t.id} href={`#${t.id}`} className={t.id === tab?.id ? 'tab tab-active' : 'tab'} aria-current={t.id === tab?.id ? 'page' : undefined} onClick={(e) => {
+                e.preventDefault()
+                navigate(t.id)
+              }}>
               <span className="tab-number">{t.number}</span> {t.label}
             </a>
           ))}

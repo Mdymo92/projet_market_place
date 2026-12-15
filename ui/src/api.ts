@@ -38,6 +38,18 @@ export async function login(email: string, password: string): Promise<void> {
   setSession(sessionFromTokens(email, tokens.access_token, tokens.refresh_token))
 }
 
+/** Customer sign-up (POST /v1/auth/register, public): the answer carries tokens, so the customer is logged in. */
+export async function register(name: string, email: string, password: string): Promise<void> {
+  const response = await fetch(`${API_URL}/v1/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, password }),
+  })
+  if (!response.ok) throw await errorOf(response)
+  const tokens = (await response.json()) as TokenPair
+  setSession(sessionFromTokens(email, tokens.access_token, tokens.refresh_token))
+}
+
 export function logout(): void {
   setSession(null)
 }
