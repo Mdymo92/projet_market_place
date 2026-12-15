@@ -5,8 +5,10 @@
 // Then ci/load/integrity.sql checks, in PostgreSQL, that nothing was lost, duplicated or oversold.
 //
 // Scenarios:
-//   quota    first, alone: through Kong, 700 order lists in a few seconds: the gateway must answer 429
-//            above its quota of 600 calls per minute.
+//   quota    first, alone: through Kong, 1300 order lists in a few seconds: the gateway must answer 429
+//            above its quota of 600 calls per minute. Kong counts per clock minute (fixed window): a burst
+//            that straddles hh:mm:59 is split in two windows, so 700 calls passed as at most 378 per minute without
+//            a single 429. 1300 = more than twice the quota: one of the two windows always gets over 600.
 //   orders   RATE orders per second (12 = the checkout rate of the black friday demo, 750 per minute)
 //            for DURATION, straight to the orders service (not through Kong: its
 //            quota of 600 calls per minute is a protection we test separately, not the capacity we measure).
@@ -27,6 +29,7 @@ const RATE = parseInt(__ENV.RATE || '12', 10);
 const READ_RATE = parseInt(__ENV.READ_RATE || '15', 10);
 const DURATION = __ENV.DURATION || '60s';
 const HOT = parseInt(__ENV.HOT_PRODUCT || '42', 10);
+const QUOTA_CALLS = 1300;  // more than twice Kong's 600 per minute: see the quota scenario above
 // latency budgets (p95, ms). Defaults are for a machine of its own (laptop: orders p95 about 130 ms).
 // The smoke test passes wider ones: on the shared GitHub runner Spark, Kafka and the whole stack share
 // 4 cores and the p95 moves from 0.3 to 5.2 s from one run to the next; errors and integrity stay strict.
@@ -50,7 +53,7 @@ const quotaLeft = new Trend('gateway_quota_remaining');  // X-RateLimit-Remainin
 export const options = {
   scenarios: {
     // first, alone: under load the calls would be too slow to reach 600 in a minute
-    quota: { executor: 'shared-iterations', exec: 'quota', vus: 50, iterations: 700, maxDuration: '25s' },
+    quota: { executor: 'shared-iterations', exec: 'quota', vus: 50, iterations: QUOTA_CALLS, maxDuration: '25s' },
     orders: {
       executor: 'constant-arrival-rate', exec: 'order', rate: RATE, timeUnit: '1s', duration: DURATION,
       preAllocatedVUs: 50, maxVUs: 300, startTime: '30s',
@@ -156,7 +159,7 @@ export function handleSummary(data) {
       `p95 ${m('http_req_duration{scenario:reads}', 'p(95)').toFixed(0)} ms (budget p95 < ${READS_P95_MS} ms)`,
     `throughput: ${(m('orders_paid', 'count') + m('orders_payment_failed', 'count') + m('orders_out_of_stock', 'count')) /
       (parseInt(DURATION, 10) || 60)} orders/s`,
-    `gateway quota: ${m('gateway_429', 'count')} answers 429 out of 700 calls ` +
+    `gateway quota: ${m('gateway_429', 'count')} answers 429 out of ${QUOTA_CALLS} calls ` +
       `(lowest X-RateLimit-Remaining-Minute seen: ${data.metrics.gateway_quota_remaining ? m('gateway_quota_remaining', 'min') : 'no header'})`,
     `thresholds: ${Object.entries(data.metrics).filter(([, v]) => v.thresholds)
       .map(([k, v]) => `${k} ${Object.values(v.thresholds).every((t) => t.ok) ? 'ok' : 'FAILED'}`).join(', ')}`,

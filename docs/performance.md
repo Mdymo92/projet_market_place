@@ -112,7 +112,7 @@ Le script imprime, à partir des tables du lake : le débit de chaque extraction
 | --- | --- | --- |
 | `orders` | 25 commandes par seconde, directement sur le service commandes | Le Saga complet : catalogue, 3 tables PostgreSQL du service commandes, réservation (verrous `FOR UPDATE`), paiement, confirmation, outbox. 60 % de paniers ordinaires, 25 % de paniers au-delà de 200 € (paiement refusé, donc compensation), 15 % d'une unité du **produit chaud**, dont le stock est ramené à 60 unités juste avant : plus de 200 acheteurs se disputent les dernières unités. 5 % des commandes sont renvoyées avec la même clé d'idempotence. |
 | `reads` | 20 lectures par seconde | Liste des commandes (PostgreSQL, table partitionnée) et stock d'un produit, pendant les écritures |
-| `quota` | 700 appels en 20 s à travers Kong | La limite de 600 appels par minute de la passerelle répond bien 429 |
+| `quota` | 1 300 appels en quelques secondes à travers Kong | La limite de 600 appels par minute de la passerelle répond bien 429. Kong compte par minute d'horloge : une rafale à cheval sur deux minutes est coupée en deux, d'où plus du double du quota (avec 700, un passage du smoke test n'a reçu aucun 429 : au plus 378 appels tombaient dans la même minute) |
 
 Les commandes passent à côté de Kong exprès : son quota de 600 appels par minute est une protection (testée par le scénario `quota`), pas la capacité qu'on veut mesurer.
 
