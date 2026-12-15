@@ -1,4 +1,4 @@
-// Dark "arena" theme by default, a light one for a projector that washes out dark screens.
+// Dark theme by default (minimalist art direction), a light one as an option.
 // Only the choice of theme is kept in localStorage (never the token, see session.ts).
 import { useSyncExternalStore } from 'react'
 
