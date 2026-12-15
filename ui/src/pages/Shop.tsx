@@ -65,7 +65,7 @@ export function Shop({ session, route }: ShopProps) {
       ) : (
         <Storefront products={list} loading={products.loading} error={products.error} onAdd={add} />
       )}
-      <ShopFooter />
+      <ShopFooter count={list.length} />
       {route.view === 'product' && <ProductSheet id={route.id} product={byId.get(route.id)} byId={byId} session={session} onAdd={add} />}
       {route.view === 'cart' && <CartDrawer session={session} byId={byId} />}
       {toast && (
@@ -143,14 +143,22 @@ function CartIcon() {
   )
 }
 
-function ShopFooter() {
+/** The stock service seeds 3 warehouses (Paris, Lyon, Marseille); visitors cannot read GET /v1/warehouses. */
+const WAREHOUSES = 'nos 3 entrepôts de Paris, Lyon et Marseille'
+
+/** "198 souris gaming" from the catalog once loaded (active mice only), without a number before. */
+function miceCount(count: number): string {
+  return count > 0 ? `${formatInt(count)} souris gaming` : 'Des souris gaming'
+}
+
+function ShopFooter({ count }: { count: number }) {
   return (
     <footer className="shop-footer">
       <div className="shop-footer-inner">
         <span className="shop-footer-brand">
           <LogoMark size={22} /> Clic &amp; Frag
         </span>
-        <span className="muted small">Boutique de démonstration du projet EFREI · 198 souris gaming · expédiées depuis nos 5 entrepôts</span>
+        <span className="muted small">Boutique de démonstration du projet EFREI · {miceCount(count)} · expédiées depuis {WAREHOUSES}</span>
       </div>
     </footer>
   )
@@ -180,7 +188,7 @@ function Storefront({ products, loading, error, onAdd }: { products: Product[]; 
 
   return (
     <main className="shop-main">
-      <Hero product={hero} onShop={() => pick('all')} onLight={() => pick('ultralight')} />
+      <Hero product={hero} count={products.length} onShop={() => pick('all')} onLight={() => pick('ultralight')} />
 
       <section className="shop-section" aria-labelledby="collections-title">
         <div className="shop-section-head">
@@ -262,7 +270,7 @@ function Storefront({ products, loading, error, onAdd }: { products: Product[]; 
   )
 }
 
-function Hero({ product, onShop, onLight }: { product?: Product; onShop: () => void; onLight: () => void }) {
+function Hero({ product, count, onShop, onLight }: { product?: Product; count: number; onShop: () => void; onLight: () => void }) {
   const specs = product ? specsOf(product) : null
   return (
     <section className="hero">
@@ -273,7 +281,7 @@ function Hero({ product, onShop, onLight }: { product?: Product; onShop: () => v
           <br />
           au gramme près.
         </h1>
-        <p className="hero-sub">198 souris gaming, des capteurs les plus fins aux modèles les plus légers. Choisies pour viser juste.</p>
+        <p className="hero-sub">{miceCount(count)}, des capteurs les plus fins aux modèles les plus légers. Choisies pour viser juste.</p>
         <div className="hero-cta">
           <button onClick={onShop}>Découvrir les souris</button>
           <button className="secondary" onClick={onLight}>
