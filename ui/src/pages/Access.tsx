@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { postJson } from '../api'
 import { ErrorText, Panel } from '../components/Panel'
 import { useApi } from '../hooks/useApi'
-import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, sameRoles, toggleRole, validateNewUser, type NewUser } from '../lib/access'
+import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, isTestAccount, sameRoles, toggleRole, validateNewUser, type NewUser } from '../lib/access'
 import { ROLE_LABELS } from '../lib/rbac'
 import type { Role, User } from '../lib/types'
 
@@ -12,7 +12,11 @@ const COLUMN_LABELS: Record<string, string> = { ...ROLE_LABELS, visitor: 'Visite
 
 export function Access() {
   const users = useApi<User[]>('/v1/admin/users')
-  const list = [...(users.data ?? [])].sort((a, b) => a.email.localeCompare(b.email))
+  const [showTests, setShowTests] = useState(false)
+  const all = [...(users.data ?? [])].sort((a, b) => a.email.localeCompare(b.email))
+  // accounts left by the smoke tests on a used stack: hidden unless asked for
+  const tests = all.filter((u) => isTestAccount(u.email)).length
+  const list = showTests ? all : all.filter((u) => !isTestAccount(u.email))
   return (
     <div className="page">
       <div className="page-head">
@@ -29,8 +33,15 @@ export function Access() {
         <Panel
           title="Utilisateurs"
           subtitle={users.data ? `${list.length} compte${list.length > 1 ? 's' : ''} (schéma auth de PostgreSQL)` : undefined}
+          actions={
+            tests > 0 && (
+              <label className="field-inline small">
+                <input type="checkbox" checked={showTests} onChange={(e) => setShowTests(e.target.checked)} /> {tests} compte{tests > 1 ? 's' : ''} de test
+              </label>
+            )
+          }
           error={users.error}
-          loading={users.loading}
+          loading={users.loading && !users.data}
           empty={list.length === 0}
           emptyText="Aucun utilisateur."
         >

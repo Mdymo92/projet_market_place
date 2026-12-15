@@ -76,8 +76,8 @@ export function Logistics() {
       </Panel>
 
       <div className="grid-2">
-        <Panel title="Alertes logistiques" subtitle="Saturation d'entrepôt et stock bas" actions={<StreamBadge status={status} />} error={error} empty={alerts.length === 0} emptyText="Aucune alerte logistique.">
-          <AlertList alerts={alerts} liveIds={liveIds} />
+        <Panel title="Alertes logistiques" subtitle="Saturation d'entrepôt et stock bas, les plus récentes d'abord" actions={<StreamBadge status={status} />} error={error} empty={alerts.length === 0} emptyText="Aucune alerte logistique.">
+          <AlertList alerts={alerts} liveIds={liveIds} order="date" />
         </Panel>
 
         <Panel

@@ -42,6 +42,7 @@ def test_performance_grid_values_and_objectives():
             "market:orders_latency_ms:p95_1m": 1250.0,  # above 1000 ms
             "market:reads_latency_ms:p95_1m": 42.123,  # within 500 ms
             "market:kafka_lag_seconds:max": None,  # no data now
+            "market:http_errors:ratio_rate1m": None,  # no request in the minute
         }
     )
     perf = asyncio.run(DashboardService(None, prometheus=prom, now=NOW).performance(30))
@@ -56,6 +57,9 @@ def test_performance_grid_values_and_objectives():
     assert kpi["gateway_rps"].objective is None and kpi["gateway_rps"].ok is None  # followed, no threshold
     assert kpi["gateway_rps"].values[0] is None and kpi["gateway_rps"].values[1] == 1.0  # gap kept as null
     assert all(len(i.values) == len(perf.times) for i in perf.indicators)
+    # no order and no 5xx in the minute: 0, not "no data" (a p95 or a ratio of no request is NaN)
+    assert kpi["error_ratio"].value == 0.0 and kpi["error_ratio"].ok is True
+    assert None not in kpi["error_ratio"].values
 
 
 def test_performance_step_grows_with_the_window():

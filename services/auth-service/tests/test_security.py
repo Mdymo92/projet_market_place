@@ -25,3 +25,15 @@ def test_token_carries_the_id_not_the_email():
 
     claims = jwt.decode(create_access_token("42", ["analyst"]), options={"verify_signature": False})
     assert claims["sub"] == "42" and "@" not in str(claims)
+
+
+def test_only_an_admin_deletes_a_user(client, token):
+    assert client.delete("/v1/admin/users/7").status_code == 401
+    assert client.delete("/v1/admin/users/7", headers=token("analyst")).status_code == 403
+
+
+def test_an_admin_cannot_delete_their_own_account(client, token):
+    # the token of the fixture is user 1: refused before any database access
+    r = client.delete("/v1/admin/users/1", headers=token("admin"))
+    assert r.status_code == 409
+    assert "own account" in r.json()["detail"]

@@ -18,7 +18,7 @@ export interface MatrixRow {
 }
 
 export const MATRIX: MatrixRow[] = [
-  { label: 'Créer des utilisateurs, attribuer des rôles', api: 'POST /v1/admin/users, /v1/admin/roles', doc: 'Create users, assign roles (`POST /v1/admin/users`, `/v1/admin/roles`)', cells: ['✓', '', '', '', '', '', ''] },
+  { label: 'Créer et supprimer des utilisateurs, attribuer des rôles', api: 'POST, DELETE /v1/admin/users, POST /v1/admin/roles', doc: 'Create and delete users, assign roles (`POST /v1/admin/users`, `DELETE /v1/admin/users/{id}`, `/v1/admin/roles`)', cells: ['✓', '', '', '', '', '', ''] },
   { label: "S'inscrire comme client", api: 'POST /v1/auth/register', doc: 'Sign up as a customer (`POST /v1/auth/register`)', cells: ['', '', '', '', '', '', '✓'] },
   { label: 'Lire toutes les commandes', api: 'GET /v1/orders', doc: 'Read all orders (`GET /v1/orders`)', cells: ['✓', '', '✓', '✓', '✓', '', ''] },
   { label: 'Lire ses propres commandes seulement', api: 'orders:read_own', doc: 'Read **own** orders only (`orders:read_own`)', cells: ['', '', '', '', '', '✓', ''] },
@@ -91,4 +91,9 @@ export function toggleRole(roles: readonly Role[], role: Role): Role[] {
 /** Same set of roles, whatever the order: nothing to save. */
 export function sameRoles(a: readonly Role[], b: readonly Role[]): boolean {
   return a.length === b.length && a.every((r) => b.includes(r))
+}
+
+/** Accounts made by the smoke tests (ci/smoke-test.sh, .ps1): hidden from the users list unless asked for. */
+export function isTestAccount(email: string): boolean {
+  return /^smoke-[^@]*@example\.com$/i.test(email)
 }

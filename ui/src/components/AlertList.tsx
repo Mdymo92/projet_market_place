@@ -1,7 +1,9 @@
-import { ALERT_LABELS, type AlertCount, bySeverity } from '../lib/alerts'
-import { formatDateTime, formatTime } from '../lib/format'
-import type { Alert } from '../lib/types'
+import { ALERT_LABELS, type AlertCount, type AlertNames, alertText, byDate, bySeverity } from '../lib/alerts'
+import { productNamesQuery } from '../lib/catalog'
+import { formatDateTime, formatDayTime, formatTime } from '../lib/format'
+import type { Alert, WarehouseLine } from '../lib/types'
 import type { StreamStatus } from '../hooks/useAlerts'
+import { useApi, useGraphql } from '../hooks/useApi'
 
 const SEVERITY: Record<Alert['severity'], { icon: string; label: string }> = {
   critical: { icon: '⛔', label: 'Critique' },
@@ -33,16 +35,32 @@ export function AlertCountLine({ label, count }: { label: string; count: AlertCo
       <time dateTime={count.last.at} title={formatDateTime(count.last.at)}>
         {formatTime(count.last.at)}
       </time>{' '}
-      : {count.last.message}
+      : {alertText(count.last)}
     </p>
   )
 }
 
-/** Critical alerts first, then warnings, then info; newest first inside each level. */
-export function AlertList({ alerts, liveIds }: { alerts: Alert[]; liveIds: ReadonlySet<string> }) {
+/** Product names (catalog) and warehouse names (Stock API) of the stock alerts listed. */
+function useAlertNames(alerts: Alert[]): AlertNames {
+  const ids = alerts.filter((a) => a.type === 'low_stock').map((a) => Number(a.context?.product_id))
+  const products = useGraphql<Record<string, { name: string } | null>>(productNamesQuery(ids))
+  const needWarehouses = alerts.some((a) => a.type === 'low_stock' || a.type === 'warehouse_saturation')
+  const warehouses = useApi<WarehouseLine[]>(needWarehouses ? '/v1/dashboard/warehouses' : null)
+  return {
+    product: (id) => products.data?.[`p${id}`]?.name,
+    warehouse: (id) => warehouses.data?.find((w) => w.warehouse_id === id)?.warehouse,
+  }
+}
+
+/**
+ * order "severity": critical alerts first, then warnings, then info; newest first inside each level.
+ * order "date": newest first. Each line shows its day and time in French time.
+ */
+export function AlertList({ alerts, liveIds, order = 'severity' }: { alerts: Alert[]; liveIds: ReadonlySet<string>; order?: 'severity' | 'date' }) {
+  const names = useAlertNames(alerts)
   return (
     <ul className="alerts">
-      {bySeverity(alerts).map((alert) => (
+      {(order === 'date' ? byDate(alerts) : bySeverity(alerts)).map((alert) => (
         <li key={alert.alert_id} className={`alert alert-${alert.severity} ${liveIds.has(alert.alert_id) ? 'alert-new' : ''}`}>
           <span className="alert-icon" title={SEVERITY[alert.severity].label} aria-label={SEVERITY[alert.severity].label}>
             {SEVERITY[alert.severity].icon}
@@ -51,10 +69,10 @@ export function AlertList({ alerts, liveIds }: { alerts: Alert[]; liveIds: Reado
             <div className="alert-top">
               <strong>{ALERT_LABELS[alert.type] ?? alert.type}</strong>
               <time dateTime={alert.at} title={formatDateTime(alert.at)}>
-                {formatTime(alert.at)}
+                {formatDayTime(alert.at)}
               </time>
             </div>
-            <p>{alert.message}</p>
+            <p>{alertText(alert, names)}</p>
             {alert.latency_ms != null && (
               <span className="muted small">détectée en {(alert.latency_ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s</span>
             )}

@@ -2,10 +2,10 @@
 // picked its lines and the trace of its Saga (GET /v1/orders/{id}): stock reserved, paid, confirmed, or
 // compensated. Roles allowed to order (orders:create) also get a form that runs the Saga (POST /v1/orders).
 import { useState } from 'react'
-import { getJson, postJson } from '../api'
+import { getJson, graphql, postJson } from '../api'
 import { ErrorText, Panel } from '../components/Panel'
-import { useApi, useGraphql } from '../hooks/useApi'
-import { PRODUCTS_QUERY, productNamesQuery } from '../lib/catalog'
+import { useApi, useGraphql, useQuery } from '../hooks/useApi'
+import { PRODUCTS_QUERY, allProducts, productNamesQuery } from '../lib/catalog'
 import { formatCents, formatDateTime, formatInt, formatTimeMs } from '../lib/format'
 import {
   OUTCOME_LABELS,
@@ -16,13 +16,14 @@ import {
   newIdempotencyKey,
   ordersPath,
   sagaDurationMs,
+  sagaDetailText,
   sagaGapsMs,
   sagaStages,
   type OrderFilters,
   type StageState,
 } from '../lib/orders'
 import { can } from '../lib/rbac'
-import { ORDER_STATUSES, type Order, type OrderDetail, type OrderStatus, type ProductPage, type Role } from '../lib/types'
+import { ORDER_STATUSES, type Order, type OrderDetail, type OrderStatus, type Product, type ProductPage, type Role } from '../lib/types'
 
 const PAGE = 25
 
@@ -202,7 +203,7 @@ function OrderDetailPanel({ orderId }: { orderId: number }) {
               </tr>
             </tfoot>
           </table>
-          <SagaTrace order={order} />
+          <SagaTrace order={order} productName={nameOf} />
         </>
       )}
     </Panel>
@@ -218,7 +219,7 @@ const STATE_ICON: Record<StageState, { icon: string; label: string }> = {
   skipped: { icon: '–', label: 'Non exécutée' },
 }
 
-function SagaTrace({ order }: { order: OrderDetail }) {
+function SagaTrace({ order, productName }: { order: OrderDetail; productName: (id: number) => string }) {
   if (order.saga.length === 0) {
     return <p className="muted small">Pas de trace de Saga : commande importée par le jeu de données (make seed), pas passée par POST /v1/orders.</p>
   }
@@ -247,7 +248,7 @@ function SagaTrace({ order }: { order: OrderDetail }) {
                   <span className="saga-gap" title="Temps écoulé depuis la ligne précédente de la Saga (la première : depuis la création de la commande)">
                     +{formatDuration(gaps.get(e) ?? null)}
                   </span>{' '}
-                  {OUTCOME_LABELS[e.outcome]} {e.detail && <span className="muted">· {e.detail}</span>}
+                  {OUTCOME_LABELS[e.outcome]} {e.detail && <span className="muted">· {sagaDetailText(e.detail, productName)}</span>}
                 </p>
               ))}
             </div>
@@ -274,8 +275,14 @@ function NewOrder({ customerRequired, onCreated }: { customerRequired: boolean; 
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<{ order?: Order; replayed?: boolean; error?: Error }>()
 
-  const products = useGraphql<{ products: ProductPage }>(open ? PRODUCTS_QUERY : null, { filter: { status: 'active' }, limit: 100, offset: 0 })
-  const list = products.data?.products.items ?? []
+  // every mouse on sale, not only the first page of 100 (198 in the catalog)
+  const products = useQuery<Product[]>(open ? 'active-products' : null, (signal) =>
+    allProducts(async (limit, offset) => {
+      const data = await graphql<{ products: ProductPage }>(PRODUCTS_QUERY, { filter: { status: 'active' }, limit, offset }, signal)
+      return data.products
+    }),
+  )
+  const list = products.data ?? []
   const byId = new Map(list.map((p) => [p.productId, p]))
   const total = lines.reduce((sum, l) => sum + (byId.get(l.productId)?.priceCents ?? 0) * l.quantity, 0)
 
