@@ -1,8 +1,51 @@
-/* Clic & Frag: minimalist art direction. Light by default, dark as an option (<html data-theme>, src/lib/theme.ts).
+/* Clic & Frag: minimalist art direction. Dark by default, light as an option (<html data-theme>, src/lib/theme.ts).
    Lots of space, one sober typeface (Inter, bundled, then the system font), rounded corners, soft shadows,
    one accent color (green, from the brand) and short transitions. Chart series and status colors are not accents:
    they only tell lines and states apart. */
 :root {
+  color-scheme: dark;
+  /* deep graphite rather than pure black: softer contrasts on a projector */
+  --bg: #0c0c0e;
+  --surface: #161618;
+  --surface-2: #1f1f22;
+  --fill: rgb(120 120 128 / 0.22);
+  --border: #2e2e33;
+  --hairline: rgb(255 255 255 / 0.07);
+  --text: #f2f2f4;
+  --text-2: #9a9aa1;
+  --accent: #3ddc6e;
+  --accent-strong: #3ddc6e;
+  --on-accent: #04210f;
+  --accent-soft: rgb(61 220 110 / 0.15);
+  --series-1: #3ddc6e;
+  --series-2: #ff6b9a;
+  --series-3: #5aa9ff;
+  /* status colors: never used for a series, always with an icon or a label */
+  --good: #3ddc6e;
+  --warning: #ffcc4d;
+  --serious: #ff9f43;
+  --critical: #ff5a4f;
+  --critical-bg: #3a1714;
+  --warning-bg: #3a2d10;
+  --info-bg: rgb(61 220 110 / 0.1);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 28px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 20px 50px rgb(0 0 0 / 0.6);
+  --photo-bg: radial-gradient(120% 90% at 50% 40%, #26262a, #1a1a1d);
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --font-body: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+:root[data-theme='light'] {
   color-scheme: light;
   --bg: #f5f5f7;
   --surface: #ffffff;
@@ -19,7 +62,6 @@
   --series-1: #18803f;
   --series-2: #d6336c;
   --series-3: #1c7ed6;
-  /* status colors: never used for a series, always with an icon or a label */
   --good: #1f9d55;
   --warning: #b7791f;
   --serious: #dd6b20;
@@ -30,48 +72,7 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 24px rgb(0 0 0 / 0.05);
   --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.05), 0 18px 48px rgb(0 0 0 / 0.1);
-  --radius-sm: 10px;
-  --radius: 14px;
-  --radius-lg: 20px;
-  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   --photo-bg: #ffffff;
-  --font-body: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-family: var(--font-body);
-  font-size: 15px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: 'cv11', 'ss01';
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
-  --fill: rgb(120 120 128 / 0.24);
-  --border: #38383a;
-  --hairline: rgb(255 255 255 / 0.08);
-  --text: #f5f5f7;
-  --text-2: #98989d;
-  --accent: #3ddc6e;
-  --accent-strong: #3ddc6e;
-  --on-accent: #04210f;
-  --accent-soft: rgb(61 220 110 / 0.16);
-  --series-1: #3ddc6e;
-  --series-2: #ff6b9a;
-  --series-3: #5aa9ff;
-  --good: #3ddc6e;
-  --warning: #ffcc4d;
-  --serious: #ff9f43;
-  --critical: #ff5a4f;
-  --critical-bg: #3a1714;
-  --warning-bg: #3a2d10;
-  --info-bg: rgb(61 220 110 / 0.1);
-  --shadow-sm: none;
-  --shadow: none;
-  --shadow-lg: 0 18px 48px rgb(0 0 0 / 0.6);
-  --photo-bg: #2c2c2e;
 }
 
 * {
@@ -1216,7 +1217,7 @@ button.pcard.pcard-on {
   transition: transform 0.35s var(--ease);
 }
 /* most brand photos have a white background: on the light theme it melts into the card */
-:root:not([data-theme='dark']) .mouse-photo img {
+:root[data-theme='light'] .mouse-photo img {
   mix-blend-mode: multiply;
 }
 button.pcard:not(:disabled):hover .mouse-photo img {

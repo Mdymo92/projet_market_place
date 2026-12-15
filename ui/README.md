@@ -15,7 +15,7 @@ Log in with a test account of `make seed` (passwords in `.env`): `admin@market.l
 
 ## Art direction (Clic & Frag)
 
-Minimalist art direction (2026-12-15, replaces the dark "arena" one): light background by default, lots of space, one sober typeface (Inter from `@fontsource`, bundled by Vite so the demo works offline, then the system font), rounded corners, soft shadows, one accent color (the brand green, `--accent`) and short transitions. The moon button in the top bar switches to a dark theme; only that choice is kept in `localStorage`. Every color, radius and shadow is a CSS variable at the top of `src/styles.css`; the logo is `src/components/Logo.tsx`. Screenshots: `docs/design/minimaliste/` (the older arena ones stay in `docs/design/`).
+Minimalist art direction (2026-12-15, replaces the dark "arena" one): dark graphite background by default (light as an option), lots of space, one sober typeface (Inter from `@fontsource`, bundled by Vite so the demo works offline, then the system font), rounded corners, soft shadows, one accent color (the brand green, `--accent`) and short transitions. The sun button in the top bar switches to a light theme; only that choice is kept in `localStorage`. Every color, radius and shadow is a CSS variable at the top of `src/styles.css`; the logo is `src/components/Logo.tsx`. Screenshots: `docs/design/minimaliste/` (the older arena ones stay in `docs/design/`).
 
 ## Rules
 

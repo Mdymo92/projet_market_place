@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { otherTheme, parseTheme } from './theme'
 
 describe('theme', () => {
-  it('is light unless dark was saved', () => {
-    expect(parseTheme(null)).toBe('light')
-    expect(parseTheme('neon')).toBe('light')
-    expect(parseTheme('dark')).toBe('dark')
+  it('is dark unless light was saved', () => {
+    expect(parseTheme(null)).toBe('dark')
+    expect(parseTheme('neon')).toBe('dark')
+    expect(parseTheme('light')).toBe('light')
   })
   it('toggles between the two themes', () => {
     expect(otherTheme('dark')).toBe('light')
