@@ -1,0 +1,57 @@
+# Unit test of the order KPIs (kpis.yml): one order alone must show on tab 5, run in CI (ci.yml) like errors_test.yml.
+# What happened on Ilyes's PC (2026-12-15): the stack had restarted, a customer placed one order (Saga 146 ms),
+# and "Commandes passées par seconde" and "Commande (Saga complet), p95" stayed at 0. The counter series of
+# POST /v1/orders is only born with the first order after a restart: rate() needs two samples and sees no rise
+# from "no series" to 1, so a first order never counted.
+rule_files:
+  - ../kpis.yml
+evaluation_interval: 5s
+tests:
+  - interval: 5s
+    input_series:
+      # orders-service restarted: no series for 2 min, then one order (scraped at 2m), nothing more
+      - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '_x24 1x40'
+      # its duration, 146 ms: buckets from 0.25 s up hold it
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.1"}'
+        values: '_x24 0x40'
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.25"}'
+        values: '_x24 1x40'
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="+Inf"}'
+        values: '_x24 1x40'
+    promql_expr_test:
+      # 30 s after the order: one order in the last minute
+      - expr: round(market:orders_created:rate1m, 0.0001)
+        eval_time: 2m30s
+        exp_samples:
+          - labels: '{}'
+            value: 0.0167
+      # its p95 lies in the 0.1-0.25 s bucket (Prometheus interpolates inside the bucket)
+      - expr: round(market:orders_latency_ms:p95_1m, 0.1)
+        eval_time: 2m30s
+        exp_samples:
+          - labels: '{}'
+            value: 242.5
+      # two minutes later the minute is over: back to 0 and no p95, and the order is not counted again
+      - expr: market:orders_created:rate1m
+        eval_time: 4m
+        exp_samples:
+          - labels: 'market:orders_created:rate1m'
+            value: 0
+
+  - interval: 5s
+    input_series:
+      # a series that already existed: 1 order at 1m (0 -> 1), then a second order 20 s after a restart-born
+      # series on the other instance; neither counted twice
+      - series: 'http_requests_total{job="services",instance="orders-service-1:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '0x12 1x40'
+      - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '_x12 1x4 2x40'
+    promql_expr_test:
+      # 1m30s: the first order of instance 1 (rate), the first order of instance 2 (new series) and its second
+      # one (rate): 3 orders in the minute (0.05 /s), give or take the extrapolation of rate()
+      - expr: round(market:orders_created:rate1m, 0.001)
+        eval_time: 1m30s
+        exp_samples:
+          - labels: '{}'
+            value: 0.051

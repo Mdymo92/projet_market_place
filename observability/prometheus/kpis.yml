@@ -43,14 +43,34 @@ groups:
             / ((sum(rate(http_requests_total{job="services"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
 
       # orders placed (the whole Saga: catalog, stock reservation, payment, confirmation), answered 2xx.
-      # "or vector(0)": the series only exists after the first order since orders-service started
+      # The series of POST /v1/orders is only born with the first order after orders-service starts, and rate()
+      # sees no rise from "no series" to 1: a first order alone stayed at 0 (Ilyes's PC, 2026-12-15). So each
+      # series adds, during the minute after it was born, its first value (min_over_time) as if it came from 0;
+      # "unless ... offset 1m" keeps only the series that did not exist a minute ago. Three cases per series:
+      # born this minute with more orders after (rate + first value), older (rate), born with one sample only
+      # (first value). Tested in tests/orders_test.yml.
       - record: market:orders_created:rate1m
-        expr: sum(rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])) or vector(0)
+        expr: |
+          sum(
+              (rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                + (min_over_time(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                    unless http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"} offset 1m) / 60)
+            or rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+            or (min_over_time(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                  unless http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"} offset 1m) / 60
+          ) or vector(0)
 
+      # same reading of the duration buckets, so the p95 of a first order alone shows too
       - record: market:orders_latency_ms:p95_1m
         expr: |
           1000 * histogram_quantile(0.95, sum by (le) (
-            rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])))
+              (rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                + (min_over_time(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                    unless http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"} offset 1m) / 60)
+            or rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+            or (min_over_time(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                  unless http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"} offset 1m) / 60
+          ))
 
       # every read of every service (lists, details, dashboard, stock), the stream excepted
       - record: market:reads_latency_ms:p95_1m
