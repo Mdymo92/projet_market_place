@@ -123,7 +123,12 @@ $LOG = Login 'logistics@market.local' $E.SEED_LOGISTICS_PASSWORD
 $wh = Http GET "$GW/v1/warehouses" $LOG
 Check 'GET /v1/warehouses as logistics -> 200' $wh.code 200
 Add-Content -Path $Report -Value $wh.body -Encoding UTF8
-Check 'warehouses near saturation (fill > 90%)' ((JList $wh.body | Where-Object { $_.status -eq 'near_saturation' } | ForEach-Object { $_.name }) -join ',') 'Marseille Vitrolles'
+# which warehouses are above 90 % in PostgreSQL now: Marseille (93 %) on a fresh stack, but every load test sells
+# hundreds of units, so on a used stack it can drop under 90 % and then none is near saturation
+function FullWarehouses { Psql "SELECT coalesce(string_agg(name, ',' ORDER BY id), '') FROM (SELECT w.id, w.name FROM inventory.warehouses w JOIN inventory.stock s ON s.warehouse_id = w.id GROUP BY w.id HAVING sum(s.quantity) > 0.9 * w.capacity_units) f" }
+$full = FullWarehouses
+Log "warehouses above 90 % in PostgreSQL: '$full' (Marseille Vitrolles on a fresh stack)"
+Check 'warehouses near saturation (fill > 90%) = PostgreSQL' ((JList $wh.body | Where-Object { $_.status -eq 'near_saturation' } | ForEach-Object { $_.name }) -join ',') $full
 Check 'PUT /v1/inventory/1 as analyst -> 403 (stock:write)' (Http PUT "$GW/v1/inventory/1" $A '{"warehouse_id":1,"quantity":5}').code 403
 
 Log "`n### Catalog (GraphQL + MongoDB)"
@@ -301,7 +306,7 @@ $ls = @(JList (Http GET "$GW/v1/dashboard/low-stock" $LOG).body)
 $noName = @($ls | Where-Object { -not $_.product_name -or -not $_.warehouse })
 if ($noName) { Log ("low stock lines without a name: " + (($noName | ForEach-Object { "product $($_.product_id) in warehouse $($_.warehouse_id) ($($_.quantity))" }) -join ', ')) }
 Check 'low stock as logistics -> 200 with names' ($ls.Count -gt 0 -and $noName.Count -eq 0) $true
-Check 'warehouses: Marseille near saturation' ((JList (Http GET "$GW/v1/dashboard/warehouses" $LOG).body | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') 'Marseille Vitrolles'
+Check 'warehouses near saturation on the dashboard = PostgreSQL (Marseille on a fresh stack)' ((JList (Http GET "$GW/v1/dashboard/warehouses" $LOG).body | Where-Object { $_.near_saturation } | ForEach-Object { $_.warehouse }) -join ',') (FullWarehouses)
 Check 'services health as analyst -> 403' (Http GET "$GW/v1/dashboard/services-health" $A).code 403
 $CUS = Login 'client36@example.com' $E.SEED_CUSTOMER_PASSWORD
 $sim = Http GET "$GW/v1/dashboard/products/1/similar?limit=4" $CUS
@@ -494,6 +499,9 @@ $null = $load.Add((Integrity $since $hot $hotStock))
 $loadText = $load -join "`n"
 Log $loadText
 Log "load test took $([int]$sw.Elapsed.TotalSeconds) s"
+# k6 runs 60 s and the whole step about 2 min: far more means the machine or Docker Desktop was paused (sleep)
+# and every container stood still, Prometheus included: rerun with the PC kept awake
+if ($sw.Elapsed.TotalSeconds -gt 600) { Log 'WARNING: the load test took more than 10 minutes: the PC or Docker Desktop was most likely asleep during it; the k6 and Prometheus checks below do not mean anything then' }
 Check 'k6 thresholds met (p95, errors, sold out, gateway quota)' "k6 exit code: $k6rc" 'k6 exit code: 0'
 Check 'integrity after the load test: 0 violations' ([regex]::Match($loadText, 'integrity: \d+ violations').Value) 'integrity: 0 violations'
 # the same load seen live by Prometheus (tab 5 and Grafana): peaks of the last 5 minutes
