@@ -1,9 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-// fonts bundled by Vite, so the demo works without internet
-import '@fontsource/chakra-petch/500.css'
-import '@fontsource/chakra-petch/600.css'
-import '@fontsource/chakra-petch/700.css'
+// font bundled by Vite, so the demo works without internet (the system font takes over if it fails)
 import '@fontsource-variable/inter'
 import './styles.css'
 import App from './App.tsx'

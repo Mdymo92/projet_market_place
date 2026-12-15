@@ -15,7 +15,7 @@ Log in with a test account of `make seed` (passwords in `.env`): `admin@market.l
 
 ## Art direction (Clic & Frag)
 
-Dark "arena" theme by default: graphite background, acid green accent (`--accent`), cut corners like a game HUD, titles in Chakra Petch, text in Inter. Both fonts come from `@fontsource` and are bundled by Vite, so the demo works offline. The sun button in the top bar switches to a light theme (for a projector that washes out dark screens); only that choice is kept in `localStorage`. Every color is a CSS variable at the top of `src/styles.css`; the logo is `src/components/Logo.tsx`. Screenshots: `docs/design/`.
+Minimalist art direction (2026-12-15, replaces the dark "arena" one): dark graphite background by default (light as an option), lots of space, one sober typeface (Inter from `@fontsource`, bundled by Vite so the demo works offline, then the system font), rounded corners, soft shadows, one accent color (the brand green, `--accent`) and short transitions. The sun button in the top bar switches to a light theme; only that choice is kept in `localStorage`. Every color, radius and shadow is a CSS variable at the top of `src/styles.css`; the logo is `src/components/Logo.tsx`. Screenshots: `docs/design/minimaliste/` (the older arena ones stay in `docs/design/`).
 
 ## Rules
 
@@ -23,6 +23,10 @@ Dark "arena" theme by default: graphite background, acid green accent (`--accent
 - One client, `src/api.ts`, adds the JWT to every call. On 401 it tries the refresh token once, then sends back to login.
 - The token stays in memory (`src/lib/session.ts`), never in `localStorage`: a reload asks to log in again.
 - The UI hides what the role cannot do (`src/lib/rbac.ts`, a copy of the actions of `docs/rbac.md`); a 403 still shows a clear message.
+
+## Shop (visitors and customers)
+
+A visitor without an account, or a customer (role `customer` only), gets a shop instead of the tabs (`pages/Shop.tsx`, logic in `lib/shop.ts` and `lib/cart.ts`): a hero with the lightest wireless mouse, four collections (ultra-light, wireless, wired, under 50 €), the grid of the active mice with search and sort, a product sheet (`#produit-12`) with its specs and, once logged in, the "souris similaires" of the lake, a cart drawer (`#panier`) and "Mes commandes" (`#mes-commandes`) with a delivery tracker. Same APIs as the tabs: the public catalog (visitors go through Kong as `anonymous`), `POST /v1/orders` with an `Idempotency-Key` (the customer comes from the token; a refused payment keeps the cart), `GET /v1/orders` (a customer only reads their own). The cart keeps only product ids and quantities in `localStorage`, never a price or a token. Staff log in from "Se connecter" (`#connexion`) and get their tabs as before; "Créer un compte" (`#inscription`) calls `POST /v1/auth/register`. Screenshots: `docs/design/boutique/`.
 
 ## Tabs
 
@@ -65,11 +69,11 @@ Product pictures (`components/MousePicture.tsx`): the 198 seeded mice have a rea
 ```
 src/
   api.ts               the HTTP client (JWT, 401 -> refresh -> login, SSE over fetch)
-  App.tsx              login gate, tabs of the role, tab in the URL hash (#logistics)
+  App.tsx              shop for visitors and customers, tabs of the role for staff, page in the URL hash (#logistics, #panier)
   lib/                 types of the contracts, rbac, session, SSE parser, alert merge, formats, Saga stages, product form (+ *.test.ts)
   hooks/               useApi (GET + refresh every n s), useGraphql (catalog queries), useAlerts (history + live stream)
   components/          Panel (loading / error / 403 / empty), Kpi, BarChart, LineChart, AlertList, LowStockTable
-  pages/               Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Observability (tab 5), Access (tab 6)
+  pages/               Shop (visitors, customers), Login, Overview (tab 1), Orders (tab 2), Catalogue (tab 3), Logistics (tab 4), Observability (tab 5), Access (tab 6)
 ```
 
 Charts are plain SVG (no chart library): one series per bar chart, a legend and direct labels on the line chart, a tooltip on hover.
