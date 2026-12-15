@@ -1,6 +1,7 @@
 // Tab 2, Commandes: labels and the reading of an order's Saga trace (contracts/openapi/orders.yaml).
 // The orders service writes one line per step outcome in orders.saga_log; a step can have several lines
 // (stock service down -> "failed", then "ok" once the Saga is resumed).
+import { formatCents } from './format'
 import type { OrderDetail, OrderStatus, SagaStep, SagaStepName } from './types'
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -78,6 +79,36 @@ export function sagaGapsMs(order: Pick<OrderDetail, 'created_at' | 'saga'>): Map
     previous = t
   }
   return gaps
+}
+
+const SERVICE_FR: Record<string, string> = { stock: 'du stock', payment: 'de paiement', catalog: 'catalogue' }
+const REFUSAL_FR: Record<string, string> = { amount_above_limit: 'montant au-dessus de 200 €' }
+
+/**
+ * The detail of a Saga line in French. The orders service writes it in English (orders.saga_log, kept as is
+ * for the logs and old orders); `productName` gives the name of a product id when the catalog is loaded.
+ */
+export function sagaDetailText(detail: string | null | undefined, productName: (id: number) => string = (id) => `produit ${id}`): string {
+  if (!detail) return ''
+  let m: RegExpExecArray | null
+  if ((m = /^(\w+) service unavailable \((\w+)\), the Saga will be resumed$/.exec(detail)))
+    return `service ${SERVICE_FR[m[1]] ?? m[1]} indisponible (${m[2]}), la Saga reprendra automatiquement`
+  if (detail === 'stock committed, order paid') return 'stock confirmé, commande payée'
+  if (detail === 'reserved stock put back') return 'stock réservé remis en rayon'
+  if ((m = /^payment (\d+): (\d+) cents$/.exec(detail))) return `paiement n° ${m[1]} : ${formatCents(Number(m[2]))}`
+  if ((m = /^payment (\d+) refused: (.*)$/.exec(detail))) return `paiement n° ${m[1]} refusé : ${REFUSAL_FR[m[2]] ?? m[2]}`
+  if ((m = /^not enough stock for product (\d+): asked (\d+), available (\d+)$/.exec(detail)))
+    return `stock insuffisant pour ${productName(Number(m[1]))} : ${m[2]} demandé(s), ${m[3]} disponible(s)`
+  if (detail === 'not enough stock') return 'stock insuffisant'
+  // "2 x product 42 in warehouse 3, 1 x product 7 in warehouse 1 (already reserved, replayed)"
+  const replayed = detail.endsWith(' (already reserved, replayed)')
+  const lines = (replayed ? detail.slice(0, -' (already reserved, replayed)'.length) : detail).split(', ')
+  const parsed = lines.map((l) => /^(\d+) x product (\d+) in warehouse (\d+)$/.exec(l))
+  if (parsed.every((p) => p !== null)) {
+    const text = parsed.map((p) => `${p![1]} × ${productName(Number(p![2]))} (entrepôt ${p![3]})`).join(', ')
+    return replayed ? `${text} (déjà réservé, rejoué)` : text
+  }
+  return detail
 }
 
 export function formatDuration(ms: number | null): string {

@@ -9,6 +9,7 @@ DEPENDENCY_UNAVAILABLE (stock, orders or auth service down during a create or a 
 
 import functools
 import inspect
+from datetime import UTC
 from pathlib import Path
 
 from ariadne import MutationType, ObjectType, QueryType, ScalarType, load_schema_from_path, make_executable_schema
@@ -42,6 +43,9 @@ datetime_scalar = ScalarType("DateTime")
 
 @datetime_scalar.serializer
 def _serialize_dt(value):
+    # pymongo gives back naive datetimes that are UTC: say so, or a browser reads them as local time
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
     return value.isoformat()
 
 

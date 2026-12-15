@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, ordersPath, sagaDurationMs, sagaGapsMs, sagaStages } from './orders'
+import { formatDuration, ordersPath, sagaDetailText, sagaDurationMs, sagaGapsMs, sagaStages } from './orders'
 import type { OrderStatus, SagaStep } from './types'
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 6, 12, 0, s)).toISOString()
@@ -68,5 +68,36 @@ describe('ordersPath', () => {
       '/v1/orders?limit=20&status=paid&customer_id=36&before=2026-12-06T10%3A00%3A00Z',
     )
     expect(ordersPath({ status: '', customerId: 'abc' }, 50)).toBe('/v1/orders?limit=50')
+  })
+})
+
+describe('Saga details in French', () => {
+  const name = (id: number) => (id === 42 ? 'Logitech G Pro X' : `Produit ${id}`)
+
+  it('translates each line the orders service writes', () => {
+    expect(sagaDetailText('stock committed, order paid')).toBe('stock confirmé, commande payée')
+    expect(sagaDetailText('reserved stock put back')).toBe('stock réservé remis en rayon')
+    expect(sagaDetailText('payment 812: 2999 cents')).toMatch(/^paiement n° 812 : 29,99\s€$/)
+    expect(sagaDetailText('payment 813 refused: amount_above_limit')).toBe('paiement n° 813 refusé : montant au-dessus de 200 €')
+    expect(sagaDetailText('stock service unavailable (ConnectError), the Saga will be resumed')).toBe(
+      'service du stock indisponible (ConnectError), la Saga reprendra automatiquement',
+    )
+    expect(sagaDetailText('not enough stock for product 42: asked 5, available 2', name)).toBe(
+      'stock insuffisant pour Logitech G Pro X : 5 demandé(s), 2 disponible(s)',
+    )
+  })
+
+  it('names the products of a reservation', () => {
+    expect(sagaDetailText('2 x product 42 in warehouse 3, 1 x product 7 in warehouse 1', name)).toBe(
+      '2 × Logitech G Pro X (entrepôt 3), 1 × Produit 7 (entrepôt 1)',
+    )
+    expect(sagaDetailText('1 x product 42 in warehouse 3 (already reserved, replayed)', name)).toBe(
+      '1 × Logitech G Pro X (entrepôt 3) (déjà réservé, rejoué)',
+    )
+  })
+
+  it('keeps a text it does not know', () => {
+    expect(sagaDetailText('something new')).toBe('something new')
+    expect(sagaDetailText(null)).toBe('')
   })
 })

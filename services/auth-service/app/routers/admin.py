@@ -1,6 +1,6 @@
 """/v1/admin: users and roles, admin only."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.routers.auth import get_auth_service
 from app.schemas.auth import RolesAssign, UserCreate, UserOut
@@ -22,6 +22,16 @@ def create_user(
     service: AuthService = Depends(get_auth_service),
 ):
     return service.create_user(body)
+
+
+@router.delete("/users/{user_id}", status_code=204)
+def delete_user(
+    user_id: int,
+    principal: Principal = Depends(require("users:write")),
+    service: AuthService = Depends(get_auth_service),
+):
+    service.delete_user(user_id, principal.subject)
+    return Response(status_code=204)
 
 
 @router.post("/roles", response_model=UserOut)

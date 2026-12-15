@@ -30,6 +30,10 @@ class UserRepository:
         self.session.flush()
         return user
 
+    def delete(self, user: User) -> None:
+        self.session.delete(user)
+        self.session.flush()
+
 
 class TokenRepository:
     def __init__(self, session: Session):

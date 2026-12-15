@@ -236,8 +236,13 @@ def low_stock_alerts(stock_events, threshold: int = LOW_STOCK_THRESHOLD):
         "low_stock",
         F.concat_ws(":", F.lit("low_stock"), "product_id", "warehouse_id", hour),
         F.when(F.col("quantity_after") <= 0, F.lit("critical")).otherwise(F.lit("warning")),
-        F.format_string(
-            "Produit %d : plus que %d en stock dans l'entrepôt %d", "product_id", "quantity_after", "warehouse_id"
+        F.when(
+            F.col("quantity_after") <= 0,
+            F.format_string("Produit %d : rupture de stock dans l'entrepôt %d", "product_id", "warehouse_id"),
+        ).otherwise(
+            F.format_string(
+                "Produit %d : plus que %d en stock dans l'entrepôt %d", "product_id", "quantity_after", "warehouse_id"
+            )
         ),
         F.col("occurred_at"),
         context=F.struct("product_id", "warehouse_id", "quantity_after"),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, parseMatrix, sameRoles, toggleRole, validateNewUser } from './access'
+import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, parseMatrix, sameRoles, toggleRole, validateNewUser, isTestAccount } from './access'
 import { ROLE_LABELS } from './rbac'
 // read as text by Vite: the copy in access.ts must stay the matrix of the docs
 import RBAC_MD from '../../../docs/rbac.md?raw'
@@ -46,5 +46,13 @@ describe('user form', () => {
     expect(toggleRole(['analyst', 'logistics'], 'analyst')).toEqual(['logistics'])
     expect(sameRoles(['analyst', 'logistics'], ['logistics', 'analyst'])).toBe(true)
     expect(sameRoles(['analyst'], ['analyst', 'admin'])).toBe(false)
+  })
+})
+
+describe('test accounts', () => {
+  it('spots the accounts of the smoke tests only', () => {
+    expect(isTestAccount('smoke-1765793000@example.com')).toBe(true)
+    expect(isTestAccount('client36@example.com')).toBe(false)
+    expect(isTestAccount('smoke-1@market.local')).toBe(false)
   })
 })
