@@ -1,4 +1,4 @@
-// Dark "arena" theme by default, a light one for a projector that washes out dark screens.
+// Light theme by default (minimalist art direction), a dark one as an option.
 // Only the choice of theme is kept in localStorage (never the token, see session.ts).
 import { useSyncExternalStore } from 'react'
 
@@ -6,9 +6,9 @@ export type Theme = 'dark' | 'light'
 const KEY = 'clic-frag-theme'
 const listeners = new Set<() => void>()
 
-/** The saved theme, dark when nothing valid was saved. */
+/** The saved theme, light when nothing valid was saved. */
 export function parseTheme(saved: string | null | undefined): Theme {
-  return saved === 'light' ? 'light' : 'dark'
+  return saved === 'dark' ? 'dark' : 'light'
 }
 
 export function otherTheme(theme: Theme): Theme {
@@ -19,7 +19,7 @@ function read(): Theme {
   try {
     return parseTheme(localStorage.getItem(KEY))
   } catch {
-    return 'dark'
+    return 'light'
   }
 }
 
