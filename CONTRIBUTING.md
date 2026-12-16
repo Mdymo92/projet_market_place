@@ -1,4 +1,4 @@
-# Market platform: conventions for humans and AI assistants
+# Market platform: conventions
 
 EFREI final project, two people: Ilyes (data track: lake, Kafka, Spark, dashboard API, tabs 1 and 4) and Philip (platform track: PostgreSQL, MongoDB, services, Kong, tabs 2 and 3).
 
@@ -61,16 +61,8 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 
 `README.md` (table "Status") says what is done; the team tracker is the shared sheet "Market : suivi des étapes".
 
-## Working with AI
-
-- One small task per request (one route, one job, one test file), then run the tests and commit.
-- Generate code from the contracts, never the other way round.
-- AI-written tests must fail when the code is broken on purpose.
-- Before merging, the author must be able to explain every block to the jury.
-- Log notable generations in `docs/ai-usage.md` (what was generated, what we changed).
-
 ## Git
 
 - Branches from `develop`, PR into `develop`, reviewed by the other person. `main` = what we present.
 - Commit messages in English, imperative: `Add stock reservation endpoint`.
-- Commits are authored by the person (Ilyes: GitHub `Mdymo92`), without an AI co-author line.
+- Commits are authored by the person (Ilyes: GitHub `Mdymo92`).

@@ -1,6 +1,6 @@
 -- Integrity after a load test: every rule below must give 0 violations.
 --
--- Run as the PostgreSQL admin (a test tool reads the three schemas; the services never do, see CLAUDE.md):
+-- Run as the PostgreSQL admin (a test tool reads the three schemas; the services never do, see CONTRIBUTING.md):
 --   psql -v since=<last order id before the test> -v hot=<hot product> -v hot_initial=<its stock before>
 --        -f ci/load/integrity.sql
 -- Only the orders placed by the test (id > :since) are checked; the seed orders have no Saga.
