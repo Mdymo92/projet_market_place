@@ -11,10 +11,10 @@ Data and e-commerce platform for Market (EFREI final project, Ilyes and Philip):
 Requirements: Docker Desktop with about 10 GB of RAM for the full stack, `make`.
 
 ```bash
-make env       # creates .env from .env.example: change the passwords
-make up        # everything (core + data + obs); make up-core for a lighter start
-make seed      # one test user per role
+make up-all    # first run: creates .env from .env.example (change the passwords), starts everything
+               # (core + data + obs + ui), waits for the auth service, then one test user per role
 make ps
+make lake      # fills the lake: KPIs of tabs 1 and 4
 ```
 
 | What | URL |
