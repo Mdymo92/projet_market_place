@@ -24,7 +24,7 @@ Delivery level: at-least-once with deduplication, or exactly-once end to end.
 - Spark Structured Streaming, checkpoints on MinIO.
 - **Exactly-once into the lake**: Kafka offsets are stored in the checkpoint and the Delta sink commits each micro-batch once (idempotent on batch id).
 - **At-least-once for alerts** written to the `alerts` topic, with a deterministic `alert_id`; the dashboard drops duplicates.
-- Sliding one-minute windows with a two-minute watermark for KPIs; 30-minute session windows for abandoned carts; Kafka partitioned by `warehouse_id` for stock and shipments.
+- Tumbling one-minute windows on event time with a two-minute watermark for KPIs (update mode: the open minute is refreshed every 10 s); session windows with a 2-minute gap for abandoned carts (30 minutes in the brief, shortened so the alert shows within a demo: `SESSION_GAP` in `streaming_alerts.py`); Kafka partitioned by `warehouse_id` for stock and shipments.
 - No streaming for the catalog team (plain API) and micro-batches of 30 s to 1 min for analysts (see `docs/architecture/justification.md`, section 5).
 
 ## Consequences

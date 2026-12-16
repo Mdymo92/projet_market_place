@@ -26,13 +26,13 @@ Delta Lake on MinIO (S3 API), four buckets:
 - **curated**: joined business tables;
 - **consumption**: aggregates for the dashboard.
 
-A row moves to the next zone only after the checks of that zone pass. Each job updates `lake/catalog.yaml` (source, owner, zone, last update).
+A row moves to the next zone only after the checks of that zone pass. Each table written by a job has a sheet in the data catalog `data/lake/catalogue/` (source, job, partition, columns, checks, personal data, readers); `ci/tests/test_data_catalog.py` fails when a job writes a table without one.
 
 ## Consequences
 
 - Delta + Spark checkpoint gives exactly-once writes into the lake (see ADR-006).
 - Time travel is shown in the demo (`VERSION AS OF`).
-- Streaming creates many small files: a compaction job (`OPTIMIZE`) runs on curated and consumption.
+- Streaming creates many small files. `consumption/alerts` is compacted (`OPTIMIZE`) by the streaming job at start and every 100 appends (its ~1,500 small files made each micro-batch last 40-85 s). Curated and consumption are rewritten whole by each batch run, so they stay compact. Raw is not compacted yet: a daily `OPTIMIZE` is the next step, and the Grafana panel of Delta file counts shows when it is needed.
 - Plan B: Iceberg, if a shared catalog with another engine becomes necessary.
 
 ## Update 2026-11-30: MinIO images
