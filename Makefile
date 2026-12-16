@@ -1,35 +1,24 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore
+.PHONY: help env up up-all up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
-
-env: ## Create .env from the example (first run only)
-	@test -f .env || (cp .env.example .env && echo ".env created: change the passwords")
 
 up: env ## Start everything (core + data + obs)
 	$(COMPOSE) $(ALL) up -d --build
 	@echo "App http://localhost:5173 | Gateway http://localhost:8000 | Kafka UI :8080 | MinIO :9001 | Grafana :3000 | Jaeger :16686"
 
-up-core: env ## Start databases, Kafka, gateway and services only
-	$(COMPOSE) up -d --build
-
 down: ## Stop all containers (keeps data)
 	$(COMPOSE) $(ALL) down
 
-clean: ## Stop and delete all data volumes
-	$(COMPOSE) $(ALL) down -v
-
-ps: ## Container status
-	$(COMPOSE) $(ALL) ps
-
-logs: ## Follow logs (make logs s=orders)
-	$(COMPOSE) $(ALL) logs -f $(s)
-
-seed: ## Create the test users again (auth-service already does it at every start; idempotent)
+seed: ## Create one test user per role
 	$(COMPOSE) exec auth-service python -m app.seed_users
+
+up-all: up ## First run: start everything, wait for the auth service, then create the test users
+	$(COMPOSE) up -d --wait auth-service
+	$(MAKE) seed
 
 catalog: ## Rebuild the gaming mouse catalog and seed data from data/sources
 	python scripts/import_mice.py
@@ -67,12 +56,6 @@ test: ## All tests: each service, then the cross-service checks (no Docker neede
 smoke: ## Start the whole platform and run the end-to-end checks (ci/smoke-test.sh)
 	bash ci/smoke-test.sh
 
-lint: ## Lint Python code
-	ruff check .
-
-fmt: ## Format Python code
-	ruff format .
-
 ui: ## Run the web app in dev mode on :5173 (needs Node 22 and the stack up)
 	cd ui && npm install && npm run dev
 
@@ -84,3 +67,29 @@ backup: ## Dump PostgreSQL and MongoDB into ./backups
 
 restore: ## Restore the latest dumps from ./backups
 	./scripts/restore.sh
+
+# ---------------------------------------------------------------------------
+# Convenience commands: shortcuts for a docker compose or ruff command.
+# Not needed to run the project; the commands above do the real work.
+# ---------------------------------------------------------------------------
+
+env: ## Create .env from the example (first run only)
+	@test -f .env || (cp .env.example .env && echo ".env created: change the passwords")
+
+up-core: env ## Start databases, Kafka, gateway and services only
+	$(COMPOSE) up -d --build
+
+clean: ## Stop and delete all data volumes
+	$(COMPOSE) $(ALL) down -v
+
+ps: ## Container status
+	$(COMPOSE) $(ALL) ps
+
+logs: ## Follow logs (make logs s=orders)
+	$(COMPOSE) $(ALL) logs -f $(s)
+
+lint: ## Lint Python code
+	ruff check .
+
+fmt: ## Format Python code
+	ruff format .

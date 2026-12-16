@@ -8,7 +8,7 @@ Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce
 - **Boutique :** des souris gamer. 198 produits avec un prix, importés d'une fiche technique communautaire (`data/sources/`).
 - **Équipe :** Ilyes (volet data : lake, Kafka, Spark, Dashboard API, onglets 1 et 4) et Philip (volet plateforme : PostgreSQL, MongoDB, services, Kong, onglets 2 et 3).
 - **Rendu :** 18 décembre 2026.
-- **Démarrage :** `make up` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CLAUDE.md`.
+- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CLAUDE.md`.
 
 ## 2. Ce qui est fait
 
@@ -65,7 +65,7 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 - Onglet 1 Vue d'ensemble : KPI du jour, commandes par heure, chiffre d'affaires sur 7 jours, top produits, KPI par minute, stock bas et alertes en direct.
 - Onglet 4 Logistique : remplissage des entrepôts, stock bas, alertes entrepôt et stock en direct.
 - Onglets 2, 3 et 5 : emplacements vides, affichés aux bons rôles.
-- Testé avec une fausse passerelle et 24 tests unitaires, **pas encore sur la vraie plateforme** : à vérifier avec `make up`, `make seed`, `make lake`, puis `make black-friday`.
+- Testé avec une fausse passerelle et 24 tests unitaires, **pas encore sur la vraie plateforme** : à vérifier avec `make up-all`, `make lake`, puis `make black-friday`.
 
 ### Dossier (en revue, PR #9)
 
