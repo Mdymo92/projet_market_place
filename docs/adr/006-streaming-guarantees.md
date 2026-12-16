@@ -1,6 +1,6 @@
 # ADR-006: Spark Structured Streaming with exactly-once into Delta, and where we do not stream
 
-- Status: proposed
+- Status: accepted (2026-12-16)
 - Date: 2026-11-13
 - Owner: Ilyes
 - Volet: 4 (Real time)

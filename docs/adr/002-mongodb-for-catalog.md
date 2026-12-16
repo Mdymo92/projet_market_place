@@ -1,12 +1,12 @@
 # ADR-002: MongoDB for the product catalog
 
-- Status: proposed (draft, to complete)
+- Status: accepted (2026-12-16)
 - Date: 2026-11-13
 - Owner: Philip
 
 ## Context
 
-Products have different fields per category (shoe sizes, headphone battery life, cable length). The catalog is read far more than written, and the tab Catalogue needs search by name and category.
+The shop sells 198 gaming mice, and each one has its own technical sheet: weight, DPI, polling rate, sensor, connection, battery life for wireless mice, cable type for wired ones. These fields differ from one mouse to the next and new ones appear with new products. The catalog is read far more than written, and the tab Catalogue needs search by name and category.
 
 ## Options considered
 
