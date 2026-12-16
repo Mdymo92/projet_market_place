@@ -15,6 +15,11 @@ export function formatInt(value: number | null | undefined): string {
   return value == null ? '–' : integer.format(value)
 }
 
+/** A weight in grams with a decimal comma: 121.6 -> "121,6 g". */
+export function formatGrams(grams: number | null | undefined): string {
+  return grams == null ? '–' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(grams)} g`
+}
+
 export function formatRate(rate: number | null | undefined): string {
   return rate == null ? '–' : percent.format(rate)
 }

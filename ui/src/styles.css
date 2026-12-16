@@ -1539,6 +1539,10 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--hairline);
 }
+/* light theme: the photos have white backgrounds, a mostly opaque bar keeps the menu readable over them */
+:root[data-theme='light'] .shop-header {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
 .shop-header button.shop-brand,
 .shop-header button.shop-nav-link,
 .shop-header button.shop-cart-button {

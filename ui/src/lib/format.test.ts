@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCents, formatDateTime, formatDayTime, formatTimeMs, todayInParis } from './format'
+import { formatCents, formatDateTime, formatDayTime, formatGrams, formatTimeMs, todayInParis } from './format'
 
 describe('format', () => {
   it('turns integer cents into euros', () => {
@@ -28,5 +28,14 @@ describe('dates without an offset', () => {
 
   it('gives an alert its day and time', () => {
     expect(formatDayTime('2026-12-15T09:03:00Z')).toBe('15/12 10:03')
+  })
+})
+
+describe('formatGrams', () => {
+  it('uses a decimal comma and no useless decimals', () => {
+    expect(formatGrams(121.6)).toBe('121,6 g')
+    expect(formatGrams(93.5)).toBe('93,5 g')
+    expect(formatGrams(76)).toBe('76 g')
+    expect(formatGrams(null)).toBe('–')
   })
 })

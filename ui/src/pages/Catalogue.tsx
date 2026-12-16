@@ -24,7 +24,7 @@ import {
   type FormErrors,
   type ProductForm,
 } from '../lib/catalog'
-import { formatCents, formatDateTime, formatInt } from '../lib/format'
+import { formatCents, formatDateTime, formatGrams, formatInt } from '../lib/format'
 import { frenchMessage } from '../lib/errors'
 import { can } from '../lib/rbac'
 import { matchPercent, scoreBreakdown, similarPath, topReasons } from '../lib/similar'
@@ -199,7 +199,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
                         {p.status === 'inactive' && <span className="badge badge-neutral">Archivé</span>}
                       </td>
                       <td className="muted">{specs.brand ?? '–'}</td>
-                      <td className="num">{specs.weightG != null ? `${specs.weightG} g` : '–'}</td>
+                      <td className="num">{formatGrams(specs.weightG)}</td>
                       <td className="num">{formatInt(specs.dpiMax)}</td>
                       <td className="num">{formatCents(p.priceCents)}</td>
                       <td className={`num ${p.stock === 0 ? 'text-critical' : ''}`}>{formatInt(p.stock)}</td>
@@ -262,7 +262,7 @@ function ProductTile({ product, selected, onSelect }: { product: Product; select
   const specs = specsOf(product)
   const archived = product.status === 'inactive'
   const keySpecs = [
-    specs.weightG != null ? `${specs.weightG} g` : null,
+    specs.weightG != null ? formatGrams(specs.weightG) : null,
     specs.dpiMax != null ? `${formatInt(specs.dpiMax)} DPI` : null,
     specs.pollingHz != null ? `${formatInt(specs.pollingHz)} Hz` : null,
   ].filter(Boolean)
@@ -379,7 +379,7 @@ function ProductCard({
       {product.description && <p className="sheet-desc">{product.description}</p>}
       {(specs.weightG != null || specs.dpiMax != null || specs.pollingHz != null) && (
         <div className="gauges">
-          <Gauge label="Poids" value={specs.weightG != null ? `${specs.weightG} g` : '–'} ratio={gauge(specs.weightG, 40, 140, true)} hint="plus la barre est longue, plus elle est légère" />
+          <Gauge label="Poids" value={formatGrams(specs.weightG)} ratio={gauge(specs.weightG, 40, 140, true)} hint="plus la barre est longue, plus elle est légère" />
           <Gauge label="DPI max" value={formatInt(specs.dpiMax)} ratio={gauge(specs.dpiMax, 0, 36000)} hint="jusqu'à 36 000" />
           <Gauge label="Polling" value={specs.pollingHz != null ? `${formatInt(specs.pollingHz)} Hz` : '–'} ratio={gauge(specs.pollingHz, 0, 8000)} hint="jusqu'à 8 000 Hz" />
         </div>
