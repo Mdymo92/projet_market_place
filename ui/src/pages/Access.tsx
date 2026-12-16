@@ -6,6 +6,7 @@ import { ErrorText, Panel } from '../components/Panel'
 import { useApi } from '../hooks/useApi'
 import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, isTestAccount, sameRoles, toggleRole, validateNewUser, type NewUser } from '../lib/access'
 import { ROLE_LABELS } from '../lib/rbac'
+import { frenchMessage } from '../lib/errors'
 import type { Role, User } from '../lib/types'
 
 const COLUMN_LABELS: Record<string, string> = { ...ROLE_LABELS, visitor: 'Visiteur' }
@@ -261,7 +262,7 @@ function NewUserForm({ onCreated }: { onCreated: () => void }) {
         <p className="notice notice-error" role="alert">
           {result.error.message.includes('already') || ('status' in result.error && result.error.status === 409)
             ? 'Cette adresse email a déjà un compte.'
-            : `Création impossible : ${result.error.message}`}
+            : `Création impossible : ${frenchMessage(result.error.message)}`}
         </p>
       )}
     </Panel>
