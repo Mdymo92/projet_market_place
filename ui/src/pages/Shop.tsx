@@ -10,7 +10,7 @@ import { MousePicture } from '../components/MousePicture'
 import { useApi, useQuery } from '../hooks/useApi'
 import { addLine, cartTotalCents, checkoutKey, forgetCheckoutKey, itemCount, MAX_QUANTITY, orderBody, setQuantity, updateCart, useCart } from '../lib/cart'
 import { allProducts, PRODUCTS_QUERY } from '../lib/catalog'
-import { formatCents, formatInt, parseIso, TZ } from '../lib/format'
+import { formatCents, formatGrams, formatInt, parseIso, TZ } from '../lib/format'
 import { navigate } from '../lib/hash'
 import { newIdempotencyKey, STATUS_LABELS, STATUS_TONE } from '../lib/orders'
 import { COLLECTIONS, heroProduct, shopProducts, SORTS, TRACK_STEPS, trackIndex, type Collection, type ShopRoute, type Sort } from '../lib/shop'
@@ -68,7 +68,7 @@ export function Shop({ session, route }: ShopProps) {
       <ShopFooter count={list.length} />
       {route.view === 'product' && <ProductSheet id={route.id} product={byId.get(route.id)} byId={byId} session={session} onAdd={add} />}
       {route.view === 'cart' && <CartDrawer session={session} byId={byId} />}
-      {toast && (
+      {toast && route.view !== 'cart' && (
         <div className="shop-toast" role="status">
           <span className="shop-toast-check" aria-hidden="true">
             ✓
@@ -296,7 +296,7 @@ function Hero({ product, count, onShop, onLight }: { product?: Product; count: n
           <span className="hero-caption">
             <span className="hero-caption-name">{product.name}</span>
             <span className="muted small">
-              {[specs.weightG != null ? `${specs.weightG} g` : null, specs.wireless ? 'sans fil' : null, `${formatCents(product.priceCents)}`].filter(Boolean).join(' · ')}
+              {[specs.weightG != null ? formatGrams(specs.weightG) : null, specs.wireless ? 'sans fil' : null, `${formatCents(product.priceCents)}`].filter(Boolean).join(' · ')}
             </span>
           </span>
         </button>
@@ -309,7 +309,7 @@ function ShopCard({ product, onAdd }: { product: Product; onAdd: () => void }) {
   const specs = specsOf(product)
   const level = stockLevel(product.stock)
   const open = () => navigate(`produit-${product.productId}`)
-  const facts = [specs.weightG != null ? `${specs.weightG} g` : null, specs.dpiMax != null ? `${formatInt(specs.dpiMax)} DPI` : null, specs.wireless == null ? null : specs.wireless ? 'Sans fil' : 'Filaire'].filter(Boolean)
+  const facts = [specs.weightG != null ? formatGrams(specs.weightG) : null, specs.dpiMax != null ? `${formatInt(specs.dpiMax)} DPI` : null, specs.wireless == null ? null : specs.wireless ? 'Sans fil' : 'Filaire'].filter(Boolean)
   return (
     <article className="shop-card">
       <button className="shop-card-open" onClick={open} aria-label={`Voir ${product.name}`}>
@@ -375,7 +375,7 @@ function ProductSheet({ id, product, byId, session, onAdd }: { id: number; produ
   const rows: [string, string | null][] = [
     ['Capteur', specs.sensor],
     ['Sensibilité', specs.dpiMax != null ? `${formatInt(specs.dpiMax)} DPI` : null],
-    ['Poids', specs.weightG != null ? `${specs.weightG} g` : null],
+    ['Poids', specs.weightG != null ? formatGrams(specs.weightG) : null],
     ['Fréquence', specs.pollingHz != null ? `${formatInt(specs.pollingHz)} Hz` : null],
     ['Connexion', specs.wireless == null ? null : specs.wireless ? 'Sans fil' : 'Filaire'],
     ['Boutons', specs.buttons != null ? String(specs.buttons) : null],
