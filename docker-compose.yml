@@ -184,10 +184,25 @@ services:
   auth-service:
     <<: *service
     build: { context: ., dockerfile: services/auth-service/Dockerfile }
-    environment:
+    image: market-auth-service   # also used by auth-seed below
+    environment: &auth-env
       <<: *service-env
       OTEL_SERVICE_NAME: auth-service
       DATABASE_URL: postgresql+psycopg://auth_svc:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+  # one-shot: the test accounts (one per role, client36) and the service accounts, on every start, so
+  # `make up` alone gives a site you can log in to, even after `make clean`. Safe to run again: existing
+  # accounts are kept (app/seed_users.py). By hand: make seed, or docker compose up auth-seed
+  auth-seed:
+    image: market-auth-service
+    restart: "no"
+    env_file: .env
+    environment: *auth-env
+    command: ["python", "-m", "app.seed_users"]
+    depends_on:
+      auth-service:
+        condition: service_healthy   # healthy = its migrations are done (start.sh)
+    networks: [market]
 
   # orders-service runs twice (high availability): Kong spreads the calls over both instances and stops
   # sending to one that fails its health check (gateway/kong.yml.tmpl, upstream orders-upstream).

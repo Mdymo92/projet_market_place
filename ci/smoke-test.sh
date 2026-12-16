@@ -42,7 +42,9 @@ run "git" git log --oneline -1
 run "1. core: build and start (databases, Kafka, Kong, services)" docker compose up -d --build
 wait_for "Kong" 300 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' $GW/v1/orders) == 401 ]"
 wait_for "auth service" 180 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{\"email\":\"x@x.x\",\"password\":\"wrong-password\"}' $GW/v1/auth/login) == 401 ]"
-run "seed users" docker compose exec -T auth-service python -m app.seed_users
+# no separate seed step: docker compose up alone must give the test accounts (one-shot service auth-seed)
+check "test accounts made by docker compose up (auth-seed exit code)" "$(timeout 180 docker compose wait auth-seed 2>/dev/null | tail -1)" 0
+docker compose logs auth-seed >> "$REPORT" 2>&1
 
 log ""; log "### Security checks (volet 3)"
 check "GET /v1/orders without token -> 401 (Kong)" "$(code GET $GW/v1/orders)" 401

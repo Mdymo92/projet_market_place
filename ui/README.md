@@ -5,13 +5,13 @@ React + Vite + TypeScript, rebuilt from the maquette. The shell (login, tabs per
 ## Run
 
 ```bash
-make up && make seed     # the stack, with the ui profile: app on http://localhost:5173
+make up                  # the stack (test accounts included), with the ui profile: app on http://localhost:5173
 # or, while working on the code (Node 22):
 make ui                  # vite dev server on :5173, hot reload
 make ui-test             # lint, type check, unit tests, build (also the CI job "ui")
 ```
 
-Log in with a test account of `make seed` (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
+Log in with a test account (made by `make up`) (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
 
 ## Art direction (Clic & Frag)
 

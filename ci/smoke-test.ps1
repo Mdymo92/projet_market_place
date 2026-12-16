@@ -94,7 +94,9 @@ Run '1. core: build and start (databases, Kafka, Kong, services)' { docker compo
 WaitFor 'Kong' { (Http GET "$GW/v1/orders").code -eq 401 } 300 | Out-Null
 # Kong answers 502/503 while the auth service is still starting; a 401 on a bad login means auth answers
 WaitFor 'auth service' { (Http POST "$GW/v1/auth/login" @{} '{"email":"x@x.x","password":"wrong-password"}').code -eq 401 } 180 | Out-Null
-Run 'seed users' { docker compose exec -T auth-service python -m app.seed_users } | Out-Null
+# no separate seed step: docker compose up alone must give the test accounts (one-shot service auth-seed)
+Check 'test accounts made by docker compose up (auth-seed exit code)' ((docker compose wait auth-seed 2>$null) | Select-Object -Last 1) 0
+Run 'auth-seed logs' { docker compose logs auth-seed } | Out-Null
 
 Log "`n### Security checks (volet 3)"
 Check 'GET /v1/orders without token -> 401 (Kong)' (Http GET "$GW/v1/orders").code 401
