@@ -7,7 +7,7 @@
 #   t=70 s  starts it again
 # then checks that no order failed, that Kong sees both instances healthy, and the 11 integrity rules
 # (ci/load/integrity.sql: nothing lost, paid twice, left pending or oversold, one event per step).
-# Needs the stack up and the test users (make up, make seed). Run from the repo root: bash ci/load/failover.sh
+# Needs the stack up and the test users (make up). Run from the repo root: bash ci/load/failover.sh
 # Settings (environment): RATE (orders/s, 5), READ_RATE (2), ORDERS_P95_MS (3000, retries included).
 # Exit code: 1 if an order failed, an instance did not come back, or an integrity rule fails.
 set -uo pipefail

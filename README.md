@@ -12,8 +12,7 @@ Requirements: Docker Desktop with about 10 GB of RAM for the full stack, `make`.
 
 ```bash
 make env       # creates .env from .env.example: change the passwords
-make up        # everything (core + data + obs); make up-core for a lighter start
-make seed      # one test user per role
+make up        # everything (core + data + obs), test users included; make up-core for a lighter start
 make ps
 ```
 
