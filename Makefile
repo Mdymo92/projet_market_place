@@ -28,7 +28,7 @@ ps: ## Container status
 logs: ## Follow logs (make logs s=orders)
 	$(COMPOSE) $(ALL) logs -f $(s)
 
-seed: ## Create one test user per role
+seed: ## Create the test users again (auth-service already does it at every start; idempotent)
 	$(COMPOSE) exec auth-service python -m app.seed_users
 
 catalog: ## Rebuild the gaming mouse catalog and seed data from data/sources

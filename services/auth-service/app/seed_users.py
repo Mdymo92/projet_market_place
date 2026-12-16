@@ -1,7 +1,9 @@
 """One test user per role (customer client36@example.com = "Client 36" of the orders seed, 3 orders)
 + the service accounts of the orders and catalog services. Passwords and API keys come from .env.
 
-Run with: make seed   (docker compose exec auth-service python -m app.seed_users)
+Runs at every container start (start.sh -> app/seed.py), so `make up` alone gives working accounts, also
+right after `make clean`. Idempotent: an existing user is kept as it is (its password is not reset).
+By hand: make seed   (docker compose exec auth-service python -m app.seed_users)
 """
 
 import os
@@ -30,6 +32,9 @@ def main() -> None:
         for email, env_var, roles, name in USERS:
             if users.by_email(email):
                 print(f"exists  {email}")
+                continue
+            if not os.environ.get(env_var):  # an older .env: say what to add instead of stopping the service
+                print(f"skipped {email}: add {env_var} to .env (see .env.example)")
                 continue
             users.create(email, hash_password(os.environ[env_var]), roles, name=name)
             print(f"created {email} {roles}")
