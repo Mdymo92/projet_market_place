@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ApiError, login, register } from '../api'
 import { LogoMark } from '../components/Logo'
 import { navigate } from '../lib/hash'
+import { frenchMessage } from '../lib/errors'
 
 interface LoginProps {
   /** register: customer sign-up (POST /v1/auth/register); staff accounts are made by an admin (tab 6) */
@@ -30,7 +31,7 @@ export function Login({ mode = 'login', fromShop = false }: LoginProps) {
       else if (err instanceof ApiError && err.status === 409) setError('Un compte existe déjà avec cet email.')
       else if (err instanceof ApiError && err.status === 422) setError('Vérifiez les champs : mot de passe de 12 caractères au moins.')
       else if (err instanceof ApiError && err.status === 429) setError('Trop de tentatives, réessayez dans une minute.')
-      else if (err instanceof ApiError) setError(`Erreur ${err.status} : ${err.message}`)
+      else if (err instanceof ApiError) setError(`Erreur ${err.status} : ${frenchMessage(err.message)}`)
       else setError('Passerelle injoignable (Kong, http://localhost:8000). La stack est-elle lancée (make up) ?')
     } finally {
       setBusy(false)
