@@ -5,7 +5,7 @@ React + Vite + TypeScript, rebuilt from the maquette. The shell (login, tabs per
 ## Run
 
 ```bash
-make up                  # the stack (test users included), with the ui profile: app on http://localhost:5173
+make up-all              # the stack, with the ui profile, and the test users: app on http://localhost:5173
 # or, while working on the code (Node 22):
 make ui                  # vite dev server on :5173, hot reload
 make ui-test             # lint, type check, unit tests, build (also the CI job "ui")
