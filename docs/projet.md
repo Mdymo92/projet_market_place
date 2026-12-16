@@ -8,7 +8,7 @@ Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce
 - **Boutique :** des souris gamer. 198 produits avec un prix, importés d'une fiche technique communautaire (`data/sources/`).
 - **Équipe :** Ilyes (volet data : lake, Kafka, Spark, Dashboard API, onglets 1 et 4) et Philip (volet plateforme : PostgreSQL, MongoDB, services, Kong, onglets 2 et 3).
 - **Rendu :** 18 décembre 2026.
-- **Démarrage :** `make up-all` (tout + comptes de test), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CLAUDE.md`.
+- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CLAUDE.md`.
 
 ## 2. Ce qui est fait
 

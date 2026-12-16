@@ -11,7 +11,7 @@ make ui                  # vite dev server on :5173, hot reload
 make ui-test             # lint, type check, unit tests, build (also the CI job "ui")
 ```
 
-Log in with a test account of `make seed` (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
+Log in with a test account (created by auth-service at start) (passwords in `.env`): `admin@market.local`, `analyst@market.local`, `logistics@market.local`, `catalog@market.local`, or the customer `client36@example.com`. `VITE_API_URL` changes the gateway (default `http://localhost:8000`).
 
 ## Art direction (Clic & Frag)
 
