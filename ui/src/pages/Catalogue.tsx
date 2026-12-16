@@ -25,6 +25,7 @@ import {
   type ProductForm,
 } from '../lib/catalog'
 import { formatCents, formatDateTime, formatInt } from '../lib/format'
+import { frenchMessage } from '../lib/errors'
 import { can } from '../lib/rbac'
 import { matchPercent, scoreBreakdown, similarPath, topReasons } from '../lib/similar'
 import { gauge, hueOf, isUltralight, specsOf, STOCK_LABELS, stockLevel } from '../lib/specs'
@@ -74,7 +75,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
         setNotice(undefined)
       } else setNotice(`Le produit n° ${productId} n'est plus en vente.`)
     } catch (err) {
-      setNotice(`Impossible d'ouvrir le produit n° ${productId} : ${(err as Error).message}`)
+      setNotice(`Impossible d'ouvrir le produit n° ${productId} : ${frenchMessage((err as Error).message)}`)
     }
   }
 

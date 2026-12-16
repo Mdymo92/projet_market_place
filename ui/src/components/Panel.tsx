@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ApiError, GraphqlError } from '../api'
+import { frenchCode, frenchMessage } from '../lib/errors'
 
 interface PanelProps {
   title: string
@@ -39,16 +40,16 @@ export function ErrorText({ error }: { error: Error }) {
   const code = error instanceof GraphqlError ? error.code : undefined
   const text =
     code === 'NOT_IMPLEMENTED'
-      ? `Pas encore disponible dans le service catalogue (${error.message}).`
+      ? `Pas encore disponible dans le service catalogue (${frenchMessage(error.message)}).`
       : code && status !== 403
-        ? `${code} : ${error.message}`
+        ? `${frenchCode(code)} : ${frenchMessage(error.message)}`
         : status === 403
       ? "Votre rôle ne permet pas de voir ces données."
       : status === 503
         ? 'Service momentanément indisponible, nouvel essai automatique.'
         : status === 0 || error.name === 'TypeError'
           ? 'Passerelle injoignable (Kong, http://localhost:8000).'
-          : `Erreur ${status} : ${error.message}`
+          : `Erreur ${status} : ${frenchMessage(error.message)}`
   return (
     <p className={`notice ${status === 403 ? 'notice-forbidden' : 'notice-error'}`} role="alert">
       {text}
