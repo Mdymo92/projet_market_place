@@ -91,3 +91,62 @@ export function useCart(): CartLine[] {
     getCart,
   )
 }
+
+// The Idempotency-Key of the order being placed is kept with the cart, not in the open drawer: a customer who
+// closes the cart after an error ("service momentanément indisponible") and orders again sends the same key, so
+// the orders service resumes the same order instead of creating (and later charging) a second one.
+const CHECKOUT_KEY = 'clic-frag-checkout-key'
+
+/** The cart's content as text, the same whatever the order of its lines. */
+export function cartSignature(lines: readonly CartLine[]): string {
+  return [...lines]
+    .sort((a, b) => a.productId - b.productId)
+    .map((l) => `${l.productId}x${l.quantity}`)
+    .join(',')
+}
+
+/**
+ * The key to send for this cart: the saved one if it was made for the same content, else a new one (a changed cart
+ * is a new order: the same key with another body would be refused with 409). Returns what to save.
+ */
+export function checkoutKeyFor(saved: string | null | undefined, lines: readonly CartLine[], makeKey: () => string): { key: string; save: string } {
+  const cart = cartSignature(lines)
+  try {
+    const value = JSON.parse(saved ?? '') as Record<string, unknown>
+    if (typeof value?.key === 'string' && value.key && value.cart === cart) return { key: value.key, save: saved as string }
+  } catch {
+    // nothing saved, or unreadable: new key
+  }
+  const key = makeKey()
+  return { key, save: JSON.stringify({ key, cart }) }
+}
+
+let memoryCheckoutKey: string | null = null
+
+/** The Idempotency-Key for ordering this cart now (kept until forgetCheckoutKey). */
+export function checkoutKey(lines: readonly CartLine[], makeKey: () => string): string {
+  let saved = memoryCheckoutKey
+  try {
+    saved = localStorage.getItem(CHECKOUT_KEY) ?? saved
+  } catch {
+    // private mode: the key lasts until the reload
+  }
+  const { key, save } = checkoutKeyFor(saved, lines, makeKey)
+  memoryCheckoutKey = save
+  try {
+    localStorage.setItem(CHECKOUT_KEY, save)
+  } catch {
+    // private mode
+  }
+  return key
+}
+
+/** The order got an answer (paid, pending or refused): the next order of this cart is a new one. */
+export function forgetCheckoutKey(): void {
+  memoryCheckoutKey = null
+  try {
+    localStorage.removeItem(CHECKOUT_KEY)
+  } catch {
+    // private mode
+  }
+}

@@ -1,6 +1,6 @@
 # ADR-001: PostgreSQL for orders, stock and payments
 
-- Status: proposed (draft, to complete)
+- Status: accepted (2026-12-16)
 - Date: 2026-11-13
 - Owner: Philip
 
@@ -25,4 +25,4 @@ PostgreSQL 16, one schema and one role per service (`orders`, `inventory`, `paym
 - CAP: we choose consistency over availability for money and stock (CP within one node). A stale stock value would sell what we do not have.
 - A service never reads another schema (checked in CI). Cross-service consistency goes through the Saga, not a distributed transaction.
 - The orders primary key is `(id, created_at)` because of partitioning; `order_items` and `idempotency_keys` carry `order_created_at`.
-- TODO: EXPLAIN before/after numbers (db/postgres/explain), backup/restore timing.
+- Query plans of the main reads are kept in `db/postgres/explain`; backup and restore go through `make backup` and `make restore`.

@@ -1,6 +1,6 @@
 # ADR-004: Delta Lake on MinIO, organised in four zones
 
-- Status: proposed
+- Status: accepted (2026-12-16)
 - Date: 2026-11-13
 - Owner: Ilyes
 - Volet: 2 (Data Lake & Lakehouse)
