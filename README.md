@@ -127,4 +127,4 @@ make smoke     # starts the whole platform and runs ci/smoke-test.sh (also run b
 - No secret in the repo: `.env` only (git-ignored).
 - Contract first: change `contracts/` before the code.
 - One PR per task, reviewed by the other person.
-- See `CLAUDE.md` for conventions and AI usage.
+- See `CONTRIBUTING.md` for the conventions.
