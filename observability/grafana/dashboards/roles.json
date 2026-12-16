@@ -640,7 +640,7 @@
       "type": "stat",
       "id": 14,
       "title": "Fraîcheur des chiffres temps réel",
-      "description": "Âge de la dernière minute calculée par Spark. Sujet : < 60 s.",
+      "description": "Âge de la dernière minute calculée par Spark. Une minute se remplit en 60 s et le job écrit toutes les 10 s : au-delà de 90 s, le flux est arrêté (même seuil que l'indicateur I6).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -674,12 +674,8 @@
                 "value": null
               },
               {
-                "color": "orange",
-                "value": 30
-              },
-              {
                 "color": "red",
-                "value": 60
+                "value": 90
               }
             ]
           },

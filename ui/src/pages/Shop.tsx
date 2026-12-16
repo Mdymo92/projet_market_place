@@ -8,7 +8,7 @@ import { ErrorText } from '../components/Panel'
 import { LogoMark, Logo } from '../components/Logo'
 import { MousePicture } from '../components/MousePicture'
 import { useApi, useQuery } from '../hooks/useApi'
-import { addLine, cartTotalCents, itemCount, MAX_QUANTITY, orderBody, setQuantity, updateCart, useCart } from '../lib/cart'
+import { addLine, cartTotalCents, checkoutKey, forgetCheckoutKey, itemCount, MAX_QUANTITY, orderBody, setQuantity, updateCart, useCart } from '../lib/cart'
 import { allProducts, PRODUCTS_QUERY } from '../lib/catalog'
 import { formatCents, formatInt, parseIso, TZ } from '../lib/format'
 import { navigate } from '../lib/hash'
@@ -473,7 +473,6 @@ function Stepper({ value, onChange, label }: { value: number; onChange: (n: numb
 
 function CartDrawer({ session, byId }: { session: Session | null; byId: Map<number, Product> }) {
   const lines = useCart()
-  const [key, setKey] = useState(newIdempotencyKey)
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<{ order?: Order; error?: Error }>()
   const total = cartTotalCents(lines, (id) => byId.get(id)?.priceCents)
@@ -482,9 +481,11 @@ function CartDrawer({ session, byId }: { session: Session | null; byId: Map<numb
     setSending(true)
     setResult(undefined)
     try {
+      // the same key as the last try of this cart, even if the drawer was closed in between
+      const key = checkoutKey(lines, newIdempotencyKey)
       const { data } = await postJson<Order>('/v1/orders', orderBody(lines), { 'Idempotency-Key': key })
       setResult({ order: data })
-      setKey(newIdempotencyKey())
+      forgetCheckoutKey()
       // a refused payment keeps the cart, so the customer can try again
       if (data.status !== 'payment_failed' && data.status !== 'cancelled') updateCart(() => [])
     } catch (err) {

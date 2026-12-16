@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addLine, cartTotalCents, itemCount, MAX_QUANTITY, orderBody, parseCart, setQuantity } from './cart'
+import { addLine, cartTotalCents, checkoutKey, checkoutKeyFor, forgetCheckoutKey, itemCount, MAX_QUANTITY, orderBody, parseCart, setQuantity } from './cart'
 
 describe('cart', () => {
   it('merges the same product and caps the quantity', () => {
@@ -35,5 +35,34 @@ describe('cart', () => {
     expect(parseCart('not json')).toEqual([])
     expect(parseCart('{"productId":1}')).toEqual([])
     expect(parseCart('[{"productId":1,"quantity":2},{"productId":"x","quantity":1},{"productId":1,"quantity":1},{"productId":3,"quantity":-4}]')).toEqual([{ productId: 1, quantity: 3 }])
+  })
+})
+
+describe('checkout Idempotency-Key', () => {
+  const lines = [
+    { productId: 3, quantity: 1 },
+    { productId: 12, quantity: 2 },
+  ]
+  let n = 0
+  const makeKey = () => `ui-key-${++n}`
+
+  it('keeps the key of the same cart, even with its lines in another order', () => {
+    const first = checkoutKeyFor(null, lines, makeKey)
+    const again = checkoutKeyFor(first.save, [...lines].reverse(), makeKey)
+    expect(again.key).toBe(first.key)
+  })
+
+  it('gives a new key when the cart changed or nothing readable was saved', () => {
+    const first = checkoutKeyFor(null, lines, makeKey)
+    expect(checkoutKeyFor(first.save, [lines[0]], makeKey).key).not.toBe(first.key)
+    expect(checkoutKeyFor('not json', lines, makeKey).key).not.toBe(first.key)
+  })
+
+  it('survives closing the cart until the order gets an answer', () => {
+    const first = checkoutKey(lines, makeKey)
+    expect(checkoutKey(lines, makeKey)).toBe(first) // drawer closed and opened again after an error
+    forgetCheckoutKey()
+    expect(checkoutKey(lines, makeKey)).not.toBe(first) // answered: the next order is a new one
+    forgetCheckoutKey()
   })
 })
