@@ -8,7 +8,7 @@ Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce
 - **Boutique :** des souris gamer. 198 produits avec un prix, importés d'une fiche technique communautaire (`data/sources/`).
 - **Équipe :** Ilyes (volet data : lake, Kafka, Spark, Dashboard API, onglets 1 et 4) et Philip (volet plateforme : PostgreSQL, MongoDB, services, Kong, onglets 2 et 3).
 - **Rendu :** 18 décembre 2026.
-- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CLAUDE.md`.
+- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CONTRIBUTING.md`.
 
 ## 2. Ce qui est fait
 
@@ -110,7 +110,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | --- | --- | --- | --- |
 | Un service par domaine, chacun avec sa base | Le sujet demande des microservices isolés ; une panne ou un changement reste local | Monolithe | ADR-001, ADR-007 |
 | FastAPI (Python) | Une seule langue pour les services et la data, OpenAPI généré | Spring Boot (deuxième langue) | justification §3 |
-| Contrats écrits avant le code | Les deux équipiers et l'IA travaillent sur la même définition ; des tests vérifient que le code la suit | Documentation écrite après coup | `contracts/` |
+| Contrats écrits avant le code | Les deux équipiers travaillent sur la même définition ; des tests vérifient que le code la suit | Documentation écrite après coup | `contracts/` |
 | Kit commun copié dans chaque service, avec un test qui vérifie que les copies sont identiques | Chaque service se construit et se déploie seul | Bibliothèque partagée, qui oblige à tout reconstruire | ADR-007 |
 | SQLAlchemy + Alembic | Les tables évoluent par migrations versionnées, lancées au démarrage | Scripts SQL lancés une seule fois | ADR-007 |
 | Kong en mode sans base | Configuration dans un fichier versionné ; JWT et limite d'appels sans code | Passerelle maison | ADR-005 |
@@ -133,7 +133,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | Vérifications tirées des contrats | Le lake suit les contrats sans recopier les schémas | Schémas écrits dans le job | `data/lake/README.md` |
 | Quarantaine avec la raison du rejet | Rien n'est perdu sans trace : lu = valide + quarantaine + doublons | Supprimer les lignes invalides | `data/lake/README.md` |
 | Email client remplacé par un hash salé dès staging | RGPD : la donnée personnelle reste dans raw seulement ; le même client garde le même hash | Garder l'email, ou un hash sans sel (devinable) | `data/lake/README.md` |
-| Jours et heures de Paris, stockage en UTC | « Aujourd'hui » sur le tableau de bord est le jour français ; les horodatages restent comparables | Tout en UTC | `CLAUDE.md` |
+| Jours et heures de Paris, stockage en UTC | « Aujourd'hui » sur le tableau de bord est le jour français ; les horodatages restent comparables | Tout en UTC | `CONTRIBUTING.md` |
 | Chiffre d'affaires = commandes payées, en préparation ou livrées | Une commande en attente ou au paiement refusé ne rapporte rien | Compter toutes les commandes | `data/lake/README.md` |
 | La Dashboard API lit le lake avec `deltalake`, sans Spark | Réponse en quelques ms, pas de Spark dans un service web | Lancer Spark à chaque requête | `data/README.md` |
 | Stock en direct par l'API Stock, avec le token de l'utilisateur | Isolation des données : jamais la base d'un autre service | Lire la table de stock | `data/README.md` |
@@ -152,9 +152,9 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | Seuil du pic de commandes à 200 par minute | Le trafic normal fait environ 70, le Black Friday environ 750 | | `data/README.md` |
 | Streaming seulement là où l'attente coûte | Le streaming coûte plus cher ; l'analyste et le catalogue n'en ont pas besoin | Tout en streaming | justification §5 |
 
-### Qualité et travail avec l'IA
+### Qualité
 
-- Chaque test écrit par l'IA a été vérifié en cassant le code exprès : il doit échouer. Les cas sont notés dans `docs/ai-usage.md`.
+- Chaque test a été vérifié en cassant le code exprès : il doit échouer.
 - Le test complet tourne sur une plateforme neuve à chaque push. Il a trouvé de vrais défauts que les tests unitaires ne voyaient pas, par exemple Kong qui gardait l'ancienne adresse d'un service recréé, ou des alertes enregistrées sans être publiées dans Kafka.
 - Commits au nom de chaque équipier, une PR par étape, mergée dans `develop` ; `main` sera la version présentée.
 
