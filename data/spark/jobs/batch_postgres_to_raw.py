@@ -1,12 +1,12 @@
-"""Spark batch: PostgreSQL business tables -> Delta tables in the lake raw zone (volet 2).
+"""Batch Spark : tables métier PostgreSQL -> tables Delta dans la zone raw du lake (volet 2).
 
-- reads with the read-only role analytics_reader (ADR-003): orders, inventory and payments, never auth
-- keeps every row and column as read (raw zone rule: nothing changed, nothing deleted)
-- append only: each run adds a full snapshot, tagged with its batch_id and extraction time,
-  partitioned by ingest_date. staging keeps the latest snapshot of the day.
-- writes one line per table in raw/postgres/_runs (rows read, duration): the data catalog reads it
+- lit avec le rôle en lecture seule analytics_reader (ADR-003) : orders, inventory et payments, jamais auth
+- garde chaque ligne et colonne telles que lues (règle de la zone raw : rien de modifié, rien de supprimé)
+- ajout seulement : chaque lancement ajoute un snapshot complet, marqué avec son batch_id et l'heure d'extraction,
+  partitionné par ingest_date. staging garde le dernier snapshot du jour.
+- écrit une ligne par table dans raw/postgres/_runs (lignes lues, durée) : le catalogue de données la lit
 
-Run: make lake-extract   (docker compose run of the spark-batch service)
+Lancement : make lake-extract   (docker compose run du service spark-batch)
 """
 
 import os
@@ -15,11 +15,11 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-# (schema, table): what the lake needs for the KPIs, the logistics tab and the Saga analysis.
-# Left out on purpose: orders.idempotency_keys (technical replay cache) and the whole auth schema.
+# (schéma, table) : ce dont le lake a besoin pour les KPI, l'onglet logistique et l'analyse du Saga.
+# Laissés de côté exprès : orders.idempotency_keys (cache technique de rejeu) et tout le schéma auth.
 TABLES = [
     ("orders", "customers"),
-    ("orders", "orders"),  # partitioned by month: reading the parent table reads every partition
+    ("orders", "orders"),  # partitionnée par mois : lire la table parente lit toutes les partitions
     ("orders", "order_items"),
     ("orders", "saga_log"),
     ("inventory", "warehouses"),
@@ -27,7 +27,7 @@ TABLES = [
     ("inventory", "reservations"),
     ("payments", "payments"),
 ]
-READABLE_SCHEMAS = {"orders", "inventory", "payments"}  # what analytics_reader is granted (01_schemas.sql)
+READABLE_SCHEMAS = {"orders", "inventory", "payments"}  # ce qui est accordé à analytics_reader (01_schemas.sql)
 RAW_ROOT = "s3a://raw/postgres"
 RUNS_PATH = f"{RAW_ROOT}/_runs"
 
@@ -37,7 +37,7 @@ def raw_path(schema: str, table: str) -> str:
 
 
 def jdbc_options(env: dict | None = None) -> dict:
-    """Connection of the read-only role. The password only comes from the environment (.env)."""
+    """Connexion du rôle en lecture seule. Le mot de passe vient seulement de l'environnement (.env)."""
     env = os.environ if env is None else env
     password = env.get("ANALYTICS_DB_PASSWORD")
     if not password:
@@ -50,7 +50,7 @@ def jdbc_options(env: dict | None = None) -> dict:
         "user": "analytics_reader",
         "password": password,
         "driver": "org.postgresql.Driver",
-        "fetchsize": "5000",  # stream rows instead of loading a whole table in the driver
+        "fetchsize": "5000",  # lire les lignes en flux au lieu de charger toute une table dans le driver
     }
 
 
@@ -67,7 +67,7 @@ def main() -> None:
 
     options = jdbc_options()
     batch_id = str(uuid.uuid4())
-    # timezone.utc: the Spark image runs Python 3.10 (UTC constant only from 3.11)
+    # timezone.utc : l'image Spark tourne sous Python 3.10 (constante UTC seulement à partir de 3.11)
     extracted_at = datetime.now(timezone.utc).replace(tzinfo=None)  # noqa: UP017 (stored as UTC)
     runs = []
     failed = []
@@ -83,12 +83,12 @@ def main() -> None:
                 .withColumn("ingest_date", F.to_date("_extracted_at"))
             )
             df.write.format("delta").mode("append").partitionBy("ingest_date").save(raw_path(schema, table))
-            # count what was written in this batch, from the lake itself
+            # compter ce qui a été écrit dans ce batch, depuis le lake lui-même
             rows = (
                 spark.read.format("delta").load(raw_path(schema, table)).where(F.col("_batch_id") == batch_id).count()
             )
             status = "ok"
-        except Exception as exc:  # one table failing must not hide the others: report it, exit 1 at the end
+        except Exception as exc:  # une table en échec ne doit pas cacher les autres : la signaler, sortir en 1 à la fin
             rows, status = 0, f"failed: {type(exc).__name__}: {str(exc)[:300]}"
             failed.append(f"{schema}.{table}")
         seconds = time.monotonic() - start

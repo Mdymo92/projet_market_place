@@ -1,8 +1,8 @@
 #!/bin/sh
-# Container start: migrate our schema, load demo data if empty, then serve.
+# Démarrage du conteneur : migrer notre schéma, charger les données de démo si vide, puis servir.
 set -e
 if [ -f alembic.ini ]; then alembic upgrade head; fi
 if [ -f app/seed.py ]; then python -m app.seed; fi
-# on docker stop (SIGTERM): stop accepting, finish the calls in progress (at most 8 s, before Docker's
-# SIGKILL at 10 s), then exit; Kong sends the next calls to the other instance
+# sur docker stop (SIGTERM) : ne plus accepter, finir les appels en cours (8 s au plus, avant le
+# SIGKILL de Docker à 10 s), puis sortir ; Kong envoie les appels suivants à l'autre instance
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 8

@@ -1,4 +1,4 @@
-"""The rights matrix matches the brief table "Qui a le droit d'appeler quoi", row by row."""
+"""La matrice des droits correspond au tableau du sujet "Qui a le droit d'appeler quoi", ligne par ligne."""
 
 import importlib.util
 

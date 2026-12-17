@@ -1,9 +1,10 @@
-"""Send the product_updated events waiting in the product documents to Kafka (topic product_updated).
+"""Envoie dans Kafka (topic product_updated) les événements product_updated qui attendent dans les documents produits.
 
-Same idea as the outbox relay of the SQL services (app/core/events.py), with MongoDB: the events are in
-the `outbox` array of each changed product (see app/repositories/product_repository.py). Kafka down: the
-catalog keeps answering, the events wait in the documents and leave when Kafka is back. At least once:
-a crash between the send and the pull sends an event again, consumers drop an event_id they know.
+Même idée que le relais outbox des services SQL (app/core/events.py), avec MongoDB : les événements sont dans
+le tableau `outbox` de chaque produit modifié (voir app/repositories/product_repository.py). Kafka tombé : le
+catalogue continue de répondre, les événements attendent dans les documents et partent quand Kafka revient. At least
+once :
+un crash entre l'envoi et le retrait renvoie un événement, les consommateurs écartent un event_id qu'ils connaissent.
 """
 
 import asyncio
@@ -19,7 +20,8 @@ TOPIC = "product_updated"
 
 
 def observe_delay(event: dict, acked: datetime) -> None:
-    """Time from the change (occurred_at) to Kafka's acknowledgement: how long other teams wait for a new price."""
+    """Temps entre le changement (occurred_at) et l'acquittement de Kafka : combien de temps les autres équipes
+    attendent un nouveau prix."""
     try:
         occurred = datetime.fromisoformat(event["occurred_at"])
     except (KeyError, TypeError, ValueError):
@@ -32,10 +34,10 @@ class MongoOutboxRelay:
         self.repository_factory = repository_factory
         self.bootstrap = bootstrap
         self.interval_s = interval_s
-        self.producer = producer  # tests give a fake one
+        self.producer = producer  # les tests en donnent un faux
 
     def _fetch(self) -> list[dict]:
-        # one query per round (an aggregate for the gauge as well cost a second one, twice a second)
+        # une requête par tour (un aggregate pour la jauge en coûtait une deuxième, deux fois par seconde)
         docs = self.repository_factory().pending_events()
         if OUTBOX_PENDING is not None:
             OUTBOX_PENDING.set(sum(len(d["outbox"]) for d in docs))
@@ -50,7 +52,7 @@ class MongoOutboxRelay:
         log.info("catalog outbox relay connected to kafka %s", self.bootstrap)
 
     async def publish_once(self) -> int:
-        """Send what is waiting; returns how many events were published."""
+        """Envoie ce qui attend ; renvoie le nombre d'événements publiés."""
         docs = await asyncio.to_thread(self._fetch)
         if not docs:
             return 0
@@ -58,9 +60,9 @@ class MongoOutboxRelay:
             await self._connect()
         sent = 0
         for doc in docs:
-            key = str(doc["product_id"]).encode()  # key = product_id: the events of a product stay in order
+            key = str(doc["product_id"]).encode()  # clé = product_id : les événements d'un produit restent dans l'ordre
             futures = [await self.producer.send(TOPIC, json.dumps(e).encode(), key=key) for e in doc["outbox"]]
-            await asyncio.gather(*futures)  # acknowledged by Kafka before they leave the document
+            await asyncio.gather(*futures)  # acquittés par Kafka avant de quitter le document
             acked = datetime.now(UTC)
             for e in doc["outbox"]:
                 observe_delay(e, acked)
@@ -76,7 +78,7 @@ class MongoOutboxRelay:
                     await asyncio.sleep(self.interval_s)
             except asyncio.CancelledError:
                 break
-            except Exception as exc:  # Kafka or MongoDB down: keep the events, retry later
+            except Exception as exc:  # Kafka ou MongoDB tombé : garder les événements, réessayer plus tard
                 log.warning("catalog outbox relay: %s: %s, retry in 5 s", type(exc).__name__, exc)
                 await self._close()
                 await asyncio.sleep(5)

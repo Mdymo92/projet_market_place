@@ -1,5 +1,5 @@
-// Tab 1, Vue d'ensemble: KPIs of the day (lake), orders per hour, KPIs per minute (streaming),
-// top products, and for the roles allowed (dashboard:ops) low stock and live alerts.
+// Onglet 1, Vue d'ensemble : KPI du jour (lake), commandes par heure, KPI par minute (streaming),
+// top produits, et pour les rôles autorisés (dashboard:ops) le stock bas et les alertes en direct.
 import { useState } from 'react'
 import { AlertCountLine, AlertList, StreamBadge } from '../components/AlertList'
 import { BarChart } from '../components/BarChart'
@@ -13,7 +13,7 @@ import { formatCents, formatDateTime, formatDay, formatHour, formatInt, formatRa
 import { can } from '../lib/rbac'
 import type { AlertType, HourPoint, LowStockLine, MinuteKpis, Role, Summary, TopProduct } from '../lib/types'
 
-// listed one by one; abandoned carts (a hundred a day) are counted on one line instead
+// listées une par une ; les paniers abandonnés (une centaine par jour) sont comptés sur une seule ligne à la place
 const LISTED_ALERTS: AlertType[] = ['order_spike', 'payment_failure', 'warehouse_saturation', 'low_stock']
 const COUNTED_ALERTS: AlertType[] = ['abandoned_cart']
 
@@ -141,7 +141,7 @@ export function Overview({ roles }: { roles: Role[] }) {
   )
 }
 
-/** Only mounted for admin, analyst and logistics: the API answers 403 to the others. */
+/** Monté seulement pour admin, analyst et logistics : l'API répond 403 aux autres. */
 function OpsPanels() {
   const lowStock = useApi<LowStockLine[]>('/v1/dashboard/low-stock?threshold=10', 30_000)
   const { alerts, status, error, liveIds, counts } = useAlerts(LISTED_ALERTS, 20, COUNTED_ALERTS)

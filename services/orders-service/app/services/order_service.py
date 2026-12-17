@@ -1,23 +1,26 @@
-"""Business logic of the orders service.
+"""Logique métier du service commandes.
 
-Who sees what (teacher's note on authentication):
-  - staff and service accounts (orders:read) see every order;
-  - a customer (orders:read_own) only sees their own orders, and orders for themself only.
-    The customer is found from the token (sub = auth user id), never from the request.
+Qui voit quoi (note de l'enseignant sur l'authentification) :
+  - le personnel et les comptes de service (orders:read) voient toutes les commandes ;
+  - un client (orders:read_own) ne voit que ses propres commandes, et ne commande que pour lui-même.
+    Le client est trouvé à partir du token (sub = id utilisateur auth), jamais à partir de la requête.
 
-Saga for POST /v1/orders, orchestrated here. Every step is written to orders.saga_log (GET /v1/orders/{id}),
-is a span of the trace in Jaeger, and every status change publishes an order event (outbox, topic orders):
-  0. same Idempotency-Key already used -> that order (200); if its Saga had stopped half way, it is resumed
-  1. catalog: current price of each product (unknown or inactive product -> 422, nothing written)
-  2. order (pending) + lines + key + order_created, in ONE transaction
-  3. stock: reserve                    (Idempotency-Key = f"{key}:reserve")   409 -> order cancelled, 409
-  4. payment: pay                      (Idempotency-Key = f"{key}:pay")
-       refused -> stock: release (compensation), status payment_failed
-  5. stock: commit, status paid
-A dependency down (timeout, circuit breaker open) after step 2 -> 503, and the order stays pending with the
-failed step in its trace. It is not lost: the same POST again, or the recovery task (recover_stuck_orders,
-every few seconds), resumes it. Every call is idempotent, so a resumed Saga never reserves or charges twice,
-and finish() only moves a pending order, so the final status and its event are written once.
+Saga de POST /v1/orders, orchestré ici. Chaque étape est écrite dans orders.saga_log (GET /v1/orders/{id}),
+est un span de la trace dans Jaeger, et chaque changement de statut publie un événement de commande (outbox, topic
+orders) :
+  0. même Idempotency-Key déjà utilisée -> cette commande (200) ; si son Saga s'était arrêté à mi-chemin, il est repris
+  1. catalogue : prix actuel de chaque produit (produit inconnu ou inactif -> 422, rien d'écrit)
+  2. commande (pending) + lignes + clé + order_created, en UNE transaction
+  3. stock : réserver                  (Idempotency-Key = f"{key}:reserve")   409 -> commande cancelled, 409
+  4. paiement : payer                  (Idempotency-Key = f"{key}:pay")
+       refusé -> stock : libérer (compensation), statut payment_failed
+  5. stock : confirmer, statut paid
+Une dépendance tombée (timeout, circuit breaker ouvert) après l'étape 2 -> 503, et la commande reste pending avec
+l'étape en échec dans sa trace. Elle n'est pas perdue : le même POST à nouveau, ou la tâche de reprise
+(recover_stuck_orders,
+toutes les quelques secondes), la reprend. Chaque appel est idempotent, donc un Saga repris ne réserve ni ne débite
+jamais deux fois,
+et finish() ne fait avancer qu'une commande pending, donc le statut final et son événement sont écrits une seule fois.
 """
 
 import logging
@@ -40,7 +43,7 @@ from app.schemas.order import OrderCreate, OrderDetail, OrderItemOut, OrderOut, 
 from app.security import Principal
 
 log = logging.getLogger("saga")
-DOWN = (CircuitOpen, RetryableStatus, httpx.HTTPError)  # what a dependency that is down or too slow raises
+DOWN = (CircuitOpen, RetryableStatus, httpx.HTTPError)  # ce que lève une dépendance tombée ou trop lente
 EVENT_OF_STATUS = {
     "pending": "order_created",
     "paid": "order_paid",
@@ -58,7 +61,7 @@ except ImportError:  # pragma: no cover - tracing is optional in unit tests
 
 @contextmanager
 def span(step: str, order_id: int):
-    """One span per Saga step, inside the trace of the request (the HTTP calls are child spans)."""
+    """Un span par étape du Saga, dans la trace de la requête (les appels HTTP sont des spans enfants)."""
     if tracer is None:
         yield
         return
@@ -68,8 +71,8 @@ def span(step: str, order_id: int):
 
 
 class SagaClients:
-    """The four dependencies of the Saga. One instance per process: the circuit breakers and the service
-    token must outlive a request (a breaker that forgets its failures never opens)."""
+    """Les quatre dépendances du Saga. Une instance par processus : les circuit breakers et le token de service
+    doivent survivre à une requête (un breaker qui oublie ses échecs ne s'ouvre jamais)."""
 
     def __init__(self, auth=None, catalog=None, stock=None, payment=None):
         self.auth = auth or AuthClient()
@@ -134,11 +137,11 @@ class OrderService:
         return principal.can("orders:read")
 
     async def customer_of(self, principal: Principal, create: bool = False) -> Customer | None:
-        """The customer row of a logged-in customer, linked on their first call.
+        """La ligne client d'un client connecté, reliée à son premier appel.
 
-        1. already linked: customers.user_id = sub
-        2. else ask the auth service who the caller is (their own token) and match on email
-        3. else create the row, only when they place an order (create=True)
+        1. déjà reliée : customers.user_id = sub
+        2. sinon demander au service auth qui est l'appelant (son propre token) et faire correspondre l'email
+        3. sinon créer la ligne, seulement quand il passe une commande (create=True)
         """
         user_id = int(principal.subject)
         customer = self.repository.customer_by_user_id(user_id)
@@ -169,10 +172,10 @@ class OrderService:
         if not self.sees_all(principal):
             customer = await self.customer_of(principal)
             if customer is None:
-                return []  # logged in but never ordered
-            customer_id = customer.id  # whatever was asked, a customer only gets their own orders
+                return []  # connecté mais n'a jamais commandé
+            customer_id = customer.id  # quoi qu'il ait demandé, un client n'obtient que ses propres commandes
         orders = [to_out(o) for o in self.repository.list_recent(status, customer_id, limit, before, product_id)]
-        self.repository.release_connection()  # before the answer is sent, see release_connection()
+        self.repository.release_connection()  # avant l'envoi de la réponse, voir release_connection()
         return orders
 
     async def get_order(self, principal: Principal, order_id: int) -> OrderDetail:
@@ -195,7 +198,7 @@ class OrderService:
     async def place_order(
         self, principal: Principal, order: OrderCreate, idempotency_key: str
     ) -> tuple[OrderOut, bool]:
-        """Returns (order, created). created=False: the key was already used (HTTP 200)."""
+        """Renvoie (commande, créée). créée=False : la clé était déjà utilisée (HTTP 200)."""
         if self.sees_all(principal):
             if order.customer_id is None:
                 raise InvalidRequest("customer_id is required")
@@ -208,10 +211,10 @@ class OrderService:
 
         existing = self.repository.find_by_idempotency_key(idempotency_key)
         if existing is None:
-            lines = await self.priced_lines(order)  # step 1, before anything is written
-            existing = self.repository.create_order(customer_id, lines, idempotency_key, order_event)  # step 2
+            lines = await self.priced_lines(order)  # étape 1, avant toute écriture
+            existing = self.repository.create_order(customer_id, lines, idempotency_key, order_event)  # étape 2
             created = existing is not None
-            if not created:  # same key sent twice at the same time: the other request created it
+            if not created:  # même clé envoyée deux fois en même temps : l'autre requête l'a créée
                 existing = self.repository.find_by_idempotency_key(idempotency_key)
         else:
             created = False
@@ -233,7 +236,7 @@ class OrderService:
             raise DependencyUnavailable("auth service unavailable, retry later") from exc
 
     async def priced_lines(self, order: OrderCreate) -> list[tuple[int, int, int]]:
-        """Step 1: the price comes from the catalog, never from the client."""
+        """Étape 1 : le prix vient du catalogue, jamais du client."""
         token = await self.service_token()
         quantities: dict[int, int] = {}
         for item in order.items:
@@ -253,21 +256,22 @@ class OrderService:
         detail = f"{service} service unavailable ({type(exc).__name__}), the Saga will be resumed"
         trace = self.repository.saga_of(order.id)
         if not trace or (trace[-1].step, trace[-1].outcome, trace[-1].detail) != (step, "failed", detail):
-            self.repository.log_step(order.id, step, "failed", detail)  # once per outage, not once per retry
+            # une fois par panne, pas une fois par nouvelle tentative
+            self.repository.log_step(order.id, step, "failed", detail)
         log.warning("saga order %s: %s", order.id, detail, extra={"order_id": order.id})
         return DependencyUnavailable(
             f"{service} service unavailable, order {reference(order)} kept pending, retry later"
         )
 
     async def run_saga(self, order: Order, key: str) -> Order:
-        """Steps 3 to 5. Safe to run again on the same order: every call is idempotent."""
+        """Étapes 3 à 5. Sans risque à relancer sur la même commande : chaque appel est idempotent."""
         items = [{"product_id": i.product_id, "quantity": i.quantity} for i in order.items]
         trace = {(s.step, s.outcome, s.detail) for s in self.repository.saga_of(order.id)}
-        done = {(step, outcome) for step, outcome, _ in trace}  # a resumed Saga skips what is already done
-        token = await self.service_token()  # also gives the database connection back before the calls
+        done = {(step, outcome) for step, outcome, _ in trace}  # un Saga repris saute ce qui est déjà fait
+        token = await self.service_token()  # rend aussi la connexion à la base avant les appels
 
         if ("reserve_stock", "ok") not in done:
-            with span("reserve_stock", order.id):  # step 3
+            with span("reserve_stock", order.id):  # étape 3
                 try:
                     resp = await self.clients.stock.reserve(order.id, items, f"{key}:reserve", token)
                     if resp.status_code != 409:
@@ -285,7 +289,7 @@ class OrderService:
             self.repository.log_step(order.id, "reserve_stock", "ok", lines + replay)
 
         if ("pay", "ok") not in done:
-            with span("pay", order.id):  # step 4
+            with span("pay", order.id):  # étape 4
                 try:
                     resp = await self.clients.payment.pay(order.id, order.total_cents, f"{key}:pay", token)
                     resp.raise_for_status()
@@ -306,7 +310,7 @@ class OrderService:
                 return order
             self.repository.log_step(order.id, "pay", "ok", f"payment {payment['id']}: {order.total_cents} cents")
 
-        with span("confirm", order.id):  # step 5
+        with span("confirm", order.id):  # étape 5
             try:
                 (await self.clients.stock.commit(order.id, token)).raise_for_status()
             except DOWN as exc:
@@ -316,7 +320,8 @@ class OrderService:
 
 
 async def recover_stuck_orders(repository: OrderRepository, clients: SagaClients, older_than_s: int) -> int:
-    """Resume the Sagas that stopped half way (status pending for more than older_than_s). Returns how many ended."""
+    """Reprend les Sagas arrêtés à mi-chemin (statut pending depuis plus de older_than_s). Renvoie le nombre de Sagas
+    terminés."""
     service = OrderService(repository, clients=clients)
     ended = 0
     for order, key in repository.stuck_orders(older_than_s):
@@ -324,7 +329,7 @@ async def recover_stuck_orders(repository: OrderRepository, clients: SagaClients
             await service.run_saga(order, key)
         except DependencyUnavailable as exc:
             log.info("saga recovery: order %s still waiting (%s)", order.id, exc.detail)
-            break  # the dependency is still down: try again at the next round
+            break  # la dépendance est toujours tombée : réessayer au prochain tour
         ended += order.status != "pending"
         log.info("saga recovery: order %s resumed, now %s", order.id, order.status, extra={"order_id": order.id})
     return ended

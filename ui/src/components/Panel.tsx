@@ -14,7 +14,7 @@ interface PanelProps {
   className?: string
 }
 
-/** A card with its title and the loading / error / 403 / empty states of the data inside. */
+/** Une carte avec son titre et les états chargement / erreur / 403 / vide des données qu'elle contient. */
 export function Panel({ title, subtitle, actions, error, loading, empty, emptyText, children, className }: PanelProps) {
   let body: ReactNode = children
   if (error && empty) body = <ErrorText error={error} />

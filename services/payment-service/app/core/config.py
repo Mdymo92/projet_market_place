@@ -1,4 +1,4 @@
-"""Settings of the payment service, read from environment variables."""
+"""Réglages du service paiement, lus dans les variables d'environnement."""
 
 from functools import lru_cache
 
@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     log_format: str = "json"
     otel_exporter_otlp_endpoint: str | None = None
     kafka_bootstrap: str = "kafka:9092"
-    max_amount_cents: int = 20_000  # brief: refused above 200 EUR
+    max_amount_cents: int = 20_000  # sujet : refusé au-dessus de 200 EUR
 
 
 @lru_cache

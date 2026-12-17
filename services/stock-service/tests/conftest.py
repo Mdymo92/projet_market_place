@@ -1,4 +1,5 @@
-"""Test setup for the stock-service: env vars, a token factory and an HTTP test client."""
+"""Préparation des tests de stock-service : variables d'environnement, une fabrique de tokens et un client HTTP de
+test."""
 
 import os
 import sys

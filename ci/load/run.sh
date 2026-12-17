@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Load test of the order Saga, then the integrity checks (docs/performance.md, section "Test de charge").
-# Needs the stack up and the test users (make up). Run from the repo root: bash ci/load/run.sh
-# Settings (environment): RATE (orders/s, 12), READ_RATE (15), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60),
-#   ORDERS_P95_MS (1000) and READS_P95_MS (500): latency budgets, wider in the smoke test (shared CI runner).
-# Exit code: 1 if a k6 threshold or an integrity rule fails.
+# Test de charge du Saga de commande, puis les contrôles d'intégrité (docs/performance.md, section "Test de charge").
+# Nécessite la stack démarrée et les utilisateurs de test (make up). À lancer depuis la racine du dépôt : bash ci/load/run.sh
+# Réglages (environnement) : RATE (commandes/s, 12), READ_RATE (15), DURATION (60s), HOT_PRODUCT (42), HOT_STOCK (60),
+#   ORDERS_P95_MS (1000) et READS_P95_MS (500) : budgets de latence, plus larges dans le smoke test (runner CI partagé).
+# Code de sortie : 1 si un seuil k6 ou une règle d'intégrité échoue.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 set -a; source .env; set +a
@@ -13,7 +13,7 @@ HOT=${HOT_PRODUCT:-42}; HOT_STOCK=${HOT_STOCK:-60}
 PSQL="docker compose exec -T postgres psql -U $POSTGRES_USER -d market"
 mkdir -p ci/load/results
 
-# 1. the hot product: few units, all in one warehouse, so buyers compete for the last ones
+# 1. le produit disputé : peu d'unités, toutes dans un seul entrepôt, pour que les acheteurs se disputent les dernières
 TOKEN=$(curl -s -H 'Content-Type: application/json' -d "{\"email\":\"logistics@market.local\",\"password\":\"$SEED_LOGISTICS_PASSWORD\"}" \
   $GW/v1/auth/login | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
 for w in 1 2 3; do
@@ -31,7 +31,7 @@ docker compose --profile load run --rm -e RATE="$RATE" -e READ_RATE="$READ_RATE"
 K6=$?
 echo "k6 exit code: $K6 (0 = every threshold met)"
 
-# 3. let the Sagas stopped by a timeout end (recovery task) and the outbox empty, then check
+# 3. laisser finir les Sagas arrêtés par un timeout (tâche de reprise) et l'outbox se vider, puis vérifier
 for _ in $(seq 40); do
   LEFT=$($PSQL -tAc "SELECT (SELECT count(*) FROM orders.orders WHERE id > $SINCE AND status = 'pending')
     + (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL)

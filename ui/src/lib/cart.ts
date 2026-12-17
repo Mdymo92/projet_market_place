@@ -1,5 +1,5 @@
-// Shop: the cart of a visitor or a customer. Only product ids and quantities are kept (in localStorage, never
-// a price or a token): prices come from the catalog when shown, and the orders service prices the order itself.
+// Boutique : le panier d'un visiteur ou d'un client. Seuls les ids produits et les quantités sont gardés (dans localStorage, jamais
+// un prix ni un token) : les prix viennent du catalogue à l'affichage, et le service commandes fixe lui-même le prix de la commande.
 import { useSyncExternalStore } from 'react'
 
 export interface CartLine {
@@ -7,13 +7,13 @@ export interface CartLine {
   quantity: number
 }
 
-/** The orders contract accepts at most 20 of one product in an order. */
+/** Le contrat des commandes accepte au plus 20 unités d'un même produit dans une commande. */
 export const MAX_QUANTITY = 20
 const KEY = 'clic-frag-cart'
 
 const clamp = (q: number) => Math.min(MAX_QUANTITY, Math.max(0, Math.floor(q)))
 
-/** Add `quantity` of a product (merged with a line already there, capped at MAX_QUANTITY). */
+/** Ajoute `quantity` d'un produit (fusionné avec une ligne déjà présente, plafonné à MAX_QUANTITY). */
 export function addLine(lines: readonly CartLine[], productId: number, quantity = 1): CartLine[] {
   const existing = lines.find((l) => l.productId === productId)
   if (existing) return setQuantity(lines, productId, existing.quantity + quantity)
@@ -21,7 +21,7 @@ export function addLine(lines: readonly CartLine[], productId: number, quantity 
   return q > 0 ? [...lines, { productId, quantity: q }] : [...lines]
 }
 
-/** Set the quantity of a line; 0 removes it. */
+/** Fixe la quantité d'une ligne ; 0 la retire. */
 export function setQuantity(lines: readonly CartLine[], productId: number, quantity: number): CartLine[] {
   const q = clamp(quantity)
   if (q === 0) return lines.filter((l) => l.productId !== productId)
@@ -32,17 +32,17 @@ export function itemCount(lines: readonly CartLine[]): number {
   return lines.reduce((sum, l) => sum + l.quantity, 0)
 }
 
-/** Total in integer cents from the catalog prices; a product missing from the catalog counts 0. */
+/** Total en centimes entiers à partir des prix du catalogue ; un produit absent du catalogue compte pour 0. */
 export function cartTotalCents(lines: readonly CartLine[], priceOf: (productId: number) => number | undefined): number {
   return lines.reduce((sum, l) => sum + (priceOf(l.productId) ?? 0) * l.quantity, 0)
 }
 
-/** The body of POST /v1/orders (the customer comes from the token). */
+/** Le corps de POST /v1/orders (le client vient du token). */
 export function orderBody(lines: readonly CartLine[]): { items: { product_id: number; quantity: number }[] } {
   return { items: lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })) }
 }
 
-/** A saved cart, read defensively: anything that is not a list of positive integers is dropped. */
+/** Un panier enregistré, lu avec prudence : tout ce qui n'est pas une liste d'entiers positifs est écarté. */
 export function parseCart(saved: string | null | undefined): CartLine[] {
   if (!saved) return []
   try {
@@ -77,7 +77,7 @@ export function updateCart(change: (lines: CartLine[]) => CartLine[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(current))
   } catch {
-    // private mode: the cart lasts until the reload
+    // navigation privée : le panier dure jusqu'au rechargement
   }
   listeners.forEach((listener) => listener())
 }
@@ -92,12 +92,12 @@ export function useCart(): CartLine[] {
   )
 }
 
-// The Idempotency-Key of the order being placed is kept with the cart, not in the open drawer: a customer who
-// closes the cart after an error ("service momentanément indisponible") and orders again sends the same key, so
-// the orders service resumes the same order instead of creating (and later charging) a second one.
+// L'Idempotency-Key de la commande en cours est gardée avec le panier, pas dans le tiroir ouvert : un client qui
+// ferme le panier après une erreur ("service momentanément indisponible") et commande à nouveau envoie la même clé, donc
+// le service commandes reprend la même commande au lieu d'en créer (et plus tard d'en débiter) une deuxième.
 const CHECKOUT_KEY = 'clic-frag-checkout-key'
 
-/** The cart's content as text, the same whatever the order of its lines. */
+/** Le contenu du panier en texte, le même quel que soit l'ordre de ses lignes. */
 export function cartSignature(lines: readonly CartLine[]): string {
   return [...lines]
     .sort((a, b) => a.productId - b.productId)
@@ -106,8 +106,8 @@ export function cartSignature(lines: readonly CartLine[]): string {
 }
 
 /**
- * The key to send for this cart: the saved one if it was made for the same content, else a new one (a changed cart
- * is a new order: the same key with another body would be refused with 409). Returns what to save.
+ * La clé à envoyer pour ce panier : celle enregistrée si elle a été faite pour le même contenu, sinon une nouvelle (un panier modifié
+ * est une nouvelle commande : la même clé avec un autre corps serait refusée avec 409). Renvoie ce qu'il faut enregistrer.
  */
 export function checkoutKeyFor(saved: string | null | undefined, lines: readonly CartLine[], makeKey: () => string): { key: string; save: string } {
   const cart = cartSignature(lines)
@@ -115,7 +115,7 @@ export function checkoutKeyFor(saved: string | null | undefined, lines: readonly
     const value = JSON.parse(saved ?? '') as Record<string, unknown>
     if (typeof value?.key === 'string' && value.key && value.cart === cart) return { key: value.key, save: saved as string }
   } catch {
-    // nothing saved, or unreadable: new key
+    // rien d'enregistré, ou illisible : nouvelle clé
   }
   const key = makeKey()
   return { key, save: JSON.stringify({ key, cart }) }
@@ -123,30 +123,30 @@ export function checkoutKeyFor(saved: string | null | undefined, lines: readonly
 
 let memoryCheckoutKey: string | null = null
 
-/** The Idempotency-Key for ordering this cart now (kept until forgetCheckoutKey). */
+/** L'Idempotency-Key pour commander ce panier maintenant (gardée jusqu'à forgetCheckoutKey). */
 export function checkoutKey(lines: readonly CartLine[], makeKey: () => string): string {
   let saved = memoryCheckoutKey
   try {
     saved = localStorage.getItem(CHECKOUT_KEY) ?? saved
   } catch {
-    // private mode: the key lasts until the reload
+    // navigation privée : la clé dure jusqu'au rechargement
   }
   const { key, save } = checkoutKeyFor(saved, lines, makeKey)
   memoryCheckoutKey = save
   try {
     localStorage.setItem(CHECKOUT_KEY, save)
   } catch {
-    // private mode
+    // navigation privée
   }
   return key
 }
 
-/** The order got an answer (paid, pending or refused): the next order of this cart is a new one. */
+/** La commande a eu une réponse (payée, pending ou refusée) : la prochaine commande de ce panier est une nouvelle commande. */
 export function forgetCheckoutKey(): void {
   memoryCheckoutKey = null
   try {
     localStorage.removeItem(CHECKOUT_KEY)
   } catch {
-    // private mode
+    // navigation privée
   }
 }

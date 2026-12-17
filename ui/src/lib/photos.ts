@@ -1,19 +1,19 @@
-// Tab 3: real photos of the 198 seeded mice, stored with the web app (public/mice/<product_id>.webp) so the
-// demo works offline. mouse-photos.json lists the products that have one and where it was found
-// (scripts/fetch_mouse_photos.py, then scripts/build_mouse_photos.py). Products created later have none:
-// MousePicture then draws the mouse from its specs, as before.
+// Onglet 3 : vraies photos des 198 souris du seed, stockées avec l'application web (public/mice/<product_id>.webp) pour que la
+// démo marche hors ligne. mouse-photos.json liste les produits qui en ont une et où elle a été trouvée
+// (scripts/fetch_mouse_photos.py, puis scripts/build_mouse_photos.py). Les produits créés plus tard n'en ont pas :
+// MousePicture dessine alors la souris à partir de ses specs, comme avant.
 import photos from './mouse-photos.json'
 
 export interface PhotoCredit {
-  /** where the picture was downloaded from */
+  /** d'où l'image a été téléchargée */
   source: string
-  /** manufacturer page (og:image) or an image search result */
+  /** page du fabricant (og:image) ou un résultat de recherche d'images */
   origin: 'manufacturer' | 'search'
 }
 
 const CREDITS = photos as Record<string, PhotoCredit>
 
-/** URL of the product photo, or null when the product has none (the drawn visual is used instead). */
+/** URL de la photo du produit, ou null quand le produit n'en a pas (le visuel dessiné est utilisé à la place). */
 export function photoUrl(productId: number | null | undefined, credits: Record<string, PhotoCredit> = CREDITS): string | null {
   if (productId == null || !(String(productId) in credits)) return null
   return `${import.meta.env.BASE_URL}mice/${productId}.webp`

@@ -1,5 +1,5 @@
-// Tab 6 (admin): who may do what (docs/rbac.md), the staff accounts (auth.users), and the two admin routes of
-// the auth service: create a user (POST /v1/admin/users) and change their roles (POST /v1/admin/roles).
+// Onglet 6 (admin) : qui peut faire quoi (docs/rbac.md), les comptes du personnel (auth.users), et les deux routes admin
+// du service auth : créer un utilisateur (POST /v1/admin/users) et changer ses rôles (POST /v1/admin/roles).
 import { useState } from 'react'
 import { postJson } from '../api'
 import { ErrorText, Panel } from '../components/Panel'
@@ -15,7 +15,7 @@ export function Access() {
   const users = useApi<User[]>('/v1/admin/users')
   const [showTests, setShowTests] = useState(false)
   const all = [...(users.data ?? [])].sort((a, b) => a.email.localeCompare(b.email))
-  // accounts left by the smoke tests on a used stack: hidden unless asked for
+  // comptes laissés par les smoke tests sur une stack utilisée : cachés sauf si on les demande
   const tests = all.filter((u) => isTestAccount(u.email)).length
   const list = showTests ? all : all.filter((u) => !isTestAccount(u.email))
   return (
@@ -130,7 +130,7 @@ function UserRow({ user, onSaved }: { user: User; onSaved: () => void }) {
   const [roles, setRoles] = useState<Role[]>(user.roles)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<Error>()
-  // service accounts and customers keep roles the form does not offer: shown, never edited here
+  // les comptes de service et les clients gardent des rôles que le formulaire ne propose pas : affichés, jamais modifiés ici
   const staff = user.roles.every((r) => ASSIGNABLE_ROLES.includes(r))
 
   const save = async () => {

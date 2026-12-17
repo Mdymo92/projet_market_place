@@ -1,12 +1,16 @@
-"""Latency and freshness of the streaming pipeline, as Prometheus gauges on the /metrics of the dashboard API.
+"""Latence et fraîcheur du pipeline de streaming, en jauges Prometheus sur le /metrics de la dashboard API.
 
-The streaming job (spark-alerts) writes its measures into the lake, not into Prometheus: event time to Kafka per
-minute (consumption/realtime_kpis) and event time to alert (consumption/alerts). This collector reads them back
-at each scrape (every 5 s; the lake repository re-reads those two tables at most every 5 s), so Grafana and
-tab 5 follow them live next to the API and Kafka KPIs (indicators I3, I4 and I6 of docs/performance.md).
+Le job de streaming (spark-alerts) écrit ses mesures dans le lake, pas dans Prometheus : de l'heure d'événement à
+Kafka par
+minute (consumption/realtime_kpis) et de l'heure d'événement à l'alerte (consumption/alerts). Ce collecteur les relit
+à chaque scrape (toutes les 5 s ; le repository du lake relit ces deux tables au plus toutes les 5 s), pour que
+Grafana et
+l'onglet 5 les suivent en direct à côté des KPI de l'API et de Kafka (indicateurs I3, I4 et I6 de docs/performance.md).
 
-It also gives the number and average size of the data files of the tables the streaming job writes: each
-micro-batch adds files, and thousands of small files slow every read (analyst indicator of the brief).
+Il donne aussi le nombre et la taille moyenne des fichiers de données des tables écrites par le job de streaming :
+chaque
+micro-batch ajoute des fichiers, et des milliers de petits fichiers ralentissent chaque lecture (indicateur analyst
+du sujet).
 """
 
 import logging
@@ -21,8 +25,9 @@ from app.repositories.lake_repository import LakeRepository
 
 log = logging.getLogger(__name__)
 
-FILE_TABLES = ("alerts", "realtime_kpis", "kpis_daily")  # the 2 written every 10 s by streaming, 1 batch to compare
-ALERTS_PER_TYPE = 20  # the alert latency is the median of the last 20 alerts of each type
+# les 2 écrites toutes les 10 s par le streaming, 1 du batch pour comparer
+FILE_TABLES = ("alerts", "realtime_kpis", "kpis_daily")
+ALERTS_PER_TYPE = 20  # la latence d'alerte est la médiane des 20 dernières alertes de chaque type
 
 
 def _utc_now() -> datetime:
@@ -54,11 +59,11 @@ class PipelineCollector(Collector):
         )
         now = self.now()
         try:
-            minutes = self.lake.realtime(now - timedelta(days=1))  # no events for a while: the age grows
+            minutes = self.lake.realtime(now - timedelta(days=1))  # pas d'événement depuis un moment : l'âge augmente
             alerts = self.lake.alerts(500)
-        except Exception as exc:  # the lake is unreadable (MinIO down): no gauge rather than a failed scrape
+        except Exception as exc:  # le lake est illisible (MinIO tombé) : pas de jauge plutôt qu'un scrape en échec
             log.warning("pipeline metrics unavailable: %s", exc)
-            return  # and no file stats either: each would wait for MinIO in turn
+            return  # et pas de statistiques de fichiers non plus : chacune attendrait MinIO à son tour
         if minutes:
             last = minutes[-1]
             for stat in ("avg", "max"):
@@ -67,7 +72,7 @@ class PipelineCollector(Collector):
             events.add_metric([], float(last.get("events") or 0))
             age.add_metric([], (now - last["window_start"]).total_seconds())
         by_type: dict[str, list[float]] = {}
-        for a in alerts:  # newest first
+        for a in alerts:  # les plus récentes d'abord
             if a.get("latency_ms") is not None and len(by_type.setdefault(a["type"], [])) < ALERTS_PER_TYPE:
                 by_type[a["type"]].append(a["latency_ms"] / 1000)
         for alert_type, latencies in sorted(by_type.items()):
@@ -77,7 +82,7 @@ class PipelineCollector(Collector):
         for table in FILE_TABLES:
             try:
                 stats = self.lake.file_stats(table)
-            except Exception as exc:  # leave the table out of this scrape
+            except Exception as exc:  # laisser la table de côté pour ce scrape
                 log.warning("lake file stats of %s unavailable: %s", table, exc)
                 continue
             if stats and stats[0]:

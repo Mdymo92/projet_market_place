@@ -1,4 +1,5 @@
-"""The test accounts created at container start: idempotent, and a missing password skips the user."""
+"""Les comptes de test créés au démarrage du conteneur : idempotent, et un mot de passe manquant fait sauter
+l'utilisateur."""
 
 import app.seed_users as seed
 

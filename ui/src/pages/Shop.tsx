@@ -1,7 +1,7 @@
-// The shop: what a visitor (no account) or a customer sees, instead of the staff tabs. Storefront with a hero,
-// collections and the product grid, a product sheet with "souris similaires", the cart and "Mes commandes".
-// Same APIs as the tabs: the public catalog (GraphQL, visitors go through Kong as "anonymous"), POST /v1/orders
-// and GET /v1/orders (a customer only reads their own orders), the lake recommendations (with a token).
+// La boutique : ce que voit un visiteur (sans compte) ou un client, à la place des onglets du personnel. Vitrine avec une bannière,
+// des collections et la grille produits, une fiche produit avec les "souris similaires", le panier et "Mes commandes".
+// Mêmes API que les onglets : le catalogue public (GraphQL, les visiteurs passent par Kong en "anonymous"), POST /v1/orders
+// et GET /v1/orders (un client ne lit que ses propres commandes), les recommandations du lake (avec un token).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { graphql, logout, postJson } from '../api'
 import { ErrorText } from '../components/Panel'
@@ -83,7 +83,7 @@ export function Shop({ session, route }: ShopProps) {
   )
 }
 
-/* ---------- header and footer ---------- */
+/* ---------- en-tête et pied de page ---------- */
 
 function ShopHeader({ session }: { session: Session | null }) {
   const cart = useCart()
@@ -143,10 +143,10 @@ function CartIcon() {
   )
 }
 
-/** The stock service seeds 3 warehouses (Paris, Lyon, Marseille); visitors cannot read GET /v1/warehouses. */
+/** Le service stock crée 3 entrepôts au seed (Paris, Lyon, Marseille) ; les visiteurs ne peuvent pas lire GET /v1/warehouses. */
 const WAREHOUSES = 'nos 3 entrepôts de Paris, Lyon et Marseille'
 
-/** "198 souris gaming" from the catalog once loaded (active mice only), without a number before. */
+/** "198 souris gaming" depuis le catalogue une fois chargé (souris actives seulement), sans nombre avant. */
 function miceCount(count: number): string {
   return count > 0 ? `${formatInt(count)} souris gaming` : 'Des souris gaming'
 }
@@ -169,7 +169,7 @@ function scrollToCatalog() {
   window.setTimeout(() => document.getElementById('souris')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
 }
 
-/* ---------- storefront ---------- */
+/* ---------- vitrine ---------- */
 
 function Storefront({ products, loading, error, onAdd }: { products: Product[]; loading: boolean; error?: Error; onAdd: (p: Product) => void }) {
   const [collection, setCollection] = useState<Collection>('all')
@@ -198,7 +198,7 @@ function Storefront({ products, loading, error, onAdd }: { products: Product[]; 
         <div className="collections">
           {COLLECTIONS.filter((c) => c.id !== 'all').map((c) => {
             const items = shopProducts(products, c.id, '', 'featured')
-            // one cover per collection: a mouse already shown by a previous tile is skipped
+            // une couverture par collection : une souris déjà montrée par une tuile précédente est sautée
             const cover = items.find((p) => !covers.has(p.productId)) ?? items[0]
             if (cover) covers.add(cover.productId)
             return (
@@ -340,7 +340,7 @@ function ShopCard({ product, onAdd }: { product: Product; onAdd: () => void }) {
   )
 }
 
-/* ---------- product sheet ---------- */
+/* ---------- fiche produit ---------- */
 
 function Overlay({ label, kind, children }: { label: string; kind: 'sheet' | 'drawer'; children: ReactNode }) {
   useEffect(() => {
@@ -469,7 +469,7 @@ function Stepper({ value, onChange, label }: { value: number; onChange: (n: numb
   )
 }
 
-/* ---------- cart ---------- */
+/* ---------- panier ---------- */
 
 function CartDrawer({ session, byId }: { session: Session | null; byId: Map<number, Product> }) {
   const lines = useCart()
@@ -481,15 +481,15 @@ function CartDrawer({ session, byId }: { session: Session | null; byId: Map<numb
     setSending(true)
     setResult(undefined)
     try {
-      // the same key as the last try of this cart, even if the drawer was closed in between
+      // la même clé que le dernier essai de ce panier, même si le tiroir a été fermé entre-temps
       const key = checkoutKey(lines, newIdempotencyKey)
       const { data } = await postJson<Order>('/v1/orders', orderBody(lines), { 'Idempotency-Key': key })
       setResult({ order: data })
       forgetCheckoutKey()
-      // a refused payment keeps the cart, so the customer can try again
+      // un paiement refusé garde le panier, pour que le client puisse réessayer
       if (data.status !== 'payment_failed' && data.status !== 'cancelled') updateCart(() => [])
     } catch (err) {
-      // the same key is kept: sending again after an error resumes the same order
+      // la même clé est gardée : renvoyer après une erreur reprend la même commande
       setResult({ error: err as Error })
     } finally {
       setSending(false)
@@ -586,7 +586,7 @@ function CartDrawer({ session, byId }: { session: Session | null; byId: Map<numb
   )
 }
 
-/* ---------- my orders ---------- */
+/* ---------- mes commandes ---------- */
 
 const dateFmt = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 

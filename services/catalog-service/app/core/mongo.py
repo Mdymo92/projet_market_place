@@ -1,4 +1,4 @@
-"""MongoDB connection (collection catalog, role catalog_svc: readWrite on the market database only)."""
+"""Connexion MongoDB (collection catalog, rôle catalog_svc : readWrite sur la base market seulement)."""
 
 from functools import lru_cache
 

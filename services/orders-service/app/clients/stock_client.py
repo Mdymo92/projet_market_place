@@ -1,4 +1,4 @@
-"""Saga steps 2 and 4: reserve, release (compensation) or commit the stock of an order."""
+"""Étapes 2 et 4 du Saga : réserver, libérer (compensation) ou confirmer le stock d'une commande."""
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings

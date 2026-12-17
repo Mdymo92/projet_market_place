@@ -19,7 +19,7 @@ describe('prices', () => {
     expect(parseEuros('12.9')).toBe(1290)
     expect(parseEuros('12')).toBe(1200)
     expect(parseEuros('1 299,00 €')).toBe(129900)
-    // 0.29 * 100 = 28.999999999999996 with floats
+    // 0.29 * 100 = 28.999999999999996 avec des flottants
     expect(parseEuros('0,29')).toBe(29)
     expect(parseEuros('12,999')).toBeNull()
     expect(parseEuros('-3')).toBeNull()

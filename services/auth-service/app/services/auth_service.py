@@ -1,4 +1,4 @@
-"""Business logic of the auth service: tokens, users, roles."""
+"""Logique métier du service auth : tokens, utilisateurs, rôles."""
 
 import hashlib
 import secrets
@@ -34,23 +34,23 @@ class AuthService:
         refresh = secrets.token_urlsafe(48)
         self.tokens.store(user.id, sha256(refresh), datetime.now(UTC) + timedelta(days=s.refresh_ttl_days))
         self.session.commit()
-        # sub = user id: the email is not put in the token (a JWT can be read)
+        # sub = id de l'utilisateur : l'email n'est pas mis dans le token (un JWT peut être lu)
         access = create_access_token(str(user.id), user.role_names)
         return TokenPair(access_token=access, refresh_token=refresh, expires_in=s.jwt_ttl_minutes * 60)
 
     def login(self, email: str, password: str) -> TokenPair:
         user = self.users.by_email(email)
-        # same answer whether the email or the password is wrong
+        # même réponse que ce soit l'email ou le mot de passe qui est faux
         if not user or not user.is_active or not verify_password(password, user.password_hash):
             raise Unauthorized("invalid credentials")
         return self._issue_pair(user)
 
     def register(self, email: str, password: str, name: str) -> TokenPair:
-        """Customer sign-up: always role customer (staff accounts are created by an admin)."""
+        """Inscription client : toujours le rôle customer (les comptes du personnel sont créés par un admin)."""
         if self.users.by_email(email):
             raise Conflict("email already used")
         user = self.users.create(email, hash_password(password), ["customer"], name=name)
-        return self._issue_pair(user)  # commits the user and the refresh token together
+        return self._issue_pair(user)  # committe l'utilisateur et le refresh token ensemble
 
     def refresh(self, refresh_token: str) -> TokenPair:
         user_id = self.tokens.consume(sha256(refresh_token))
@@ -86,7 +86,8 @@ class AuthService:
         return to_out(user)
 
     def delete_user(self, user_id: int, by_subject: str) -> None:
-        """Roles and refresh tokens go with it (ON DELETE CASCADE). An admin cannot remove their own account."""
+        """Les rôles et refresh tokens partent avec (ON DELETE CASCADE). Un admin ne peut pas supprimer son propre
+        compte."""
         if str(user_id) == by_subject:
             raise Conflict("you cannot delete your own account")
         user = self.users.by_id(user_id)

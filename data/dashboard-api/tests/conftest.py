@@ -1,4 +1,5 @@
-"""Test setup for the dashboard-api: env vars, a token factory and an HTTP test client."""
+"""Préparation des tests de dashboard-api : variables d'environnement, une fabrique de tokens et un client HTTP de
+test."""
 
 import os
 import sys
@@ -34,11 +35,11 @@ def client():
     return TestClient(app)
 
 
-# ---------------------------------------------------------------- a small lake, written as Delta on disk
+# ---------------------------------------------------------------- un petit lake, écrit en Delta sur disque
 
 
 def write_consumption(root: Path) -> None:
-    """The 4 consumption tables, with the same columns and types Spark writes (partitioned by day)."""
+    """Les 4 tables consumption, avec les mêmes colonnes et types que ceux écrits par Spark (partitionnées par jour)."""
     from datetime import date, datetime, timezone
 
     import pyarrow as pa
@@ -62,7 +63,7 @@ def write_consumption(root: Path) -> None:
             "computed_at": pa.array([datetime(2026, 12, 2, 11, 0, tzinfo=utc)] * 2, ts),
         }
     )
-    # hours are Paris wall clock stored in a UTC-typed column (from_utc_timestamp in Spark)
+    # les heures sont l'heure de Paris stockée dans une colonne typée UTC (from_utc_timestamp dans Spark)
     hourly = pa.table(
         {
             "hour": pa.array([datetime(2026, 12, 2, 10, 0, tzinfo=utc), datetime(2026, 12, 2, 15, 0, tzinfo=utc)], ts),
@@ -92,7 +93,7 @@ def write_consumption(root: Path) -> None:
             "units_shipped": pa.array([12, 7], pa.int64()),
         }
     )
-    # written by spark-alerts (streaming): alerts and KPIs per minute
+    # écrites par spark-alerts (streaming) : alertes et KPI par minute
     alerts = pa.table(
         {
             "alert_id": pa.array(
@@ -138,7 +139,7 @@ def write_consumption(root: Path) -> None:
             "day": pa.array([d1, d1, d1]),
         }
     )
-    # "souris similaires" of product 1: 2 then 7 then 3 (7 is archived in the fake catalog)
+    # "souris similaires" du produit 1 : 2 puis 7 puis 3 (7 est archivé dans le faux catalogue)
     reasons = pa.list_(pa.string())
     similar = pa.table(
         {
@@ -220,7 +221,8 @@ def lake_root(tmp_path_factory):
 
 @pytest.fixture
 def lake(lake_root):
-    """The API reads the local lake, with a fake Stock API and catalog; "now" is 2026-12-02 12:00 in Paris."""
+    """L'API lit le lake local, avec une fausse API Stock et un faux catalogue ; "maintenant" est le 2026-12-02 12:00 à
+    Paris."""
     from datetime import datetime, timezone
 
     from app.main import app

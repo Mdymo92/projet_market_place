@@ -1,9 +1,9 @@
-"""MongoDB catalog -> raw -> staging -> curated -> consumption on a local Spark.
+"""Catalogue MongoDB -> raw -> staging -> curated -> consumption sur un Spark local.
 
-The documents mimic what the MongoDB Spark connector reads: nested `attributes` whose keys change from one
-product to the other (no cable on a wireless mouse, a weight that is an integer or a decimal).
-These tests fail if the document is not kept whole in raw, a check is removed, or the join with the
-order lines loses a line.
+Les documents imitent ce que lit le connecteur MongoDB Spark : des `attributes` imbriqués dont les clés changent d'un
+produit à l'autre (pas de câble sur une souris sans fil, un poids entier ou décimal).
+Ces tests échouent si le document n'est pas gardé entier dans raw, si un contrôle est retiré, ou si la jointure avec les
+lignes de commande perd une ligne.
 """
 
 import json
@@ -72,7 +72,7 @@ def raw_rows(spark, docs, extracted_at=T1, day=D1, batch="b1"):
 
 
 def test_raw_keeps_the_whole_document_and_its_lineage(spark):
-    # what the connector gives: _id as text, attributes as a struct merged over every document
+    # ce que donne le connecteur : _id en texte, attributes en struct fusionnée sur tous les documents
     docs = spark.createDataFrame(
         [("65a1", 7, "AORUS M2", 3999, ("AORUS", 76.0, None), datetime(2026, 12, 1, 5, 0))],
         "_id string, product_id int, name string, price_cents int, "
@@ -82,7 +82,7 @@ def test_raw_keeps_the_whole_document_and_its_lineage(spark):
     assert row.mongo_id == "65a1" and row.product_id == 7
     document = json.loads(row.document)
     assert document["name"] == "AORUS M2" and document["attributes"]["marque"] == "AORUS"
-    assert "cable" not in document["attributes"]  # an attribute the product does not have stays absent
+    assert "cable" not in document["attributes"]  # un attribut que le produit n'a pas reste absent
     assert "_id" not in document
     assert row._source == "mongo:market.catalog" and row._batch_id == "batch-1"
     assert row.ingest_date == D1
@@ -103,17 +103,17 @@ def test_extract_uses_the_read_only_user_and_the_env_password():
 def staged_catalog(spark):
     docs = [
         doc(1),
-        doc(2, attributes={"poids_g": 58.5, "connexion": "sans fil"}),  # decimal weight
-        doc(3, attributes={"dpi_max": -5}),  # bad DPI
-        doc(4, price_cents=-1),  # negative price
-        doc(5, status="deleted"),  # not in the validator enum
-        doc(6, name="  "),  # blank name
+        doc(2, attributes={"poids_g": 58.5, "connexion": "sans fil"}),  # poids décimal
+        doc(3, attributes={"dpi_max": -5}),  # mauvais DPI
+        doc(4, price_cents=-1),  # prix négatif
+        doc(5, status="deleted"),  # absent de l'enum du validateur
+        doc(6, name="  "),  # nom vide
         doc(7),
-        doc(7, name="copy"),  # product_id twice in one snapshot: both rejected
-        doc(None),  # no product_id
-        doc(8, attributes={"poids_g": "lourd"}),  # weight that is not a number
+        doc(7, name="copy"),  # product_id deux fois dans un snapshot : les deux rejetés
+        doc(None),  # pas de product_id
+        doc(8, attributes={"poids_g": "lourd"}),  # poids qui n'est pas un nombre
     ]
-    # a product without any of the optional attributes is valid
+    # un produit sans aucun des attributs optionnels est valide
     bare = doc(9)
     bare["attributes"] = {"marque": "Logitech"}
     older = raw_rows(spark, [doc(1, price_cents=1)], extracted_at=datetime(2026, 12, 1, 1, 0), batch="old")
@@ -126,11 +126,11 @@ def test_catalog_valid_rows_are_typed(staged_catalog):
     valid, _ = staged_catalog
     assert set(valid) == {1, 2, 9}
     one = valid[1]
-    assert one.price_cents == 4999  # the latest snapshot of the day, not the 01:00 one
+    assert one.price_cents == 4999  # le dernier snapshot du jour, pas celui de 01:00
     assert one.brand == "AORUS" and one.connection == "filaire" and one.weight_g == 76.0
     assert one.dpi_max == 6200 and one.polling_rate_hz == 1000 and one.buttons == 8
     assert one.grips == ["claw", "fingertip"]
-    assert json.loads(one.attributes)["dimensions_mm"]["longueur"] == 117  # other attributes kept as JSON
+    assert json.loads(one.attributes)["dimensions_mm"]["longueur"] == 117  # autres attributs gardés en JSON
     assert "cable" in one.attribute_keys and "poids_g" in one.attribute_keys
     assert valid[2].weight_g == 58.5 and valid[2].connection == "sans fil"
     assert one.snapshot_date == D1
@@ -149,7 +149,7 @@ def test_catalog_rejected_rows_keep_their_reasons_and_document(staged_catalog):
     reasons = {}
     for r in rejected:
         reasons.setdefault(r.product_id, []).append(r.reasons)
-        assert json.loads(r.document)  # the raw text, to replay once fixed
+        assert json.loads(r.document)  # le texte brut, pour le rejouer une fois corrigé
     assert reasons[3] == [["bad_dpi_max"]]
     assert reasons[4] == [["negative_price"]]
     assert reasons[5] == [["bad_status"]]
@@ -157,10 +157,10 @@ def test_catalog_rejected_rows_keep_their_reasons_and_document(staged_catalog):
     assert reasons[7] == [["duplicate_key"], ["duplicate_key"]]
     assert reasons[8] == [["bad_weight_g"]]
     assert "missing_product_id" in reasons[None][0]
-    assert len(rejected) == 8  # read 11 = valid 3 + quarantined 8, nothing dropped
+    assert len(rejected) == 8  # 11 lues = 3 valides + 8 en quarantaine, rien d'écarté
 
 
-# ---------------------------------------------------------------- curated and consumption
+# ---------------------------------------------------------------- curated et consumption
 
 
 @pytest.fixture(scope="module")
@@ -201,8 +201,8 @@ def lines(spark):
             (10, 1, 2, 1000, 2000, True, D1),
             (11, 1, 1, 1000, 1000, True, D1),
             (11, 2, 1, 5000, 5000, True, D1),
-            (12, 3, 1, 700, 700, True, D1),  # product 3 is not in the catalog
-            (13, 2, 9, 5000, 45000, False, D1),  # failed payment: no revenue
+            (12, 3, 1, 700, 700, True, D1),  # le produit 3 n'est pas dans le catalogue
+            (13, 2, 9, 5000, 45000, False, D1),  # paiement échoué : pas de chiffre d'affaires
         ],
         "order_id long, product_id long, quantity long, unit_price_cents long, line_cents long, "
         "is_revenue boolean, order_date date",
@@ -212,7 +212,7 @@ def lines(spark):
 def test_curated_products_is_the_current_catalog(products):
     rows = {r.product_id: r for r in products.collect()}
     assert set(rows) == {1, 2}
-    assert rows[1].price_cents == 4999  # latest snapshot
+    assert rows[1].price_cents == 4999  # dernier snapshot
     assert rows[1].is_active and not rows[2].is_active
 
 
@@ -221,13 +221,13 @@ def test_sales_by_category_joins_postgres_lines_and_the_mongo_catalog(lines, pro
     wired = sales[("Souris gamer filaire", "AORUS")]
     assert (wired.orders, wired.products, wired.units, wired.revenue_cents) == (2, 1, 3, 3000)
     wireless = sales[("Souris gamer sans fil", "Logitech")]
-    assert (wireless.units, wireless.revenue_cents) == (1, 5000)  # the failed order is left out
-    assert sales[("inconnu", "inconnu")].revenue_cents == 700  # kept, not dropped by the join
+    assert (wireless.units, wireless.revenue_cents) == (1, 5000)  # la commande échouée est laissée de côté
+    assert sales[("inconnu", "inconnu")].revenue_cents == 700  # gardé, pas écarté par la jointure
     assert sum(r.revenue_cents for r in sales.values()) == 2000 + 1000 + 5000 + 700
 
 
 def test_top_products_carry_the_catalog_names(lines, products):
     top = {r.product_id: r for r in con.build_top_products_daily(lines, products).collect()}
     assert top[2].product_name == "G Pro" and top[2].brand == "Logitech"
-    assert top[3].product_name is None  # unknown product still ranked
+    assert top[3].product_name is None  # produit inconnu quand même classé
     assert top[2].rank == 1

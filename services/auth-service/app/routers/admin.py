@@ -1,4 +1,4 @@
-"""/v1/admin: users and roles, admin only."""
+"""/v1/admin : utilisateurs et rôles, admin seulement."""
 
 from fastapi import APIRouter, Depends, Response
 

@@ -1,6 +1,6 @@
-"""Local Spark (no Delta, no MinIO) to run the lake transforms on small hand-made rows.
+"""Spark local (sans Delta, sans MinIO) pour lancer les transformations du lake sur de petites lignes faites à la main.
 
-Needs pyspark 3.5 and Java 17+. Without them the tests are skipped, except in CI (REQUIRE_SPARK=1).
+Nécessite pyspark 3.5 et Java 17+. Sans eux les tests sont ignorés, sauf en CI (REQUIRE_SPARK=1).
 """
 
 import importlib.util
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 JOBS = Path(__file__).resolve().parents[1] / "jobs"
-sys.path.insert(0, str(JOBS))  # jobs import each other (streaming_alerts uses raw_to_staging)
+sys.path.insert(0, str(JOBS))  # les jobs s'importent entre eux (streaming_alerts utilise raw_to_staging)
 
 
 def load_job(name: str):
@@ -30,8 +30,9 @@ def spark():
         if os.getenv("REQUIRE_SPARK"):
             raise
         pytest.skip("pyspark not installed (pip install -r data/spark/requirements-test.txt)")
-    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)  # workers on the same Python as the tests
-    os.environ["TZ"] = "UTC"  # timestamps come back to Python in the local zone: make it UTC like the image
+    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)  # les workers sur le même Python que les tests
+    # les timestamps reviennent en Python dans le fuseau local : le mettre en UTC comme l'image
+    os.environ["TZ"] = "UTC"
     time.tzset()
     session = (
         SparkSession.builder.master("local[1]")

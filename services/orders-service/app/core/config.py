@@ -1,4 +1,4 @@
-"""Settings of the orders service, read from environment variables (.env through docker compose)."""
+"""Réglages du service commandes, lus dans les variables d'environnement (.env via docker compose)."""
 
 from functools import lru_cache
 
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str | None = None
     kafka_bootstrap: str = "kafka:9092"
 
-    # other services (always called through app/clients, with resilience)
+    # autres services (toujours appelés via app/clients, avec résilience)
     auth_url: str = "http://auth-service:8000"
     catalog_url: str = "http://catalog-service:8000"
     stock_url: str = "http://stock-service:8000"
@@ -25,11 +25,11 @@ class Settings(BaseSettings):
     orders_service_client_id: str = "orders-service"
     orders_service_api_key: str = ""
 
-    # Saga recovery: a pending order older than this is resumed by the background task
+    # Reprise des Sagas : une commande pending plus ancienne que ceci est reprise par la tâche de fond
     saga_resume_after_s: int = 15
     saga_recovery_every_s: float = 5.0
 
-    # name of this instance (orders-1, orders-2: two run behind Kong), sent in the X-Instance header
+    # nom de cette instance (orders-1, orders-2 : deux tournent derrière Kong), envoyé dans l'en-tête X-Instance
     instance_id: str = "orders"
 
 

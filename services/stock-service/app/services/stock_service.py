@@ -1,16 +1,17 @@
-"""Business logic of the stock service.
+"""Logique métier du service stock.
 
-Fill rate and saturation status for the tab Logistique, and the stock steps of the order Saga:
-  reserve  = lock the stock lines of the products (FOR UPDATE, always in the same order), check the
-             Idempotency-Key, check every line, decrement, insert the reservations, all in ONE transaction.
-             Same key again -> same reservations (200). Not enough stock -> 409 and nothing reserved.
-             A product is taken from the warehouse that holds the most of it, split over several if needed.
-  release  = put the reserved quantities back, status released (Saga compensation; twice = no extra effect)
-  commit   = status committed (the units have left: they are no longer in stock nor reserved)
-  set      = create or set a stock line (new product, restock, inventory count)
-  remove   = drop the empty lines of a product deleted from the catalog (never ordered: no reservation)
-Every movement writes a stock_changed event in the outbox (topic inventory, key warehouse_id) in the same
-transaction, published to Kafka by the relay (app/core/events.py).
+Taux de remplissage et statut de saturation pour l'onglet Logistique, et les étapes stock du Saga de commande :
+  reserve  = verrouiller les lignes de stock des produits (FOR UPDATE, toujours dans le même ordre), vérifier
+             l'Idempotency-Key, vérifier chaque ligne, décrémenter, insérer les réservations, le tout en UNE
+             transaction.
+             Même clé à nouveau -> mêmes réservations (200). Pas assez de stock -> 409 et rien de réservé.
+             Un produit est pris dans l'entrepôt qui en a le plus, réparti sur plusieurs si besoin.
+  release  = remettre les quantités réservées, statut released (compensation du Saga ; deux fois = aucun effet de plus)
+  commit   = statut committed (les unités sont parties : elles ne sont plus en stock ni réservées)
+  set      = créer ou fixer une ligne de stock (nouveau produit, réassort, inventaire)
+  remove   = retirer les lignes vides d'un produit supprimé du catalogue (jamais commandé : aucune réservation)
+Chaque mouvement écrit un événement stock_changed dans l'outbox (topic inventory, clé warehouse_id) dans la même
+transaction, publié dans Kafka par le relais (app/core/events.py).
 """
 
 from collections import defaultdict
@@ -25,7 +26,8 @@ PRODUCER = "stock"
 
 
 def allocate(lines: list, quantity: int) -> list[tuple[object, int]]:
-    """Pick the lines that give `quantity` units: fullest warehouse first. [] if there is not enough."""
+    """Choisit les lignes qui donnent `quantity` unités : l'entrepôt le plus plein d'abord. [] s'il n'y en a pas
+    assez."""
     picked, missing = [], quantity
     for line in sorted(lines, key=lambda s: (-s.quantity, s.warehouse_id)):
         if missing == 0:
@@ -108,8 +110,10 @@ class StockService:
         )
 
     def remove_product(self, product_id: int) -> None:
-        """The catalog deleted a product never ordered: its empty lines go too, or they stay as nameless rows
-        in the low stock list. Refused if a unit or a reservation would be lost; no event (no quantity moves)."""
+        """Le catalogue a supprimé un produit jamais commandé : ses lignes vides partent aussi, sinon elles restent
+        comme lignes sans nom
+        dans la liste de stock bas. Refusé si une unité ou une réservation serait perdue ; pas d'événement (aucune
+        quantité ne bouge)."""
         lines = self.repository.lock_lines([product_id])
         full = [s for s in lines if s.quantity > 0]
         if full:
@@ -123,12 +127,12 @@ class StockService:
         self.repository.commit()
 
     def reserve(self, body: ReservationCreate, idempotency_key: str) -> tuple[list[ReservationOut], bool]:
-        """Returns (reservations, created). created=False: the key was already used, nothing changed."""
+        """Renvoie (réservations, créées). créées=False : la clé était déjà utilisée, rien de changé."""
         wanted: dict[int, int] = defaultdict(int)
         for item in body.items:
             wanted[item.product_id] += item.quantity
         lines = self.repository.lock_lines(sorted(wanted))
-        # checked after the lock: a second identical request waits here until the first one has committed
+        # vérifiée après le verrou : une deuxième demande identique attend ici que la première ait committé
         already = self.repository.reservations_by_key(idempotency_key)
         if already:
             self.repository.rollback()
@@ -142,7 +146,7 @@ class StockService:
             picked = allocate(by_product[product_id], quantity)
             if not picked:
                 available = sum(s.quantity for s in by_product[product_id])
-                self.repository.rollback()  # releases the locks, nothing reserved
+                self.repository.rollback()  # libère les verrous, rien de réservé
                 raise Conflict(f"not enough stock for product {product_id}: asked {quantity}, available {available}")
             plan.extend(picked)
 
@@ -156,7 +160,8 @@ class StockService:
         return [to_out(r) for r in reservations], True
 
     def release(self, order_id: int) -> list[ReservationOut]:
-        """Saga compensation: put back what is still reserved. Already released lines are left as they are."""
+        """Compensation du Saga : remettre ce qui est encore réservé. Les lignes déjà libérées sont laissées telles
+        quelles."""
         reservations = self.repository.reservations_of_order(order_id, lock=True)
         if any(r.status == "committed" for r in reservations):
             self.repository.rollback()
@@ -173,7 +178,7 @@ class StockService:
         return [to_out(r) for r in reservations]
 
     def commit(self, order_id: int) -> list[ReservationOut]:
-        """Saga final step: the order is paid, the reserved units are sold."""
+        """Dernière étape du Saga : la commande est payée, les unités réservées sont vendues."""
         reservations = self.repository.reservations_of_order(order_id, lock=True)
         if not reservations:
             self.repository.rollback()

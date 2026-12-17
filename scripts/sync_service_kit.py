@@ -1,7 +1,7 @@
-"""Copy the shared building blocks from orders-service to every other service.
+"""Copie les briques partagées d'orders-service vers tous les autres services.
 
-Each service keeps its own copy (one service = one folder, see ADR-007); ci/tests/test_service_kit.py
-fails if a copy drifts. Run after changing one of these files in orders-service:
+Chaque service garde sa propre copie (un service = un dossier, voir ADR-007) ; ci/tests/test_service_kit.py
+échoue si une copie diverge. À lancer après avoir changé un de ces fichiers dans orders-service :
     python scripts/sync_service_kit.py
 """
 

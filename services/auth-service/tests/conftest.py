@@ -1,4 +1,5 @@
-"""Test setup for the auth-service: env vars, a token factory and an HTTP test client."""
+"""Préparation des tests d'auth-service : variables d'environnement, une fabrique de tokens et un client HTTP de
+test."""
 
 import os
 import sys

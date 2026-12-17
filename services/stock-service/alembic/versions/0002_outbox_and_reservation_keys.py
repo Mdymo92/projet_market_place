@@ -1,8 +1,8 @@
-"""outbox for stock events; one Idempotency-Key per reservation request, not per row
+"""outbox pour les événements de stock ; une Idempotency-Key par demande de réservation, pas par ligne
 
-A request can reserve several lines (several products, or one product split over two warehouses): every
-line keeps the request's key, so the key is indexed instead of unique. The stock service checks the key
-after locking the stock lines, which makes two identical requests wait for each other.
+Une demande peut réserver plusieurs lignes (plusieurs produits, ou un produit réparti sur deux entrepôts) : chaque
+ligne garde la clé de la demande, donc la clé est indexée au lieu d'être unique. Le service stock vérifie la clé
+après avoir verrouillé les lignes de stock, ce qui fait que deux demandes identiques s'attendent l'une l'autre.
 
 Revision ID: 0002
 Revises: 0001

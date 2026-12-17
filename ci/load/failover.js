@@ -1,20 +1,20 @@
-// High availability of the order service (criterion 10): orders keep flowing while an instance goes down.
+// Haute disponibilité du service commandes (critère 10) : les commandes continuent pendant qu'une instance tombe.
 //
-// Run with ci/load/failover.sh (make failover), which stops then kills an orders-service instance during
-// this script and checks integrity afterwards. See docs/haute-disponibilite.md.
+// Lancé par ci/load/failover.sh (make failover), qui arrête puis tue une instance orders-service pendant
+// ce script et vérifie l'intégrité ensuite. Voir docs/haute-disponibilite.md.
 //
-// Unlike orders.js, every call goes THROUGH KONG, as a real client would: Kong balances between
-// orders-service and orders-service-2 and must route around the one that is down.
-//   orders  RATE orders per second (5) for DURATION (90 s): 70 % ordinary carts, 30 % carts above 200 EUR
-//           (payment refused -> compensation). Kong's quota is 600 calls per minute for all tokens of
-//           the platform: 5 orders + 2 reads per second = 420 per minute, retries included stay under it.
-//   reads   READ_RATE order lists per second (2), also through Kong.
+// Contrairement à orders.js, chaque appel passe PAR KONG, comme un vrai client : Kong répartit entre
+// orders-service et orders-service-2 et doit contourner celle qui est tombée.
+//   orders  RATE commandes par seconde (5) pendant DURATION (90 s) : 70 % de paniers ordinaires, 30 % au-dessus de 200 EUR
+//           (paiement refusé -> compensation). Le quota de Kong est de 600 appels par minute pour tous les tokens de
+//           la plateforme : 5 commandes + 2 lectures par seconde = 420 par minute, nouvelles tentatives comprises on reste dessous.
+//   reads   READ_RATE listes de commandes par seconde (2), aussi via Kong.
 //
-// The client behaves like a careful mobile app: if it gets no answer or a 502/503/504, it sends the SAME
-// request again with the SAME Idempotency-Key (at most 3 times, 0.5 s apart). That is safe: the server
-// returns the order it already created and resumes its Saga if the instance running it died. These
-// retries are counted (gateway_errors_retried) and shown in the report; the pass rule is that every
-// order ENDS with an answer (failed_after_retries == 0) and the integrity rules hold in PostgreSQL.
+// Le client se comporte comme une application mobile prudente : sans réponse ou sur un 502/503/504, il renvoie la MÊME
+// requête avec la MÊME Idempotency-Key (3 fois au plus, à 0,5 s d'intervalle). C'est sans risque : le serveur
+// renvoie la commande qu'il a déjà créée et reprend son Saga si l'instance qui le menait est morte. Ces
+// nouvelles tentatives sont comptées (gateway_errors_retried) et montrées dans le rapport ; la règle de réussite est que chaque
+// commande FINIT avec une réponse (failed_after_retries == 0) et que les règles d'intégrité tiennent dans PostgreSQL.
 import http from 'k6/http';
 import { sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
@@ -24,9 +24,9 @@ const RATE = parseInt(__ENV.RATE || '5', 10);
 const READ_RATE = parseInt(__ENV.READ_RATE || '2', 10);
 const DURATION = __ENV.DURATION || '90s';
 const ORDERS_P95_MS = parseInt(__ENV.ORDERS_P95_MS || '3000', 10);
-const EXPENSIVE = [11, 63, 147, 172]; // more than 200 EUR for 3 units: payment refused
+const EXPENSIVE = [11, 63, 147, 172]; // plus de 200 EUR pour 3 unités : paiement refusé
 
-// 502/503/504 and no answer are retried by the client below: not failures of the run by themselves
+// 502/503/504 et l'absence de réponse sont retentés par le client ci-dessous : pas des échecs du test en eux-mêmes
 http.setResponseCallback(http.expectedStatuses(200, 201, 409, 502, 503, 504));
 
 const orderTime = new Trend('order_duration_with_retries', true);
@@ -36,7 +36,7 @@ const cancelled = new Counter('orders_cancelled');
 const retried = new Counter('gateway_errors_retried');
 const failed = new Counter('failed_after_retries');
 const readsFailed = new Counter('reads_failed_after_retries');
-const servedBy = new Counter('answers_by_instance');  // tag instance = X-Instance header
+const servedBy = new Counter('answers_by_instance');  // tag instance = en-tête X-Instance
 
 export const options = {
   scenarios: {
@@ -50,11 +50,11 @@ export const options = {
     },
   },
   thresholds: {
-    failed_after_retries: ['count==0'],          // every order got its answer
+    failed_after_retries: ['count==0'],          // chaque commande a eu sa réponse
     reads_failed_after_retries: ['count==0'],
     order_duration_with_retries: [`p(95)<${ORDERS_P95_MS}`],
     orders_paid: ['count>0'],
-    'answers_by_instance{instance:orders-1}': ['count>0'],  // Kong did use both instances
+    'answers_by_instance{instance:orders-1}': ['count>0'],  // Kong a bien utilisé les deux instances
     'answers_by_instance{instance:orders-2}': ['count>0'],
   },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
@@ -74,7 +74,7 @@ function headers(token, key) {
   return { headers: h, timeout: '10s' };
 }
 
-// the same call up to 4 times while the gateway answers 502/503/504 or nothing at all
+// le même appel jusqu'à 4 fois tant que la passerelle répond 502/503/504 ou rien du tout
 function withRetries(call, what) {
   let res;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -105,7 +105,7 @@ export function order(data) {
     else if (status === 'cancelled') cancelled.add(1);
     else { failed.add(1); console.error(`${key}: order ended ${status}`); }
   } else if (res.status === 409) {
-    cancelled.add(1); // that mouse was out of stock: a business answer, not an outage
+    cancelled.add(1); // cette souris était en rupture de stock : une réponse métier, pas une panne
   } else {
     failed.add(1);
     console.error(`${key}: POST /v1/orders -> ${res.status || res.error} ${res.body} after retries`);

@@ -1,4 +1,4 @@
-"""The gaming mouse catalog is consistent across MongoDB, the stock seed and the generator."""
+"""Le catalogue de souris gamer est cohérent entre MongoDB, le seed du stock et le générateur."""
 
 import json
 import re
@@ -42,8 +42,8 @@ def test_generator_uses_catalog_prices():
 
 
 def test_demo_customer_account_has_orders():
-    # make seed creates the customer account client36@example.com: the orders seed must give them orders
+    # make seed crée le compte client client36@example.com : le seed des commandes doit lui en donner
     seed_users = (ROOT / "services/auth-service/app/seed_users.py").read_text(encoding="utf-8")
     assert '"client36@example.com"' in seed_users
     assert "SELECT 'Client ' || i, 'client' || i || '@example.com' FROM generate_series(1, 50)" in ORDERS_SQL
-    assert ORDERS_SQL.count("created_at) VALUES (36, ") == 3  # rbac.md and the smoke test expect 3 orders
+    assert ORDERS_SQL.count("created_at) VALUES (36, ") == 3  # rbac.md et le smoke test attendent 3 commandes

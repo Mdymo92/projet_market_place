@@ -1,4 +1,5 @@
-"""Quality report of the lake (data/lake/tools/lake_quality.py): objectives, reasons and figures on hand-made runs."""
+"""Rapport qualité du lake (data/lake/tools/lake_quality.py) : objectifs, raisons et chiffres sur des lancements faits
+à la main."""
 
 import importlib.util
 from datetime import date, datetime, timedelta
@@ -10,7 +11,7 @@ from conftest import ROOT
 def load(path: str, name: str):
     spec = importlib.util.spec_from_file_location(name, ROOT / path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # deltalake and pyspark are only imported inside main()
+    spec.loader.exec_module(module)  # deltalake et pyspark ne sont importés que dans main()
     return module
 
 
@@ -21,7 +22,7 @@ PII_OK = {"staging/postgres/orders/customers": ["id", "email_hash"], "quarantine
 
 
 def run(run_id="r2", at=NOW - timedelta(hours=1), **overrides):
-    """One run of raw_to_staging: every dataset, 100 rows read and valid, unless overridden."""
+    """Un lancement de raw_to_staging : chaque jeu de données, 100 lignes lues et valides, sauf indication contraire."""
     rows = []
     for d in Q.DATASETS:
         r = dict(run_id=run_id, run_at=at, dataset=d, rows_read=100, rows_valid=100, rows_quarantined=0,
@@ -49,7 +50,7 @@ def test_a_clean_run_meets_every_objective():
 
 
 def test_only_the_newest_run_is_judged():
-    old = run("r1", NOW - timedelta(days=3), **{"events/clicks": {"rows_valid": 1}})  # lost rows, but old
+    old = run("r1", NOW - timedelta(days=3), **{"events/clicks": {"rows_valid": 1}})  # lignes perdues, mais anciennes
     assert all(goals(old + run()).values())
     assert not goals(old)["Q1"]
 
@@ -77,8 +78,8 @@ def test_an_old_run_misses_q4():
 def test_an_email_in_staging_or_quarantine_misses_q5():
     assert not goals(run(), {"staging/postgres/orders/customers": ["id", "email", "email_hash"]})["Q5"]
     assert not goals(run(), {**PII_OK, "quarantine/postgres/orders/customers": ["id", "name", "email_hash"]})["Q5"]
-    assert not goals(run(), {"staging/postgres/orders/customers": ["id"]})["Q5"]  # hash missing
-    assert not goals(run(), {"staging/postgres/orders/customers": None})["Q5"]  # nothing checked
+    assert not goals(run(), {"staging/postgres/orders/customers": ["id"]})["Q5"]  # hash manquant
+    assert not goals(run(), {"staging/postgres/orders/customers": None})["Q5"]  # rien de vérifié
 
 
 def test_run_times_read_with_their_utc_zone():

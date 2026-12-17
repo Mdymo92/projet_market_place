@@ -9,17 +9,17 @@ export interface AlertsState {
   alerts: Alert[]
   status: StreamStatus
   error: Error | undefined
-  /** alert_ids received live since the page opened (to highlight them) */
+  /** alert_id reçus en direct depuis l'ouverture de la page (pour les mettre en évidence) */
   liveIds: ReadonlySet<string>
-  /** the `countTypes`: not in `alerts`, only counted (received live) with the newest one */
+  /** les `countTypes` : pas dans `alerts`, seulement comptés (reçus en direct) avec la plus récente */
   counts: Partial<Record<AlertType, AlertCount>>
 }
 
 /**
- * Latest alerts (GET /v1/dashboard/alerts) kept up to date by the live stream
- * (GET /v1/dashboard/alerts/stream, Server-Sent Events). The stream starts at the latest Kafka offset,
- * so after each reconnection the history is read again to fill the gap; duplicates are dropped by alert_id.
- * `countTypes` (e.g. abandoned carts, many a day) are counted instead of listed, so they do not bury the rest.
+ * Dernières alertes (GET /v1/dashboard/alerts) tenues à jour par le flux en direct
+ * (GET /v1/dashboard/alerts/stream, Server-Sent Events). Le flux part du dernier offset Kafka,
+ * donc après chaque reconnexion l'historique est relu pour combler le trou ; les doublons sont écartés par alert_id.
+ * Les `countTypes` (par exemple les paniers abandonnés, nombreux chaque jour) sont comptés au lieu d'être listés, pour ne pas noyer le reste.
  */
 export function useAlerts(types?: readonly AlertType[], max = 30, countTypes: readonly AlertType[] = []): AlertsState {
   const [alerts, setAlerts] = useState<Alert[]>([])
@@ -41,11 +41,11 @@ export function useAlerts(types?: readonly AlertType[], max = 30, countTypes: re
     let attempt = 0
 
     const loadHistory = async () => {
-      // the route filters one type at a time: one call per wanted type
+      // la route filtre un type à la fois : un appel par type voulu
       const paths = listed
         ? listed.map((type) => `/v1/dashboard/alerts?limit=${max}&type=${type}`)
         : [`/v1/dashboard/alerts?limit=${max}`]
-      // for a counted type only the newest one is needed from the history
+      // pour un type compté, seule la plus récente est utile dans l'historique
       const countPaths = counted.map((type) => `/v1/dashboard/alerts?limit=1&type=${type}`)
       const [lists, lasts] = await Promise.all([
         Promise.all(paths.map((path) => getJson<Alert[]>(path, signal))),

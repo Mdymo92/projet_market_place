@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One PostgreSQL role per service (volet 1). Passwords come from .env, never from the repo.
+# Un rôle PostgreSQL par service (volet 1). Les mots de passe viennent de .env, jamais du dépôt.
 set -euo pipefail
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \

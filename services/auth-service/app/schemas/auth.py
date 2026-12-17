@@ -1,4 +1,4 @@
-"""API inputs and outputs, as in contracts/openapi/auth.yaml."""
+"""Entrées et sorties de l'API, comme dans contracts/openapi/auth.yaml."""
 
 from pydantic import BaseModel, Field
 

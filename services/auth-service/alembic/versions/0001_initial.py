@@ -1,4 +1,4 @@
-"""auth schema: users, roles, user_roles, refresh tokens, service accounts, access log; the 5 roles
+"""schéma auth : users, roles, user_roles, refresh tokens, comptes de service, journal d'accès ; les 5 rôles
 
 Revision ID: 0001
 Revises:

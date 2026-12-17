@@ -5,9 +5,9 @@ import { navigate } from '../lib/hash'
 import { frenchMessage } from '../lib/errors'
 
 interface LoginProps {
-  /** register: customer sign-up (POST /v1/auth/register); staff accounts are made by an admin (tab 6) */
+  /** register : inscription client (POST /v1/auth/register) ; les comptes du personnel sont créés par un admin (onglet 6) */
   mode?: 'login' | 'register'
-  /** shown from the shop: links back to it and between the two forms */
+  /** affiché depuis la boutique : liens vers elle et entre les deux formulaires */
   fromShop?: boolean
 }
 

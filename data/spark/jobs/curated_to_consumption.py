@@ -1,18 +1,23 @@
-"""Spark batch: lake curated zone -> consumption zone, the tables the Dashboard API reads (volet 2).
+"""Batch Spark : zone curated du lake -> zone consumption, les tables que lit la Dashboard API (volet 2).
 
-  kpis_daily            one row per day: orders, revenue, average basket, failed payments, stockout rate,
-                        sessions, conversion rate, abandoned carts (tab 1, GET /v1/dashboard/summary)
-  orders_hourly         orders and revenue per hour (tab 1, GET /v1/dashboard/hourly-orders)
-  warehouse_fill_daily  units, capacity, fill rate, near saturation, units shipped (tab 4)
-  top_products_daily    10 best products of the day by revenue, with their name, category and brand (tab 1)
-  sales_by_category_daily  units and revenue per day, category and brand: PostgreSQL order lines joined with
-                        the MongoDB catalog (a product missing from the catalog counts as "inconnu")
-  product_similarity    "souris similaires": for each product, the SIMILAR_TOP_N active products most like it,
-                        a blend of the specs (MongoDB), the co-views (clicks, Kafka) and the co-purchases
-                        (PostgreSQL order lines) of the last RECO_WINDOW_DAYS days; each with its reasons
-Every amount stays in integer cents; rates are between 0 and 1. Rebuilt on every run, partitioned by day.
+  kpis_daily            une ligne par jour : commandes, chiffre d'affaires, panier moyen, paiements échoués, taux de
+  rupture,
+                        sessions, taux de conversion, paniers abandonnés (onglet 1, GET /v1/dashboard/summary)
+  orders_hourly         commandes et chiffre d'affaires par heure (onglet 1, GET /v1/dashboard/hourly-orders)
+  warehouse_fill_daily  unités, capacité, taux de remplissage, proche de la saturation, unités expédiées (onglet 4)
+  top_products_daily    les 10 meilleurs produits du jour par chiffre d'affaires, avec nom, catégorie et marque
+  (onglet 1)
+  sales_by_category_daily  unités et chiffre d'affaires par jour, catégorie et marque : lignes de commande
+  PostgreSQL jointes avec
+                        le catalogue MongoDB (un produit absent du catalogue compte comme "inconnu")
+  product_similarity    "souris similaires" : pour chaque produit, les SIMILAR_TOP_N produits actifs qui lui
+  ressemblent le plus,
+                        un mélange des specs (MongoDB), des vues communes (clics, Kafka) et des achats communs
+                        (lignes de commande PostgreSQL) des RECO_WINDOW_DAYS derniers jours ; chacun avec ses raisons
+Chaque montant reste en centimes entiers ; les taux sont entre 0 et 1. Reconstruit à chaque lancement, partitionné
+par jour.
 
-Run: make lake-consumption   (after make lake-curated)
+Lancement : make lake-consumption   (après make lake-curated)
 """
 
 import datetime
@@ -21,7 +26,7 @@ import time
 
 CURATED = "s3a://curated"
 CONSUMPTION = "s3a://consumption"
-NEAR_SATURATION = 0.9  # same rule as the stock service (GET /v1/warehouses)
+NEAR_SATURATION = 0.9  # même règle que le service stock (GET /v1/warehouses)
 TOP_N = 10
 
 TABLES = {
@@ -32,15 +37,15 @@ TABLES = {
     "sales_by_category_daily": "day",
     "product_similarity": "day",
 }
-UNKNOWN = "inconnu"  # category and brand of a sold product the catalog does not know
+UNKNOWN = "inconnu"  # catégorie et marque d'un produit vendu que le catalogue ne connaît pas
 LAKE_TZ = os.getenv("LAKE_TZ", "Europe/Paris")
 
 # "souris similaires" (docs/recommandations.md)
 SIMILAR_TOP_N = 6
-RECO_WINDOW_DAYS = 30  # behaviour older than this no longer counts
-MIN_TOGETHER = 2  # a pair seen together in a single session (or order) is chance, not a signal
-BLEND = {"specs": 0.6, "views": 0.25, "purchases": 0.15}  # sums to 1: the final score stays between 0 and 1
-# weight of each spec in spec_score; a spec missing on either side is left out of the average
+RECO_WINDOW_DAYS = 30  # un comportement plus ancien ne compte plus
+MIN_TOGETHER = 2  # une paire vue ensemble dans une seule session (ou commande) relève du hasard, pas d'un signal
+BLEND = {"specs": 0.6, "views": 0.25, "purchases": 0.15}  # somme égale à 1 : le score final reste entre 0 et 1
+# poids de chaque spec dans spec_score ; une spec absente d'un côté est retirée de la moyenne
 SPEC_WEIGHTS = {
     "weight": 0.25,
     "brand": 0.15,
@@ -50,11 +55,12 @@ SPEC_WEIGHTS = {
     "dpi": 0.10,
     "polling": 0.05,
 }
-CLOSE_WEIGHT_G = 10  # reasons shown to the customer
+CLOSE_WEIGHT_G = 10  # raisons montrées au client
 CLOSE_PRICE = 0.2
 
 
-# ---------------------------------------------------------------- transforms (DataFrame in, DataFrame out)
+# ---------------------------------------------------------------- transformations (DataFrame en entrée, DataFrame en
+# sortie)
 
 
 def orders_per_day(orders):
@@ -65,7 +71,7 @@ def orders_per_day(orders):
         F.sum(F.col("is_revenue").cast("int")).cast("long").alias("orders"),
         F.sum(revenue).cast("long").alias("revenue_cents"),
         F.sum((F.col("status") == "payment_failed").cast("int")).cast("long").alias("failed_payments"),
-        F.count(F.lit(1)).cast("long").alias("orders_placed"),  # every order, paid or not
+        F.count(F.lit(1)).cast("long").alias("orders_placed"),  # toutes les commandes, payées ou non
     )
 
 
@@ -88,7 +94,8 @@ def sessions_per_day(sessions):
 
 
 def build_kpis_daily(orders, stock_daily, sessions=None):
-    """Full outer join on the day: a day with sessions but no order still shows up, with 0 orders."""
+    """Jointure externe complète sur le jour : un jour avec des sessions mais sans commande apparaît quand même, avec 0
+    commande."""
     from pyspark.sql import functions as F
 
     kpis = orders_per_day(orders).join(stockout_per_day(stock_daily), "day", "full")
@@ -166,8 +173,9 @@ def build_top_products_daily(order_lines, products=None, top_n: int = TOP_N):
 
 
 def with_catalog(order_lines, products):
-    """Order lines (PostgreSQL) + category and brand (MongoDB). A line keeps its place when the
-    product is not in the catalog: it counts under UNKNOWN, so revenue totals stay equal."""
+    """Lignes de commande (PostgreSQL) + catégorie et marque (MongoDB). Une ligne garde sa place quand le
+    produit n'est pas dans le catalogue : elle compte sous UNKNOWN, donc les totaux de chiffre d'affaires restent
+    égaux."""
     from pyspark.sql import functions as F
 
     catalog = products.select("product_id", "category", "brand", F.lit(True).alias("_in_catalog"))
@@ -193,10 +201,10 @@ def build_sales_by_category_daily(order_lines, products):
 
 
 def spec_similarity(products):
-    """Every pair (product, other active product) with a 0..1 score from the typed specs of the catalog.
+    """Chaque paire (produit, autre produit actif) avec un score 0..1 calculé à partir des specs typées du catalogue.
 
-    Each spec gives a 0..1 closeness (same brand = 1; weight 40 g apart or more = 0; ...), and spec_score is their
-    weighted average over the specs both products have. Archived products are never recommended."""
+    Chaque spec donne une proximité 0..1 (même marque = 1 ; 40 g d'écart ou plus = 0 ; ...), et spec_score est leur
+    moyenne pondérée sur les specs que les deux produits ont. Les produits archivés ne sont jamais recommandés."""
     from pyspark.sql import functions as F
 
     cols = [
@@ -215,7 +223,7 @@ def spec_similarity(products):
     pairs = a.crossJoin(b).where(F.col("a_product_id") != F.col("b_product_id"))
 
     def close(column, scale):
-        # greatest() skips nulls: test them first, or a missing spec would count as "far apart"
+        # greatest() ignore les nulls : les tester d'abord, sinon une spec absente compterait comme "très éloignée\"
         known = F.col(f"a_{column}").isNotNull() & F.col(f"b_{column}").isNotNull()
         return F.when(known, F.greatest(F.lit(0.0), 1 - F.abs(F.col(f"a_{column}") - F.col(f"b_{column}")) / scale))
 
@@ -257,10 +265,11 @@ def spec_similarity(products):
 
 
 def co_occurrence(baskets, basket_col: str, min_together: int = MIN_TOGETHER):
-    """Pairs of products found in the same basket (a session, an order) at least `min_together` times.
+    """Paires de produits trouvées dans le même panier (une session, une commande) au moins `min_together` fois.
 
-    together = baskets holding both; cosine = together / sqrt(baskets of A x baskets of B), so a best seller is not
-    "similar" to everything; score = cosine / the best cosine of A, between 0 and 1 (1 = A's strongest pair)."""
+    together = paniers contenant les deux ; cosine = together / sqrt(paniers de A x paniers de B), pour qu'un
+    best-seller ne soit pas
+    "similaire" à tout ; score = cosine / le meilleur cosine de A, entre 0 et 1 (1 = la paire la plus forte de A)."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -285,9 +294,10 @@ def co_occurrence(baskets, basket_col: str, min_together: int = MIN_TOGETHER):
 
 
 def build_product_similarity(products, session_products=None, order_lines=None, since=None, top_n: int = SIMILAR_TOP_N):
-    """For each product, its top_n most similar active products. score = BLEND of the spec, co-view and
-    co-purchase scores (0..1). Without behaviour data (lake just started) the specs alone rank them.
-    `since`: first day of behaviour counted (RECO_WINDOW_DAYS ago in main)."""
+    """Pour chaque produit, ses top_n produits actifs les plus similaires. score = BLEND des scores specs, vues
+    communes et
+    achats communs (0..1). Sans données de comportement (lake qui vient de démarrer), les specs seules les classent.
+    `since` : premier jour de comportement compté (il y a RECO_WINDOW_DAYS jours dans main)."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -387,7 +397,7 @@ def main() -> None:
         .selectExpr("sum(orders) AS orders", "sum(orders_placed) AS placed", "sum(revenue_cents) AS revenue")
         .first()
     )
-    # the smoke test compares these totals with PostgreSQL
+    # le smoke test compare ces totaux avec PostgreSQL
     print(
         f"kpis_daily totals: orders {totals.orders}, placed {totals.placed}, revenue_cents {totals.revenue}", flush=True
     )
@@ -396,7 +406,7 @@ def main() -> None:
     save(build_top_products_daily(lines, products), "top_products_daily")
     built = len(TABLES) - 2
     if products is not None:
-        # integrity across the two sources: every product sold should be in the catalog
+        # intégrité entre les deux sources : chaque produit vendu devrait être dans le catalogue
         unknown = with_catalog(lines, products).where("NOT in_catalog").select("product_id").distinct().count()
         print(f"order lines vs catalog: {unknown} sold products missing from MongoDB", flush=True)
         save(build_sales_by_category_daily(lines, products), "sales_by_category_daily")

@@ -1,4 +1,4 @@
-"""Contracts are valid files, and the event generator follows the event contracts."""
+"""Les contrats sont des fichiers valides, et le générateur d'événements suit les contrats d'événements."""
 
 import json
 import random

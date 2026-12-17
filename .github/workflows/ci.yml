@@ -34,7 +34,7 @@ jobs:
           /etc/prometheus/tests/kafka_brokers_test.yml
 
   ui:
-    # the web app: lint, type check, unit tests (SSE parser, alert dedup, tabs per role), build
+    # l'application web : lint, vérification des types, tests unitaires (parseur SSE, dédoublonnage des alertes, onglets par rôle), build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,7 +53,7 @@ jobs:
       - run: npm run build
 
   lake-jobs:
-    # the Spark transforms of data/spark/jobs on a local Spark, with small hand-made rows
+    # les transformations Spark de data/spark/jobs sur un Spark local, avec de petites lignes faites à la main
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
         run: pip install -r data/spark/requirements-test.txt
       - name: Spark job tests
         env:
-          REQUIRE_SPARK: "1"   # fail instead of skipping if Spark cannot start
+          REQUIRE_SPARK: "1"   # échouer au lieu d'ignorer les tests si Spark ne démarre pas
         run: python -m pytest -q data/spark/tests
 
   database-scripts:
@@ -117,7 +117,7 @@ jobs:
 
       - name: Alembic migrations and seed of each service, run twice (idempotent)
         run: |
-          migrate() { # dir role password
+          migrate() { # dossier rôle mot_de_passe
             for i in 1 2; do
               (cd "services/$1" && DATABASE_URL="postgresql+psycopg://$2:$3@localhost:5432/market" \
                 sh -c 'alembic upgrade head && if [ -f app/seed.py ]; then python -m app.seed; fi')

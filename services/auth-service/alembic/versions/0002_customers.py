@@ -1,4 +1,4 @@
-"""customer role and customer name (teacher's note: shop customers log in to order)
+"""rôle customer et nom du client (note de l'enseignant : les clients de la boutique se connectent pour commander)
 
 Revision ID: 0002
 Revises: 0001

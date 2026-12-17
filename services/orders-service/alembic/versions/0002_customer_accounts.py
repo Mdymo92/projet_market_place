@@ -1,7 +1,9 @@
-"""link a shop customer to their account in the auth service (customers.user_id = auth user id)
+"""relier un client de la boutique à son compte dans le service auth (customers.user_id = id utilisateur auth)
 
-No foreign key: auth.users is another service's schema. The orders service fills user_id the first time
-a customer calls it (GET /v1/auth/me with the customer's token, then match on email or create the row).
+Pas de clé étrangère : auth.users est le schéma d'un autre service. Le service commandes remplit user_id la première
+fois
+qu'un client l'appelle (GET /v1/auth/me avec le token du client, puis correspondance sur l'email ou création de la
+ligne).
 
 Revision ID: 0002
 Revises: 0001

@@ -1,4 +1,4 @@
--- Adds ~200k orders over 3 months so EXPLAIN before/after shows a real difference.
+-- Ajoute ~200k commandes sur 3 mois pour que EXPLAIN avant/après montre une vraie différence.
 INSERT INTO orders.orders (customer_id, status, total_cents, created_at)
 SELECT 1 + (random() * 24)::int,
        (ARRAY['paid', 'preparing', 'delivered', 'payment_failed'])[1 + (random() * 3)::int],

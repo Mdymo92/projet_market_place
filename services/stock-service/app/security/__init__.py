@@ -1,4 +1,4 @@
-"""JWT and roles (volet 3). Kong refuses a missing or expired token (401); each route checks the role (403)."""
+"""JWT et rôles (volet 3). Kong refuse un token absent ou expiré (401) ; chaque route vérifie le rôle (403)."""
 
 from app.security.dependencies import current_principal, require
 from app.security.jwt import Principal, create_access_token, decode_token

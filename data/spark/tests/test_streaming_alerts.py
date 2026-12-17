@@ -1,4 +1,5 @@
-"""The streaming logic on static DataFrames (same functions the streaming queries run), on a local Spark."""
+"""La logique de streaming sur des DataFrames statiques (les mêmes fonctions que lancent les requêtes de streaming),
+sur un Spark local."""
 
 import json
 from datetime import datetime, timedelta
@@ -44,7 +45,7 @@ def test_flatten_reads_kafka_rows_with_the_contract(spark):
         "topic string, value binary, timestamp timestamp",
     )
     rows = job.flatten(kafka, "clicks", job.load_contract("click")).collect()
-    assert len(rows) == 1  # the broken message is skipped, not a crash of the stream
+    assert len(rows) == 1  # le message cassé est ignoré, ce n'est pas un crash du flux
     assert (rows[0].session_id, rows[0].customer_id, rows[0].product_id) == ("s1", 36, 7)
     assert rows[0].warehouse_id is None
 
@@ -71,11 +72,11 @@ def test_order_spike_and_payment_failure_alerts(spark, events):
     rows += [ev("payments", "payment_failed", T)] * 3 + [ev("payments", "payment_succeeded", T)] * 2
     alerts = {a.type: a for a in job.window_alerts(job.kpis_per_minute(events(rows)), spike_per_min=3).collect()}
     assert alerts["order_spike"].alert_id == "order_spike:2026-12-02T10:00"
-    assert alerts["order_spike"].severity == "warning"  # 4 > 3 but not > 6
+    assert alerts["order_spike"].severity == "warning"  # 4 > 3 mais pas > 6
     assert alerts["payment_failure"].message == "60 % des paiements ont échoué en une minute (3 sur 5)"
     assert alerts["order_spike"].message == "4 passages en caisse et commandes en une minute (seuil 3)"
     calm = job.window_alerts(job.kpis_per_minute(events(rows[:3])), spike_per_min=3).collect()
-    assert calm == []  # 3 checkouts is not above 3, and no payment at all
+    assert calm == []  # 3 passages en caisse n'est pas au-dessus de 3, et aucun paiement
 
 
 def test_abandoned_cart_only_for_identified_customers(events):
@@ -112,7 +113,7 @@ def test_warehouse_saturation_follows_the_running_stock(spark, events):
         "warehouse_id long, name string, capacity_units long, stored_units long",
     )
     start = {a.alert_id for a in job.warehouse_alerts(base, F.lit(T)).collect()}
-    assert start == {"warehouse_saturation:3:2026-12-02"}  # 93 % at start
+    assert start == {"warehouse_saturation:3:2026-12-02"}  # 93 % au démarrage
     assert job.warehouse_alerts(base, F.lit(T)).first().message == "Marseille est plein à 93 %"
     moves = events([ev("inventory", "stock_adjusted", T, warehouse_id=1, delta=60, product_id=1, quantity_after=70)])
     after = job.apply_deltas(base, moves)
@@ -138,8 +139,10 @@ def test_alert_messages_follow_the_contract(spark, events):
 
 
 def test_alerts_are_saved_by_one_query_at_a_time():
-    """The three queries call save_alerts from parallel threads; two Delta MERGEs at once on the alerts table
-    fail with ConcurrentAppendException and stop the job. No Spark needed: only the serialization is checked."""
+    """Les trois requêtes appellent save_alerts depuis des threads parallèles ; deux MERGE Delta en même temps sur la
+    table des alertes
+    échouent avec ConcurrentAppendException et arrêtent le job. Pas besoin de Spark : seule la sérialisation est
+    vérifiée."""
     import threading
     import time
 
@@ -156,12 +159,12 @@ def test_alerts_are_saved_by_one_query_at_a_time():
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert most[0] == 1
-    assert job.save_alerts.__wrapped__  # the real save_alerts goes through it
+    assert job.save_alerts.__wrapped__  # le vrai save_alerts passe par là
 
 
 def test_only_alerts_never_stored_are_kept():
-    """save_alerts checks the alerts of a micro-batch against the ids kept in the driver, not the whole table
-    (reading it back at every save made each micro-batch last 40-85 s on a laptop)."""
+    """save_alerts compare les alertes d'un micro-batch aux ids gardés dans le driver, pas à toute la table
+    (la relire à chaque sauvegarde faisait durer chaque micro-batch 40 à 85 s sur un portable)."""
     from collections import namedtuple
 
     row = namedtuple("Row", "alert_id n")

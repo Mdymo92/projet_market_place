@@ -1,6 +1,7 @@
-"""Create (auth service) and check (every service) the JWT.
+"""Crée (service auth) et vérifie (chaque service) le JWT.
 
-Claims: sub (user id, never the email: a JWT can be read), roles, iss (matched by Kong), iat, exp (15 min).
+Claims : sub (id de l'utilisateur, jamais l'email : un JWT peut être lu), roles, iss (vérifié par Kong), iat, exp
+(15 min).
 """
 
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ from app.security.rbac import allowed
 class Principal:
     subject: str
     roles: tuple[str, ...]
-    # the raw token, to call another service on behalf of the caller (never logged: repr=False)
+    # le token brut, pour appeler un autre service au nom de l'appelant (jamais loggé : repr=False)
     token: str = field(default="", repr=False, compare=False)
 
     def can(self, action: str) -> bool:

@@ -1,30 +1,36 @@
-"""Spark Structured Streaming: KPIs per minute and alerts, straight from Kafka (volet 4).
+"""Spark Structured Streaming : KPI par minute et alertes, directement depuis Kafka (volet 4).
 
-Reads the topics clicks, orders, payments, inventory (from now on: startingOffsets=latest), parsed with the
-schemas of their contracts, and runs three streaming queries (trigger every 10 s, checkpoints on MinIO):
+Lit les topics clicks, orders, payments, inventory (à partir de maintenant : startingOffsets=latest), parsés avec les
+schémas de leurs contrats, et lance trois requêtes de streaming (déclenchement toutes les 10 s, checkpoints sur MinIO) :
 
-1. KPIs per minute   1-minute tumbling windows on event time, watermark 2 min, update mode: each trigger
-                     MERGEs the open windows into consumption/realtime_kpis (views, carts, checkouts, orders,
-                     revenue, payments, failed payments, ingest latency). From these windows:
-                       order_spike       checkouts + orders in one minute above ORDER_SPIKE_PER_MIN
-                       payment_failure   more than 20 % failed payments in a minute (at least 5 payments)
-2. Sessions          session windows (gap 2 min) on clicks, append mode:
-                       abandoned_cart    an identified customer added to cart and left without checkout
-3. Stock             stateless on stock_changed events, plus a running sum per warehouse:
-                       low_stock         a product line at or under LOW_STOCK_THRESHOLD units
-                       warehouse_saturation  stock / capacity above 90 % (start: PostgreSQL snapshot read
-                                         with analytics_reader, then + every stock delta)
+1. KPI par minute    fenêtres fixes d'1 minute sur l'heure d'événement, watermark 2 min, mode update : chaque
+   déclenchement
+                     fait un MERGE des fenêtres ouvertes dans consumption/realtime_kpis (vues, paniers, passages en
+                     caisse, commandes,
+                     chiffre d'affaires, paiements, paiements échoués, latence d'ingestion). À partir de ces fenêtres :
+                       order_spike       passages en caisse + commandes en une minute au-dessus de ORDER_SPIKE_PER_MIN
+                       payment_failure   plus de 20 % de paiements échoués en une minute (au moins 5 paiements)
+2. Sessions          fenêtres de session (écart 2 min) sur les clics, mode append :
+                       abandoned_cart    un client identifié a ajouté au panier et est parti sans passer en caisse
+3. Stock             sans état sur les événements stock_changed, plus une somme courante par entrepôt :
+                       low_stock         une ligne produit à LOW_STOCK_THRESHOLD unités ou moins
+                       warehouse_saturation  stock / capacité au-dessus de 90 % (au démarrage : snapshot PostgreSQL lu
+                                         avec analytics_reader, puis + chaque delta de stock)
 
-Every alert has a deterministic alert_id: only alerts never seen are published on the Kafka topic `alerts`
-(contract contracts/events/alert.json), then appended to consumption/alerts. The ids already stored are read
-once at start and kept in the driver (KnownAlerts): reading them back from the table at every save made each
-micro-batch last 40-85 s on a laptop. A replayed micro-batch can publish an alert twice at worst (at least
-once); consumers drop the same alert_id. The table is compacted (OPTIMIZE) at start and every 100 appends.
-The three queries run their micro-batches in parallel threads of the same driver and all write consumption/alerts:
-save_alerts takes a lock, so that they share KNOWN safely (it was added when they MERGEd: two MERGEs on the same
-partition failed with ConcurrentAppendException and the alerts came minutes late).
+Chaque alerte a un alert_id déterministe : seules les alertes jamais vues sont publiées sur le topic Kafka `alerts`
+(contrat contracts/events/alert.json), puis ajoutées à consumption/alerts. Les ids déjà stockés sont lus
+une fois au démarrage et gardés dans le driver (KnownAlerts) : les relire dans la table à chaque sauvegarde faisait
+durer chaque
+micro-batch 40 à 85 s sur un portable. Un micro-batch rejoué peut publier une alerte deux fois au pire (at least
+once) ; les consommateurs écartent le même alert_id. La table est compactée (OPTIMIZE) au démarrage et tous les 100
+ajouts.
+Les trois requêtes lancent leurs micro-batchs dans des threads parallèles du même driver et écrivent toutes dans
+consumption/alerts :
+save_alerts prend un verrou, pour qu'elles partagent KNOWN sans risque (il a été ajouté quand elles faisaient des
+MERGE : deux MERGE sur la même
+partition échouaient avec ConcurrentAppendException et les alertes arrivaient avec des minutes de retard).
 
-Run: always on in the spark-alerts container (profile data).
+Lancement : toujours actif dans le conteneur spark-alerts (profil data).
 """
 
 import functools
@@ -34,7 +40,7 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other jobs of data/spark/jobs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # les autres jobs de data/spark/jobs
 import stream_metrics  # noqa: E402  offsets read, for the Kafka lag in Prometheus
 from raw_to_staging import envelope_schema, load_contract  # noqa: E402  same contracts and parsing as the batch
 
@@ -44,7 +50,7 @@ ALERTS_PATH = f"{CONSUMPTION}/alerts"
 CHECKPOINTS = "s3a://checkpoints/streaming_alerts"
 TOPICS = {"clicks": "click", "orders": "order", "payments": "payment", "inventory": "stock_changed"}
 
-# the generator makes about 70 checkouts a minute in normal mode, 750 in black_friday mode
+# le générateur fait environ 70 passages en caisse par minute en mode normal, 750 en mode black_friday
 ORDER_SPIKE_PER_MIN = int(os.getenv("ORDER_SPIKE_PER_MIN", "200"))
 PAYMENT_FAILURE_RATE = 0.2
 PAYMENT_FAILURE_MIN_PAYMENTS = 5
@@ -53,7 +59,7 @@ SATURATION = 0.9
 SESSION_GAP = "2 minutes"
 WATERMARK = "2 minutes"
 
-# one flat row per event, whatever its topic (missing fields are NULL)
+# une ligne à plat par événement, quel que soit son topic (les champs absents sont NULL)
 COLUMNS = {
     "session_id": "string",
     "customer_id": "long",
@@ -71,7 +77,7 @@ COLUMNS = {
 
 
 def flatten(kafka_df, topic: str, contract):
-    """Kafka rows of one topic -> topic, event_type, occurred_at, kafka_ts and the COLUMNS."""
+    """Lignes Kafka d'un topic -> topic, event_type, occurred_at, kafka_ts et les COLUMNS."""
     from pyspark.sql import functions as F
 
     parsed = kafka_df.where(F.col("topic") == topic).withColumn(
@@ -97,7 +103,7 @@ def ms_between(later, earlier):
     return (F.unix_micros(later) - F.unix_micros(earlier)) / 1000.0
 
 
-# ---------------------------------------------------------------- 1. KPIs per minute
+# ---------------------------------------------------------------- 1. KPI par minute
 
 
 def kpis_per_minute(events):
@@ -133,7 +139,7 @@ def kpis_per_minute(events):
 
 
 def alert_columns(df, alert_type, alert_id, severity, message, at, window_start=None, window_end=None, context=None):
-    """The common alert row: alert_id, type, severity, message, at, window, context (JSON text)."""
+    """La ligne d'alerte commune : alert_id, type, severity, message, at, window, context (texte JSON)."""
     from pyspark.sql import functions as F
 
     null_ts = F.lit(None).cast("timestamp")
@@ -150,7 +156,8 @@ def alert_columns(df, alert_type, alert_id, severity, message, at, window_start=
 
 
 def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
-    """order_spike and payment_failure from the minute KPIs (open windows included: alert as soon as it happens)."""
+    """order_spike et payment_failure à partir des KPI par minute (fenêtres ouvertes comprises : alerte dès que ça
+    arrive)."""
     from pyspark.sql import functions as F
 
     ws = F.date_format("window_start", "yyyy-MM-dd'T'HH:mm")
@@ -161,7 +168,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
         F.concat(F.lit("order_spike:"), ws),
         F.when(buying > 2 * spike_per_min, F.lit("critical")).otherwise(F.lit("warning")),
         F.format_string("%d passages en caisse et commandes en une minute (seuil %d)", buying, F.lit(spike_per_min)),
-        F.col("window_start"),  # latency of a window alert counts from the start of its minute
+        F.col("window_start"),  # la latence d'une alerte de fenêtre compte à partir du début de sa minute
         F.col("window_start"),
         F.col("window_end"),
         F.struct(buying.alias("count"), F.lit(spike_per_min).alias("threshold")),
@@ -183,7 +190,7 @@ def window_alerts(kpis, spike_per_min: int = ORDER_SPIKE_PER_MIN):
     return spikes.unionByName(failures)
 
 
-# ---------------------------------------------------------------- 2. abandoned carts
+# ---------------------------------------------------------------- 2. paniers abandonnés
 
 
 def sessions(clicks):
@@ -205,7 +212,7 @@ def sessions(clicks):
 
 
 def abandoned_cart_alerts(session_rows):
-    """Only identified customers: they are the ones the shop can remind of their cart."""
+    """Seulement les clients identifiés : ce sont eux que la boutique peut relancer sur leur panier."""
     from pyspark.sql import functions as F
 
     left = session_rows.where((F.col("add_to_cart") > 0) & (F.col("checkouts") == 0) & F.col("customer_id").isNotNull())
@@ -226,7 +233,7 @@ def abandoned_cart_alerts(session_rows):
 
 
 def low_stock_alerts(stock_events, threshold: int = LOW_STOCK_THRESHOLD):
-    """One alert per product line and hour at most (the id holds the hour)."""
+    """Une alerte par ligne produit et par heure au plus (l'id contient l'heure)."""
     from pyspark.sql import functions as F
 
     low = stock_events.where(F.col("quantity_after") <= threshold)
@@ -250,7 +257,7 @@ def low_stock_alerts(stock_events, threshold: int = LOW_STOCK_THRESHOLD):
 
 
 def warehouse_alerts(levels, at):
-    """levels: warehouse_id, name, capacity_units, stored_units. One alert per warehouse and day at most."""
+    """levels : warehouse_id, name, capacity_units, stored_units. Une alerte par entrepôt et par jour au plus."""
     from pyspark.sql import functions as F
 
     fill = F.col("stored_units") / F.col("capacity_units")
@@ -267,7 +274,7 @@ def warehouse_alerts(levels, at):
 
 
 def apply_deltas(levels, stock_events):
-    """Running stock per warehouse: previous level + the deltas of the new stock events."""
+    """Stock courant par entrepôt : niveau précédent + les deltas des nouveaux événements de stock."""
     from pyspark.sql import functions as F
 
     moved = stock_events.groupBy("warehouse_id").agg(F.sum("delta").alias("moved"))
@@ -278,11 +285,11 @@ def apply_deltas(levels, stock_events):
     )
 
 
-# ---------------------------------------------------------------- alert sink
+# ---------------------------------------------------------------- sink des alertes
 
 
 def to_alert_event(alerts):
-    """Alert rows -> Kafka records (key alert_id, value = contracts/events/alert.json)."""
+    """Lignes d'alerte -> enregistrements Kafka (clé alert_id, valeur = contracts/events/alert.json)."""
     from pyspark.sql import functions as F
 
     iso = "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"
@@ -307,7 +314,7 @@ def to_alert_event(alerts):
 
 
 def one_at_a_time(fn):
-    """Serialize the calls of fn across threads (the micro-batches of the three queries)."""
+    """Sérialise les appels de fn entre threads (les micro-batchs des trois requêtes)."""
     lock = threading.Lock()
 
     @functools.wraps(fn)
@@ -319,11 +326,13 @@ def one_at_a_time(fn):
 
 
 class KnownAlerts:
-    """alert_id of every stored alert, kept in the driver: read once from the table, then grown by each save.
+    """alert_id de chaque alerte stockée, gardé dans le driver : lu une fois depuis la table, puis complété à chaque
+    sauvegarde.
 
-    Before, every save read alert_id back from the whole table to find the new alerts: with ~1,500 small files on
-    MinIO, 4 saves per round of the three queries, one after the other, a micro-batch took 40 to 85 s instead of
-    10 s and the Kafka lag reached 200 s on a laptop. A few thousand ids a day fit in memory.
+    Avant, chaque sauvegarde relisait alert_id dans toute la table pour trouver les nouvelles alertes : avec ~1 500
+    petits fichiers sur
+    MinIO, 4 sauvegardes par tour des trois requêtes, l'une après l'autre, un micro-batch prenait 40 à 85 s au lieu de
+    10 s et le lag Kafka atteignait 200 s sur un portable. Quelques milliers d'ids par jour tiennent en mémoire.
     """
 
     def __init__(self) -> None:
@@ -344,14 +353,16 @@ class KnownAlerts:
 
 
 KNOWN = KnownAlerts()
-# each new alert batch appends one small file per day: compact the days written every COMPACT_EVERY appends
+# chaque nouveau lot d'alertes ajoute un petit fichier par jour : compacter les jours écrits tous les COMPACT_EVERY
+# ajouts
 COMPACT_EVERY = int(os.getenv("ALERTS_COMPACT_EVERY", "100"))
 
 
 def compact_alerts(spark, days=None) -> None:
-    """Delta OPTIMIZE (bin-packing) of the alerts table, all of it or only some `day` partitions.
+    """OPTIMIZE Delta (bin-packing) de la table des alertes, en entier ou seulement certaines partitions `day`.
 
-    Readers keep their snapshot and appends do not conflict with it; old files stay until a VACUUM.
+    Les lecteurs gardent leur snapshot et les ajouts n'entrent pas en conflit avec lui ; les anciens fichiers
+    restent jusqu'à un VACUUM.
     """
     from delta.tables import DeltaTable
 
@@ -369,7 +380,7 @@ def compact_alerts(spark, days=None) -> None:
 
 
 def new_alert_rows(rows, known: set[str]) -> list:
-    """Rows whose alert_id was never stored, each id once (first row wins)."""
+    """Lignes dont l'alert_id n'a jamais été stocké, chaque id une fois (la première ligne gagne)."""
     fresh, seen = [], set()
     for row in rows:
         if row.alert_id not in known and row.alert_id not in seen:
@@ -386,11 +397,11 @@ def publish_alerts(alerts, bootstrap: str) -> None:
 
 @one_at_a_time
 def save_alerts(spark, alerts, bootstrap: str) -> int:
-    """Keep only alerts never seen, publish them on Kafka, then append them to the table. Returns how many.
+    """Garde seulement les alertes jamais vues, les publie sur Kafka, puis les ajoute à la table. Renvoie leur nombre.
 
-    A micro-batch raises a handful of alerts at most: they are collected to the driver and checked against the
-    alert_ids already stored (KNOWN), so the table is never read here. Plain appends, no MERGE: Delta never
-    makes two appends conflict, and the lock keeps KNOWN consistent between the three queries.
+    Un micro-batch lève une poignée d'alertes au plus : elles sont ramenées au driver et comparées aux
+    alert_id déjà stockés (KNOWN), donc la table n'est jamais lue ici. De simples ajouts, pas de MERGE : Delta ne
+    fait jamais entrer deux ajouts en conflit, et le verrou garde KNOWN cohérent entre les trois requêtes.
     """
     from datetime import datetime, timezone
 
@@ -406,8 +417,9 @@ def save_alerts(spark, alerts, bootstrap: str) -> int:
         .withColumn("latency_ms", ms_between(detected_at, F.col("at")))
         .withColumn("day", F.to_date("at"))
     )
-    # Kafka first: if the append then fails, the replay publishes again and consumers drop the same alert_id;
-    # the other way round, an alert could be stored and never published
+    # Kafka d'abord : si l'ajout échoue ensuite, le rejeu publie à nouveau et les consommateurs écartent le même
+    # alert_id ;
+    # dans l'autre sens, une alerte pourrait être stockée et jamais publiée
     publish_alerts(new, bootstrap)
     new.write.format("delta").mode("append").partitionBy("day").save(ALERTS_PATH)
     KNOWN.ids.update(row.alert_id for row in fresh)
@@ -427,7 +439,7 @@ def save_alerts(spark, alerts, bootstrap: str) -> int:
 
 
 def warehouse_snapshot(spark):
-    """Stock per warehouse at start, read with the read-only role (same options as the batch extract)."""
+    """Stock par entrepôt au démarrage, lu avec le rôle en lecture seule (mêmes options que l'extraction batch)."""
     from batch_postgres_to_raw import jdbc_options
 
     opts = jdbc_options()
@@ -449,7 +461,8 @@ def main() -> None:
     bootstrap = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
     stream_metrics.install(spark)
     try:
-        compact_alerts(spark)  # the small files of the previous runs, once, before the queries start
+        # les petits fichiers des lancements précédents, une fois, avant que les requêtes démarrent
+        compact_alerts(spark)
     except Exception as error:  # noqa: BLE001  a failed compaction only leaves the files as they were
         print(f"alerts compaction skipped: {error}", flush=True)
     KNOWN.load(spark)
@@ -468,12 +481,12 @@ def main() -> None:
         flat = flatten(kafka, topic, contract)
         events = flat if events is None else events.unionByName(flat)
 
-    # 1. KPIs per minute (+ order_spike, payment_failure)
+    # 1. KPI par minute (+ order_spike, payment_failure)
     def kpis_batch(batch, batch_id):
         started = time.monotonic()
         batch = batch.cache()
         if DeltaTable.isDeltaTable(spark, KPIS_PATH):
-            # day first: Delta reads only the partitions of the open windows, not the whole table
+            # le jour d'abord : Delta ne lit que les partitions des fenêtres ouvertes, pas toute la table
             DeltaTable.forPath(spark, KPIS_PATH).alias("t").merge(
                 batch.alias("s"), "t.day = s.day AND t.window_start = s.window_start"
             ).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
@@ -500,9 +513,10 @@ def main() -> None:
     )
 
     def stock_batch(batch, batch_id):
-        # `base` holds the running stock per warehouse: snapshot at start + every delta seen since
+        # `base` contient le stock courant par entrepôt : snapshot au démarrage + chaque delta vu depuis
         nonlocal base
-        if batch.isEmpty():  # no stock event in 10 s (most of the time): nothing moved, leave the cores to the KPIs
+        # aucun événement de stock en 10 s (la plupart du temps) : rien n'a bougé, laisser les cœurs aux KPI
+        if batch.isEmpty():
             return
         started = time.monotonic()
         low = save_alerts(spark, low_stock_alerts(batch), bootstrap)

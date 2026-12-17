@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ASSIGNABLE_ROLES, MATRIX, MATRIX_COLUMNS, cellKind, cellText, parseMatrix, sameRoles, toggleRole, validateNewUser, isTestAccount } from './access'
 import { ROLE_LABELS } from './rbac'
-// read as text by Vite: the copy in access.ts must stay the matrix of the docs
+// lu comme texte par Vite : la copie dans access.ts doit rester la matrice de la doc
 import RBAC_MD from '../../../docs/rbac.md?raw'
 
 describe('rights matrix of tab 6', () => {
