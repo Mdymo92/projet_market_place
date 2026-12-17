@@ -1,6 +1,9 @@
-# Haute disponibilité du service commandes (critère 10)
+# Haute disponibilité : service commandes et Kafka (critère 10)
 
-Le service commandes porte le Saga (prix, réservation du stock, paiement, confirmation) : s'il tombe, plus personne ne peut commander. Il tourne donc en **deux instances** derrière Kong, et un test arrête puis fait planter une instance pendant une charge réelle.
+Deux briques sont redondantes, chacune avec un test de panne qui tourne sur la vraie stack :
+
+- **le service commandes**, qui porte le Saga (prix, réservation du stock, paiement, confirmation) : s'il tombe, plus personne ne peut commander. Il tourne en **deux instances** derrière Kong, et un test arrête puis fait planter une instance pendant une charge réelle (sections 1 à 4) ;
+- **Kafka**, qui transporte tous les événements (commandes, paiements, stock, clics) vers le lac et les alertes : c'est un **cluster de 3 brokers**, chaque partition a 3 copies, et un test arrête un broker pendant que des commandes passent (section 5).
 
 ## 1. Ce qui est déployé
 
@@ -53,11 +56,63 @@ Le rapport affiche aussi ce que Kong voit de chaque instance juste après chaque
 
 **Après avoir récupéré cette version**, une stack déjà lancée doit faire une fois `make down`, ou sous Windows `docker compose --profile data --profile obs --profile ui --profile load down --remove-orphans` (tous les profils, sans `-v` : les données restent ; avec un simple `docker compose down`, les conteneurs des profils data, obs et ui gardent l'ancien réseau et Kafka ne trouve plus son propre nom, `UnknownHostException: kafka`), puis `up -d --build`, pour que Docker recrée le réseau avec son sous-réseau fixe.
 
-## 5. Limites
+## 5. Kafka : 3 brokers, 3 copies de chaque message
+
+### Ce qui est déployé
+
+| Élément | Où | Rôle |
+| --- | --- | --- |
+| `kafka`, `kafka-2`, `kafka-3` | `docker-compose.yml` | Trois nœuds KRaft (chacun broker et contrôleur, pas de ZooKeeper), un volume chacun (`kafka-1-data`, `kafka-2-data`, `kafka-3-data`). Les 3 contrôleurs votent : le cluster garde un contrôleur actif tant que 2 nœuds sur 3 tournent. Le premier garde le nom `kafka`, donc les commandes des docs (`docker compose exec kafka …`) marchent toujours. 384 Mo de tas Java et 768 Mo au plus par broker (environ 300 Mo utilisés au repos chacun). |
+| 3 copies par partition | `data/kafka/create_topics.sh` | Chaque topic est créé avec `--replication-factor 3` : une copie sur chaque broker, le leader de chaque partition sur un broker différent (partition 0 sur le broker 1, partition 1 sur le 2, partition 2 sur le 3 pour `orders`). Topics internes (offsets des groupes de consommateurs, transactions) aussi en 3 copies. |
+| `min.insync.replicas=2` et `acks=all` | topics, et les producteurs (relais outbox de chaque service, générateur, Spark) | Une écriture n'est confirmée qu'une fois **reçue par 2 brokers au moins**. Si le leader meurt juste après, un autre broker a déjà le message : rien n'est perdu. |
+| `unclean.leader.election.enable=false` | brokers | Un broker en retard ne peut pas devenir leader : on préfère bloquer une partition que perdre des messages confirmés. |
+| Liste des 3 brokers | `KAFKA_BOOTSTRAP` de chaque service, Spark, générateur, Kafka UI, kafka-exporter | Chaque client connaît les 3 adresses : s'il redémarre pendant qu'un broker est arrêté, il se connecte aux autres. |
+| Alertes Prometheus | `observability/prometheus/alerts.yml` | `KafkaBrokerDown` (moins de 3 brokers vus par kafka-exporter, après 15 s) et `KafkaUnderReplicatedPartitions` (des partitions ont moins de 3 copies à jour, après 1 min). Testées sur des séries simulées en CI (`tests/kafka_brokers_test.yml`). |
+
+### Ce qui se passe selon le nombre de brokers arrêtés
+
+| Brokers en marche | Commandes (API) | Événements | Pourquoi |
+| --- | --- | --- | --- |
+| 3 | normales | publiés tout de suite | cas normal |
+| **2** | **normales** | **publiés tout de suite**, rien en attente | Les partitions dont le leader est tombé élisent un autre leader parmi les copies à jour en quelques secondes. Il reste 2 copies, `min.insync.replicas=2` est respecté. Le broker qui revient recopie ce qu'il a manqué, puis repasse dans les copies à jour (ISR). |
+| 1 | normales | **en attente dans l'outbox**, publiés au retour d'un 2ᵉ broker | Une seule copie ne suffit plus pour `acks=all` : Kafka refuse l'écriture plutôt que de la confirmer sur un seul disque. C'est le choix de la cohérence (CP du théorème CAP) pour des commandes et des paiements. |
+| 0 | normales | en attente dans l'outbox | Kafka n'est pas sur le chemin d'une commande (pattern outbox, « Failure test 2 » du smoke test). |
+
+Mesuré sur la stack (conteneur Linux, 17/12) : avec 2 brokers arrêtés, une commande répond 201 en 0,1 s, ses 2 événements attendent dans l'outbox et partent **7 s** après le redémarrage des brokers ; avec les 3 arrêtés, l'outbox se vide 10 s après leur redémarrage.
+
+### Le test de bascule Kafka
+
+`make kafka-failover` (sous Windows : `powershell -ExecutionPolicy Bypass -File ci\load\kafka-failover.ps1`), aussi joué par le smoke test (« Failure test 2b »). Par défaut il arrête `kafka`, le broker 1, celui que tous les clients connaissaient seul avant le passage à 3 brokers (`BROKER=kafka-2` ou `-Broker kafka-2` pour en choisir un autre).
+
+1. Affiche les copies du topic `orders` : `Replicas: 1,2,3`, `Isr: 1,2,3` pour chaque partition.
+2. `docker compose stop kafka`, puis affiche de nouveau : le leader de la partition 0 est passé du broker 1 à un autre, `Isr` ne contient plus le 1.
+3. Passe 5 commandes par Kong : chacune doit répondre **201 paid**.
+4. Vérifie que les outbox (commandes, paiements, stock) se vident **sans attendre le retour du broker**, et que le topic `orders` a bien reçu les nouveaux événements.
+5. `docker compose start kafka`, attend qu'aucune partition n'ait moins de 3 copies à jour, et affiche le résultat final.
+
+Premier passage (conteneur Linux, 17/12) :
+
+```
+[16:22:17] docker compose stop kafka
+[16:22:25] with kafka down (leaders moved, Isr = 2 brokers):
+Partition: 0	Leader: 2	Replicas: 1,2,3	Isr: 2,3
+Partition: 1	Leader: 2	Replicas: 2,3,1	Isr: 2,3
+Partition: 2	Leader: 3	Replicas: 3,1,2	Isr: 3,2
+[16:22:28] order 1 -> 201 61 paid          (… 5 commandes payées)
+[16:22:30] events still waiting in the outboxes: 0
+[16:22:32] new events in topic orders while kafka was down: 10
+[16:22:43] kafka back in sync after 11 s
+[16:22:45] kafka failover: PASSED (5/5 orders paid, 0 event lost, kafka back in sync)
+```
+
+**Après avoir récupéré cette version**, la stack doit être arrêtée entièrement une fois (tous les profils, `--remove-orphans`) : le broker unique et son volume `kafka-data` sont remplacés par 3 brokers et 3 nouveaux volumes. Les topics sont recréés vides (3 copies) ; les données de PostgreSQL, MongoDB et du lac restent. Les jobs Spark streaming reprennent sur les nouveaux topics (`failOnDataLoss=false`). L'ancien volume `market_kafka-data` ne sert plus et peut être supprimé (`docker volume rm market_kafka-data`).
+
+## 6. Limites
 
 - **Adresses fixes.** Elles remplacent ici un service discovery, que Docker Compose ne fournit pas pour un upstream Kong. Si le sous-réseau 10.213.0.0/16 est déjà pris sur une machine (VPN), on le change dans `docker-compose.yml` et dans `gateway/kong.yml.tmpl`. Sur Kubernetes, l'upstream pointerait vers le Service, et l'état des pods viendrait des readiness probes.
 
-- **Le reste n'est pas répliqué.** PostgreSQL, Kafka, MinIO et Kong lui-même ont un seul nœud (voir `docs/architecture/justification.md`, « Un seul nœud »). Le test montre la bascule d'un service sans état, pas d'une base. En production : PostgreSQL avec un réplica en streaming et bascule automatique (Patroni), 3 brokers Kafka avec `min.insync.replicas=2`, deux nœuds Kong derrière un répartiteur.
+- **Le reste n'est pas répliqué.** PostgreSQL, MongoDB, MinIO et Kong lui-même ont un seul nœud (voir `docs/architecture/justification.md`, « Un seul nœud »). En production : PostgreSQL avec un réplica en streaming et bascule automatique (Patroni), MongoDB en replica set, deux nœuds Kong derrière un répartiteur.
+- **Les 3 brokers sont sur la même machine.** Le test montre la réplication et l'élection d'un leader, pas la perte d'un disque ou d'une machine. En production, un broker par machine (ou par zone de disponibilité), avec `broker.rack` pour que les 3 copies soient sur 3 zones. La mémoire passe d'1 Go (un broker) à 3 × 768 Mo au plus.
 - **Un plantage coupe les appels en cours.** Kong ne renvoie jamais seul un POST déjà transmis à une instance (il pourrait créer une commande deux fois) : c'est au client de le renvoyer avec la même clé, et c'est pour cela que la clé est obligatoire. Un arrêt propre, lui, ne coupe rien.
 - **Les appels internes ne passent pas par Kong.** `catalog-service` appelle `orders-service` directement (nom Docker) : si cette instance est arrêtée, ses appels échouent jusqu'à son retour. En production, un service discovery (Kubernetes Service) ferait l'équilibrage pour les appels internes aussi.
 - **Même machine.** Les deux instances tournent sur le même hôte Docker : elles résistent à la panne d'un processus, pas à celle de la machine. Sur Kubernetes, deux réplicas sur deux nœuds (`podAntiAffinity`) et un `PodDisruptionBudget` couvriraient ce cas.
