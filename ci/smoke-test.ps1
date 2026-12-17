@@ -606,7 +606,7 @@ $kfoRc = $LASTEXITCODE
 $kfo | ForEach-Object { Log $_ }
 Check 'orders paid while broker 1 was down' @($kfo | Where-Object { $_ -match 'order \d+ -> 201 id \d+ paid' }).Count 5
 Check 'no event left in the outboxes with broker 1 down' (@($kfo | Where-Object { $_ -match 'events still waiting in the outboxes: \d+' }) -replace '^.*(events still)', '$1' | Select-Object -First 1) 'events still waiting in the outboxes: 0'
-Check 'broker 1 back in sync' @($kfo | Where-Object { $_ -match 'kafka back in sync' }).Count 1
+Check 'broker 1 back in sync' @($kfo | Where-Object { $_ -match 'kafka back in sync after' }).Count 1
 Check 'kafka failover test passed' $kfoRc 0
 
 Log "`n### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
