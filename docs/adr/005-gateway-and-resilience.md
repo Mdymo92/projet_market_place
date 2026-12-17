@@ -2,7 +2,6 @@
 
 - Status: accepted (2026-12-16)
 - Date: 2026-11-13
-- Owner: Philip
 - Volet: 3 (Platform & API)
 
 ## Context

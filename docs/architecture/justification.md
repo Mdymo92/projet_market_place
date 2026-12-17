@@ -14,9 +14,9 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
 
 ### Application web : React + Vite
 
-- **Rôle :** les cinq onglets de la maquette (Vue d'ensemble, Commandes, Catalogue, Logistique, Observabilité) et l'écran de connexion.
+- **Rôle :** la boutique (visiteurs et clients), les cinq onglets de la maquette (Vue d'ensemble, Commandes, Catalogue, Logistique, Observabilité), un sixième onglet Accès & rôles pour l'admin, et l'écran de connexion.
 - **Pourquoi :** écosystème le plus répandu pour reproduire fidèlement une maquette, démarrage instantané avec Vite, composants de graphiques disponibles. L'interface s'adapte au rôle de l'utilisateur et n'affiche aucun chiffre écrit en dur : tout vient des API.
-- **Écarté :** Angular, plus structurant mais trop lourd pour cinq onglets ; une page HTML statique, qui ne permettrait pas la gestion des rôles et du token.
+- **Écarté :** Angular, plus structurant mais trop lourd pour six onglets ; une page HTML statique, qui ne permettrait pas la gestion des rôles et du token.
 
 ### Grafana
 

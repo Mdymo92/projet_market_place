@@ -1,104 +1,54 @@
-# Projet Clic & Frag (Market) : où on en est, ce qui reste, pourquoi ces choix
+# Projet Clic & Frag (Market) : ce qui est fait, ce qui reste, pourquoi ces choix
 
-Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce fichier dit ce qui est fait, ce qui reste et pourquoi on a fait ces choix. Mis à jour le 4 décembre 2026.
+Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce fichier dit ce qui est fait, ce qui reste et pourquoi on a fait ces choix. Mis à jour le 17 décembre 2026.
 
 ## 1. Le projet en bref
 
-- **Sujet :** projet de fin de semestre du MS Data & IA (EFREI). Une plateforme data e-commerce avec 5 onglets (Vue d'ensemble, Commandes, Catalogue, Logistique, Observabilité) et 4 volets : stockage SQL/NoSQL, Data Lake, plateforme et API, temps réel.
-- **Boutique :** des souris gamer. 198 produits avec un prix, importés d'une fiche technique communautaire (`data/sources/`).
-- **Équipe :** Ilyes (volet data : lake, Kafka, Spark, Dashboard API, onglets 1 et 4) et Philip (volet plateforme : PostgreSQL, MongoDB, services, Kong, onglets 2 et 3).
+- **Sujet :** projet de fin de semestre du MS Data & IA (EFREI). Une plateforme data e-commerce en 4 volets : stockage SQL/NoSQL, Data Lake, plateforme et API, temps réel.
+- **Boutique :** Clic & Frag, des souris gaming. 198 produits avec un prix, importés d'une fiche technique communautaire (`data/sources/`).
+- **Application :** une boutique pour les visiteurs et les clients, et 6 onglets pour l'équipe interne selon le rôle : Vue d'ensemble, Commandes, Catalogue, Logistique, Observabilité, Accès & rôles.
+- **Organisation :** un volet data (lake, Kafka, Spark, Dashboard API, onglets 1, 4 et 5) et un volet plateforme (PostgreSQL, MongoDB, services, Kong, onglets 2, 3 et 6).
 - **Rendu :** 18 décembre 2026.
-- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Détails dans `README.md` et `CONTRIBUTING.md`.
+- **Démarrage :** `make up-all` (tout, comptes de test compris : auth-service les crée au démarrage), `make lake` (chaîne batch), `make black-friday` (démo temps réel), `make smoke` (test complet). Sous Windows sans `make`, les commandes `docker compose` équivalentes sont dans le `Makefile`. Détails dans `README.md` et `CONTRIBUTING.md`.
 
 ## 2. Ce qui est fait
 
-Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, 73 vérifications sur la plateforme entière, à chaque push), sauf ce qui est marqué « en revue ».
-
-### Socle
-
-- Dépôt structuré selon le modèle donné par l'enseignant : un dossier autonome par service, `data/`, `ui/`, `ci/` (ADR-007).
-- Contrats écrits avant le code : OpenAPI pour chaque service REST, schéma GraphQL du catalogue, schémas JSON des événements Kafka (`contracts/`).
-- Docker Compose en trois profils (core, data, obs), Makefile, `.env` pour tous les secrets.
-- CI : lint, tests de chaque service, migrations PostgreSQL lancées deux fois sur une vraie base, tests Spark sur un Spark local, construction des images, test complet de la plateforme.
+Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, environ 150 vérifications sur la plateforme entière, à chaque push). Le tableau « Status » du `README.md` donne le détail par brique.
 
 ### Volet 1 : stockage
 
-- **PostgreSQL :** un schéma et un rôle par service (auth, orders, inventory, payments), aucun accès croisé, plus un rôle en lecture seule pour le lake. Tables créées par des migrations Alembic propres à chaque service. Commandes partitionnées par mois. Démos EXPLAIN avant et après index.
-- **MongoDB :** catalogue avec validation stricte du schéma, index (texte, catégorie, `product_id` unique), compteur de produits.
+- **PostgreSQL :** un schéma et un rôle par service (auth, orders, inventory, payments), aucun accès croisé, plus un rôle en lecture seule pour le lake. Tables créées par des migrations Alembic propres à chaque service. Commandes partitionnées par mois. Démos EXPLAIN avant et après index. Les écarts au schéma du sujet sont justifiés dans l'ADR-011.
+- **MongoDB :** catalogue avec validation stricte du schéma, index (texte, catégorie, `product_id` unique), attributs libres par souris.
 - Sauvegarde et restauration (`make backup`, `make restore`).
-
-### Volet 3 : plateforme et API
-
-- **Kong :** vérifie le JWT (sinon 401) et limite les appels. Revérifie l'adresse des services toutes les 5 s pour suivre un conteneur recréé.
-- **Auth :** login, refresh à usage unique, comptes de service, gestion des utilisateurs, inscription client.
-- **Contrôle des rôles :** 6 rôles (admin, catalog_manager, analyst, logistics, service_account, customer), vérifiés dans chaque service (sinon 403). Visiteurs sans compte : lecture du catalogue seulement. Un client ne voit et ne crée que ses propres commandes.
-- **Services :** stock (entrepôts, taux de remplissage, lignes de stock), commandes (liste et détail), catalogue en lecture (GraphQL).
-- **Dashboard API :** KPI du jour, historique, commandes par heure, top produits, stock bas, entrepôts, santé des services, alertes et flux d'alertes en direct, KPI par minute.
-
-### Saga de commande, événements, charge et pannes (PR 18)
-
-- **Stock :** réservation tout ou rien sous verrou (`SELECT … FOR UPDATE`, toujours dans le même ordre), libération, confirmation, mise à jour d'une ligne.
-- **Paiement simulé :** refusé au-delà de 200 €, gardé même refusé, jamais débité deux fois pour la même clé.
-- **Saga orchestré par le service commandes :** prix du catalogue, commande `pending`, réservation, paiement, puis confirmation (`paid`) ou compensation (stock remis, `payment_failed`) ; pas assez de stock donne `cancelled` et 409. Chaque étape est dans la trace de la commande (`GET /v1/orders/{id}`) et dans Jaeger.
-- **Panne d'un service pendant une commande :** réponse 503 rapide, la commande reste `pending`, et une tâche de fond la termine quand le service revient (appels idempotents, statut final écrit une seule fois).
-- **Événements Kafka** (commandes, paiements, stock) par une table outbox dans chaque service, écrite dans la même transaction que le changement : Kafka en panne ne fait échouer aucune commande et ne perd aucun événement. Les alertes de paiements refusés et de stock bas se déclenchent maintenant.
-- **Test de charge** (`make load`, k6) puis 11 règles d'intégrité en SQL, et **tests de panne** (paiement arrêté, Kafka arrêté) dans le test complet : résultats dans `docs/performance.md`, sections 7 et 8.
 
 ### Volet 2 : Data Lake
 
-- **raw :** les événements Kafka en continu, et une copie des tables PostgreSQL à chaque extraction. Rien n'y est jamais modifié.
-- **staging :** données typées et vérifiées d'après les contrats, doublons retirés, email client remplacé par un hash salé. Les lignes rejetées vont en quarantaine avec la raison du rejet.
-- **curated :** commandes, lignes de commande, stock par jour, sessions des visiteurs, expéditions.
-- **consumption :** KPI par jour, commandes par heure, remplissage des entrepôts, top produits.
-- Les totaux du lake sont comparés à ceux de PostgreSQL à chaque test complet : ils sont identiques.
-- **Catalogue de données :** une fiche par table du lake (56 tables, 5 zones) dans `data/lake/catalogue/` : contenu, grain, source, job, partition, colonnes, contrôles, données personnelles, qui la lit. Un test vérifie que chaque table écrite par un job a sa fiche.
+- Delta Lake sur MinIO en 4 zones (raw, staging, curated, consumption), quarantaine avec la raison du rejet, email client remplacé par un hash salé dès staging.
+- Catalogue de données : une fiche par table du lake (`data/lake/catalogue/`), vérifié par un test.
+- Rapport qualité construit depuis le lake (`docs/qualite-donnees.md`) et indicateurs de performance du pipeline (`docs/performance.md`).
+- Bonus « souris similaires » : Spark mélange caractéristiques, co-consultations et co-achats (`docs/recommandations.md`).
+
+### Volet 3 : plateforme et API
+
+- **Kong :** vérifie le JWT (sinon 401), limite les appels, répartit les commandes sur deux instances d'Orders avec des contrôles de santé (ADR-009).
+- **Services :** auth (login, refresh à usage unique, comptes de service, utilisateurs), commandes, stock, paiement simulé, catalogue GraphQL avec mutations, Dashboard API. 6 rôles vérifiés dans chaque service (sinon 403) ; un client ne voit que ses commandes.
+- **Saga de commande** orchestrée par Orders : prix au catalogue, commande `pending`, réservation du stock, paiement, puis confirmation ou compensation. Idempotency-Key, client résilient (timeout, retry, disjoncteur), reprise automatique après une panne.
+- **Événements** par une outbox transactionnelle dans chaque service (ADR-008).
 
 ### Volet 4 : temps réel
 
-- KPI par minute calculés directement depuis Kafka, mis à jour toutes les 10 s.
-- 5 alertes : pic de commandes, paiements échoués, panier abandonné, stock bas, entrepôt plein. Publiées dans Kafka, gardées dans le lake, poussées au navigateur en direct.
-- Latence mesurée au dernier test complet : moins de 1 ms de l'événement à Kafka ; alerte entrepôt immédiate, pic de commandes en environ 1 min, panier abandonné en environ 4 min (voulu, voir section 4).
+- Kafka en cluster de 3 brokers KRaft, 3 copies par partition, `min.insync.replicas=2`, `acks=all` : un broker peut tomber sans coupure ni perte (ADR-010, `make kafka-failover`).
+- Spark Structured Streaming : KPI par minute et 5 alertes (pic de commandes, paiements échoués, panier abandonné, stock bas, entrepôt plein), publiées dans Kafka, gardées dans le lake et poussées au navigateur en direct.
+- Retard Kafka mesuré en secondes et suivi par Prometheus.
 
-### Interface (en revue, PR #8)
+### Observabilité et tests
 
-- Socle React + Vite + TypeScript sur le port 5173 : login par Kong, token en mémoire, onglets affichés selon le rôle.
-- Onglet 1 Vue d'ensemble : KPI du jour, commandes par heure, chiffre d'affaires sur 7 jours, top produits, KPI par minute, stock bas et alertes en direct.
-- Onglet 4 Logistique : remplissage des entrepôts, stock bas, alertes entrepôt et stock en direct.
-- Onglets 2, 3 et 5 : emplacements vides, affichés aux bons rôles.
-- Testé avec une fausse passerelle et 24 tests unitaires, **pas encore sur la vraie plateforme** : à vérifier avec `make up-all`, `make lake`, puis `make black-friday`.
-
-### Dossier (en revue, PR #9)
-
-- `justification.md` complété face au cours : communication entre services (REST ou Kafka, pourquoi pas gRPC), découverte des services, Kafka et le théorème CAP, Lambda plutôt que Kappa, pourquoi pas un data mesh. Le tableau du temps réel suit maintenant le code.
-- Le catalogue GraphQL refuse une requête de profondeur supérieure à 5.
-
-### Observabilité
-
-- Prometheus, Grafana (1 tableau), Jaeger, Loki et 4 règles d'alerte démarrent avec `make up`. Tous les services sont suivis par Prometheus.
+- Prometheus (KPI de performance en règles d'enregistrement, alertes testées avec `promtool`), Grafana (tableau des KPI et tableau « Temps réel par rôle »), traces OpenTelemetry dans Jaeger (un span par étape du Saga), logs JSON dans Loki.
+- Tests unitaires de chaque service et de l'interface, test de charge k6 avec 11 règles d'intégrité en SQL, tests de panne (paiement arrêté, Kafka arrêté, un broker arrêté, une instance d'Orders arrêtée) dans le test complet.
 
 ## 3. Ce qui reste à faire
 
-Suivi détaillé, avec les statuts à jour : le tableau partagé « Market : suivi des étapes ».
-
-| Étape | Qui | Pour le |
-| --- | --- | --- |
-| Relire et merger la PR #8 (interface, onglets 1 et 4) après un essai sur la vraie plateforme | Ilyes, relu par Philip | 5 déc. |
-| Relire et merger la PR #9 (dossier, profondeur GraphQL) | Philip | 5 déc. |
-| Catalogue : créer, modifier, archiver, supprimer un produit | Philip | 8 déc. |
-| Rapport qualité lisible (comptes de `staging/_runs` et quarantaine) : `docs/qualite-donnees.md`, en revue | Ilyes | 8 déc. |
-| Relire le catalogue de données (`data/lake/catalogue/`) | Philip | 11 déc. |
-| Présenter la mesure de latence | Ilyes | 11 déc. |
-| Onglets 2 Commandes et 3 Catalogue | Philip | 13 déc. |
-| Onglet 5 Observabilité | Les deux | 14 déc. |
-| Tableaux Grafana par volet (les spans du Saga sont déjà dans Jaeger) | Les deux | 14 déc. |
-| Dossier final (à partir de `justification.md` et de ce fichier) | Les deux | 16 déc. |
-| Slides et répétition de la démo | Les deux | 17 déc. |
-| Rendu | Les deux | 18 déc. |
-
-Deux points à garder en tête :
-
-- Les PR #1 à #7 ont été mergées sans relecture de Philip, qui doit quand même les relire.
-- Les onglets 1 et 4 sont écrits (PR #8) mais n'ont jamais tourné sur la vraie plateforme.
+Le code est terminé. Reste la soutenance du 18 décembre : merger `develop` dans `main` (version présentée) et dérouler la démo.
 
 ## 4. Les choix et leurs justifications
 
@@ -110,7 +60,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | --- | --- | --- | --- |
 | Un service par domaine, chacun avec sa base | Le sujet demande des microservices isolés ; une panne ou un changement reste local | Monolithe | ADR-001, ADR-007 |
 | FastAPI (Python) | Une seule langue pour les services et la data, OpenAPI généré | Spring Boot (deuxième langue) | justification §3 |
-| Contrats écrits avant le code | Les deux équipiers travaillent sur la même définition ; des tests vérifient que le code la suit | Documentation écrite après coup | `contracts/` |
+| Contrats écrits avant le code | Les deux volets travaillent sur la même définition ; des tests vérifient que le code la suit | Documentation écrite après coup | `contracts/` |
 | Kit commun copié dans chaque service, avec un test qui vérifie que les copies sont identiques | Chaque service se construit et se déploie seul | Bibliothèque partagée, qui oblige à tout reconstruire | ADR-007 |
 | SQLAlchemy + Alembic | Les tables évoluent par migrations versionnées, lancées au démarrage | Scripts SQL lancés une seule fois | ADR-007 |
 | Kong en mode sans base | Configuration dans un fichier versionné ; JWT et limite d'appels sans code | Passerelle maison | ADR-005 |
@@ -156,7 +106,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 
 - Chaque test a été vérifié en cassant le code exprès : il doit échouer.
 - Le test complet tourne sur une plateforme neuve à chaque push. Il a trouvé de vrais défauts que les tests unitaires ne voyaient pas, par exemple Kong qui gardait l'ancienne adresse d'un service recréé, ou des alertes enregistrées sans être publiées dans Kafka.
-- Commits au nom de chaque équipier, une PR par étape, mergée dans `develop` ; `main` sera la version présentée.
+- Une PR par étape, mergée dans `develop` ; `main` est la version présentée.
 
 ## 5. Limites assumées
 

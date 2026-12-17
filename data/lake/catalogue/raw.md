@@ -58,7 +58,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les clients du service commandes |
 | Une ligne = | Un client, dans une copie |
-| Source | `orders.customers` (Philip), migrations 0001 et 0002 du service orders |
+| Source | `orders.customers`, migrations 0001 et 0002 du service orders |
 | Données personnelles | **Oui : `name` et `email` en clair.** C'est la seule table du lake qui les contient. Elles ne sortent jamais de raw |
 
 | Colonne | Type | Description |
@@ -74,7 +74,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les commandes. La table source est partitionnée par mois : lire la table mère lit toutes les partitions |
 | Une ligne = | Une commande, dans une copie |
-| Source | `orders.orders` (Philip) |
+| Source | `orders.orders` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les lignes des commandes |
 | Une ligne = | Un produit d'une commande, dans une copie |
-| Source | `orders.order_items` (Philip) |
+| Source | `orders.order_items` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Le journal des étapes du Saga de commande. Vide tant que le Saga n'est pas écrit |
 | Une ligne = | Une étape du Saga pour une commande, dans une copie |
-| Source | `orders.saga_log` (Philip) |
+| Source | `orders.saga_log` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les entrepôts et leur capacité (3 aujourd'hui : Paris Nord - Gonesse, Lyon Saint-Priest, Marseille Vitrolles) |
 | Une ligne = | Un entrepôt, dans une copie |
-| Source | `inventory.warehouses` (Philip) |
+| Source | `inventory.warehouses` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Le stock de chaque produit dans chaque entrepôt, au moment de l'extraction |
 | Une ligne = | Un produit dans un entrepôt, dans une copie (594 lignes par copie avec les données de démo) |
-| Source | `inventory.stock` (Philip) |
+| Source | `inventory.stock` |
 | Clé | (`product_id`, `warehouse_id`) + `_batch_id` |
 
 | Colonne | Type | Description |
@@ -154,7 +154,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les réservations de stock faites par le Saga. Vide tant que le Saga n'est pas écrit |
 | Une ligne = | Une réservation d'un produit pour une commande, dans une copie |
-| Source | `inventory.reservations` (Philip) |
+| Source | `inventory.reservations` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -174,7 +174,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Les paiements simulés. Vide tant que les routes de paiement ne sont pas écrites |
 | Une ligne = | Une tentative de paiement, dans une copie |
-| Source | `payments.payments` (Philip) |
+| Source | `payments.payments` |
 
 | Colonne | Type | Description |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ Les types viennent du pilote JDBC : `integer` et `serial` deviennent `int`, `big
 | --- | --- |
 | Contenu | Le catalogue produits de MongoDB (collection `market.catalog`), document par document, tel qu'il a été lu |
 | Une ligne = | Un document produit, dans une copie |
-| Source | `market.catalog` (Philip), validateur `$jsonSchema` de `services/catalog-service/mongo/01_catalog.js` |
+| Source | `market.catalog`, validateur `$jsonSchema` de `services/catalog-service/mongo/01_catalog.js` |
 | Écrite par | `batch_mongo_to_raw.py`, `make lake-extract-catalog` (deuxième job de `make lake`). Lecture par le connecteur MongoDB Spark (10.4) avec l'utilisateur en lecture seule `analytics_reader` (rôle `read` sur la base `market`, `services/catalog-service/mongo/02_analytics_reader.js`) |
 | Mode | Ajout : chaque lancement ajoute une copie complète de la collection, marquée par son `_batch_id` |
 | Partition | `ingest_date` |

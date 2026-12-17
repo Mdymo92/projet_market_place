@@ -52,7 +52,19 @@ Le rapport affiche aussi ce que Kong voit de chaque instance juste après chaque
 
 ## 4. Dernière mesure
 
-À compléter avec le premier passage du smoke test sur GitHub Actions et un passage sur le portable (`bash ci/load/failover.sh`) : commandes payées / refusées, renvois absorbés, p95, intégrité.
+Smoke test sur GitHub Actions du 17 décembre 2026 (commit `4902593`, « Failure test 3 », 126 s) :
+
+| Mesure | Résultat |
+| --- | --- |
+| Arrêt propre d'orders-1 à t = 20 s | Kong le voit `UNHEALTHY` 6 s plus tard ; de retour dans la rotation 30 s après son redémarrage |
+| Arrêt brutal d'orders-2 (SIGKILL) à t = 65 s | Kong le voit `UNHEALTHY` aussitôt |
+| Commandes | 295 payées, 154 paiements refusés, 2 en rupture, **0 échouée** ; 0 lecture échouée |
+| Réponses par instance | orders-2 : 266, orders-1 : 185 |
+| Renvois du client absorbés (même Idempotency-Key) | 0 |
+| `POST /v1/orders` via Kong, renvois compris | médiane 98 ms, p95 218 ms, max 466 ms |
+| Intégrité (`ci/load/integrity.sql`) | 0 violation ; les deux instances `HEALTHY` à la fin |
+
+Le même passage arrête aussi un broker Kafka sur trois (« Failure test 2b », section 5) : 5 commandes sur 5 payées, aucun événement perdu, broker resynchronisé. Total : 153 vérifications sur 153.
 
 **Après avoir récupéré cette version**, une stack déjà lancée doit faire une fois `make down`, ou sous Windows `docker compose --profile data --profile obs --profile ui --profile load down --remove-orphans` (tous les profils, sans `-v` : les données restent ; avec un simple `docker compose down`, les conteneurs des profils data, obs et ui gardent l'ancien réseau et Kafka ne trouve plus son propre nom, `UnknownHostException: kafka`), puis `up -d --build`, pour que Docker recrée le réseau avec son sous-réseau fixe.
 

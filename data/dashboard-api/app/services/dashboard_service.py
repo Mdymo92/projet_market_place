@@ -1,4 +1,4 @@
-"""Logique métier du dashboard (responsable : Ilyes) : assemble les données du lake, de l'API Stock, du catalogue et de
+"""Logique métier du dashboard : assemble les données du lake, de l'API Stock, du catalogue et de
 Prometheus.
 
 - KPI, heures, top produits : zone consumption du lake (batch, `data_as_of` dit la fraîcheur)

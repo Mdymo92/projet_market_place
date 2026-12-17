@@ -69,7 +69,7 @@ Colonnes communes, avant et après les champs du `payload` propres à chaque top
 | --- | --- |
 | Contenu | Les changements d'état des commandes. **Vide tant que le Saga n'existe pas** |
 | Une ligne = | Un événement de commande |
-| Source | Topic `orders`, contrat `order.json`, publié par le service commandes (Philip) |
+| Source | Topic `orders`, contrat `order.json`, publié par le service commandes |
 | Lue par | Personne pour l'instant (le batch lit les commandes depuis PostgreSQL) |
 | Données personnelles | `customer_id` (identifiant) |
 | Contrôles | Communs, plus `missing_order_id`, `missing_customer_id`, `missing_status`, `missing_total_cents`, et la règle métier `negative_total` (`total_cents >= 0`) |
@@ -90,7 +90,7 @@ Colonnes communes, avant et après les champs du `payload` propres à chaque top
 | --- | --- |
 | Contenu | Les résultats des paiements. **Vide tant que le Saga n'existe pas** |
 | Une ligne = | Un paiement accepté ou refusé |
-| Source | Topic `payments`, contrat `payment.json`, publié par le service paiements (Philip) |
+| Source | Topic `payments`, contrat `payment.json`, publié par le service paiements |
 | Lue par | Personne pour l'instant |
 | Données personnelles | Aucune |
 | Contrôles | Communs, plus `missing_order_id`, `missing_amount_cents`, et la règle métier `negative_amount` (`amount_cents >= 0`) |
@@ -109,7 +109,7 @@ Colonnes communes, avant et après les champs du `payload` propres à chaque top
 | --- | --- |
 | Contenu | Les mouvements de stock. **Vide tant que le Saga n'existe pas** |
 | Une ligne = | Un mouvement de stock d'un produit dans un entrepôt |
-| Source | Topic `inventory`, contrat `stock_changed.json`, publié par le service stock (Philip) |
+| Source | Topic `inventory`, contrat `stock_changed.json`, publié par le service stock |
 | Lue par | Personne pour l'instant (le batch lit le stock depuis PostgreSQL) |
 | Données personnelles | Aucune |
 | Contrôles | Communs, plus `missing_product_id`, `missing_warehouse_id`, `missing_delta`, `missing_quantity_after`, `quantity_after_below_0` |
@@ -148,7 +148,7 @@ Colonnes communes, avant et après les champs du `payload` propres à chaque top
 | --- | --- |
 | Contenu | Les modifications du catalogue. **Vide tant que les mutations du catalogue ne sont pas écrites** |
 | Une ligne = | Une modification d'un produit |
-| Source | Topic `product_updated`, contrat `product_updated.json`, publié par le service catalogue (Philip) |
+| Source | Topic `product_updated`, contrat `product_updated.json`, publié par le service catalogue |
 | Lue par | Personne pour l'instant |
 | Données personnelles | Aucune |
 | Contrôles | Communs, plus `missing_product_id`, `missing_changed_fields`, et la règle métier `negative_price` (`price_cents` vide ou `>= 0`) |

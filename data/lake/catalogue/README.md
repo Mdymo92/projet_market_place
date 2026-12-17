@@ -46,7 +46,7 @@ flowchart LR
 - **Données personnelles :** l'email et le nom des clients n'existent que dans `raw/postgres/orders/customers`. Dès staging, l'email devient `email_hash` = SHA-256(`LAKE_HASH_SALT` + email en minuscules sans espaces) et le nom disparaît. Les autres tables ne portent que des identifiants (`customer_id`, `session_id`).
 - **raw n'est jamais modifié :** on ne fait qu'ajouter. Tout le reste peut être recalculé à partir de raw.
 - **Rien n'est perdu sans trace :** pour chaque table de staging, lignes lues = valides + quarantaine + doublons retirés (journal `staging/_runs`).
-- **Responsable :** Ilyes écrit et maintient toutes les tables du lake. Les sources appartiennent aux services : Philip pour les tables PostgreSQL, le catalogue MongoDB et les événements commandes, paiements, stock et catalogue ; le générateur (Ilyes) pour les clics et les expéditions.
+- **Responsable :** l'équipe data écrit et maintient toutes les tables du lake. Les sources appartiennent aux services : les services pour les tables PostgreSQL, le catalogue MongoDB et les événements commandes, paiements, stock et catalogue ; le générateur pour les clics et les expéditions.
 
 ## Comment lire une fiche
 
@@ -66,7 +66,7 @@ Types des colonnes : ceux de Spark (`string`, `int`, `long`, `double`, `boolean`
 
 ## État actuel des sources
 
-Tant que le Saga de commande n'existe pas (Philip, prévu le 7 décembre), les services ne publient aucun événement : le générateur n'envoie que des clics et des expéditions. Les tables `staging/events/orders`, `payments`, `inventory` et `product_updated` n'existent donc pas encore (une table n'est créée qu'avec sa première ligne), comme `staging/postgres/orders/saga_log`, `inventory/reservations` et `payments/payments` et leurs quarantaines, tant que leurs tables PostgreSQL sont vides. Restent aussi à 0 les colonnes `orders`, `revenue_cents`, `payments` et `payments_failed` de `consumption/realtime_kpis`. Les commandes du batch viennent des tables PostgreSQL remplies par `make seed`.
+Toutes les sources publient : le Saga de commande et les services stock, paiements et catalogue envoient leurs événements dans Kafka par une outbox, le générateur envoie les clics et les expéditions. Une table n'est créée qu'avec sa première ligne : sur une plateforme neuve, les tables d'événements et leurs quarantaines apparaissent dès les premières commandes (ou après `make seed` pour le batch PostgreSQL).
 
 ## Limites connues
 
