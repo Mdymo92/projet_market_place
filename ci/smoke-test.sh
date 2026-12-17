@@ -500,7 +500,7 @@ KFO=$(bash ci/load/kafka-failover.sh 2>&1); KFO_RC=$?
 echo "$KFO" | tee -a "$REPORT"
 check "orders paid while broker 1 was down" "$(echo "$KFO" | grep -cE 'order [0-9]+ -> 201 [0-9]+ paid')" 5
 check "no event left in the outboxes with broker 1 down" "$(echo "$KFO" | grep -oE 'events still waiting in the outboxes: [0-9]+')" "events still waiting in the outboxes: 0"
-check "broker 1 back in sync" "$(echo "$KFO" | grep -c 'kafka back in sync')" 1
+check "broker 1 back in sync" "$(echo "$KFO" | grep -c 'kafka back in sync after')" 1
 check "kafka failover test passed" "$KFO_RC" 0
 
 log ""; log "### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
