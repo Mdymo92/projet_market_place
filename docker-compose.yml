@@ -20,7 +20,7 @@ x-service: &service
 x-service-env: &service-env
   JWT_SECRET: ${JWT_SECRET}
   JWT_ISSUER: ${JWT_ISSUER}
-  KAFKA_BOOTSTRAP: kafka:9092
+  KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   LOG_FORMAT: json
 
@@ -88,38 +88,76 @@ services:
     networks: [market]
 
   # ---------------------------------------------------------------- streaming
-  kafka:
+  # Kafka cluster of 3 brokers (KRaft: each node is broker and controller, no ZooKeeper).
+  # Topics have 3 replicas and min.insync.replicas=2, producers use acks=all: one broker can stop
+  # (docker compose stop kafka-2) and orders, payments and events keep flowing (make kafka-failover,
+  # docs/haute-disponibilite.md). The first broker keeps the name "kafka" (same commands as before).
+  kafka: &kafka-broker
     image: apache/kafka:3.8.0
     restart: unless-stopped
-    mem_limit: 1g
-    environment:
+    mem_limit: 768m
+    environment: &kafka-env
+      CLUSTER_ID: W-SHc6dFS_aODllQEXemow   # same id on the 3 nodes, formats the volumes on first start
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
     ports: ["29092:29092"]
     volumes:
-      - kafka-data:/var/lib/kafka/data
+      - kafka-1-data:/var/lib/kafka/data
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
-      retries: 20
+      retries: 30
     networks: [market]
 
+  kafka-2:
+    <<: *kafka-broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,EXTERNAL://localhost:29093
+    ports: ["29093:29093"]
+    volumes:
+      - kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,EXTERNAL://localhost:29094
+    ports: ["29094:29094"]
+    volumes:
+      - kafka-3-data:/var/lib/kafka/data
+
+  # creates the topics (3 replicas each) once the 3 brokers answer
   kafka-init:
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
     entrypoint: ["/bin/bash", "/scripts/create_topics.sh"]
     volumes:
       - ./data/kafka/create_topics.sh:/scripts/create_topics.sh:ro
@@ -134,7 +172,7 @@ services:
         condition: service_healthy
     environment:
       KAFKA_CLUSTERS_0_NAME: market
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092,kafka-2:9092,kafka-3:9092
     ports: ["8080:8080"]
     networks: [market]
 
@@ -318,7 +356,7 @@ services:
         condition: service_completed_successfully
     env_file: .env
     environment:
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
       S3_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
@@ -346,7 +384,7 @@ services:
         condition: service_completed_successfully
     env_file: .env
     environment:
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
       POSTGRES_HOST: postgres
       S3_ENDPOINT: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
@@ -413,7 +451,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
       EVENTS_PER_SECOND: "20"
       MODE: normal   # normal | black_friday
     networks: [market]
@@ -466,7 +504,7 @@ services:
     profiles: [obs]
     restart: unless-stopped
     mem_limit: 64m
-    command: ["--kafka.server=kafka:9092"]
+    command: ["--kafka.server=kafka:9092", "--kafka.server=kafka-2:9092", "--kafka.server=kafka-3:9092"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -512,7 +550,9 @@ networks:
 volumes:
   pg-data:
   mongo-data:
-  kafka-data:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
   minio-data:
   kong-config:
   ivy-cache:

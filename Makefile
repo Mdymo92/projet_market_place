@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-all up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore go-dashboard-as-analyst go-dashboard-as-customer
+.PHONY: help env up up-all up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover kafka-failover test smoke lint fmt ui ui-test backup restore go-dashboard-as-analyst go-dashboard-as-customer
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -49,6 +49,9 @@ load: ## Load test of the order Saga (k6, 60 s), then the integrity checks in Po
 
 failover: ## High availability: orders through Kong while an orders instance is stopped, then killed (docs/haute-disponibilite.md)
 	bash ci/load/failover.sh
+
+kafka-failover: ## High availability: one Kafka broker of 3 stopped, orders still paid and published (BROKER=kafka-2 to pick another)
+	bash ci/load/kafka-failover.sh
 
 test: ## All tests: each service, then the cross-service checks (no Docker needed)
 	bash scripts/test_all.sh
