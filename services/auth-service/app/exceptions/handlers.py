@@ -1,4 +1,4 @@
-"""One error format for every service: {"detail": ..., "code": ..., "request_id": ...}."""
+"""Un seul format d'erreur pour tous les services : {"detail": ..., "code": ..., "request_id": ...}."""
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -9,7 +9,7 @@ _CODES = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_f
 
 
 def _body(request: Request, detail, code: str) -> dict:
-    # X-Request-ID is added by Kong (correlation-id plugin): it links the error to the logs and the trace
+    # X-Request-ID est ajouté par Kong (plugin correlation-id) : il relie l'erreur aux logs et à la trace
     return {"detail": detail, "code": code, "request_id": request.headers.get("x-request-id")}
 
 

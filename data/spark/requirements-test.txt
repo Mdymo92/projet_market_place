@@ -1,4 +1,4 @@
-# local Spark for data/spark/tests (Java 17+ needed); the jobs themselves run in the apache/spark image
+# Spark local pour data/spark/tests (Java 17+ necessaire) ; les jobs eux-memes tournent dans l'image apache/spark
 pyspark==3.5.3
 pytest==8.3.3
 jsonschema==4.23.0

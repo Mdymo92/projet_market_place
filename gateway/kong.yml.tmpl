@@ -1,24 +1,24 @@
-# Kong DB-less config. Rendered to kong.yml at startup by the kong-config container
-# (__JWT_SECRET__ and __JWT_ISSUER__ are replaced from .env, so no secret lives in the repo).
+# Config Kong sans base (DB-less). Rendue en kong.yml au démarrage par le conteneur kong-config
+# (__JWT_SECRET__ et __JWT_ISSUER__ sont remplacés depuis .env, donc aucun secret ne vit dans le dépôt).
 #
-# Kong checks WHO calls (valid, unexpired JWT -> else 401) and limits calls.
-# Each service checks WHAT the caller may do (role in the JWT -> else 403).
-# Public without a token: login, refresh, customer sign-up, and catalog reads (customers browse before logging in).
+# Kong vérifie QUI appelle (JWT valide, non expiré -> sinon 401) et limite les appels.
+# Chaque service vérifie CE QUE l'appelant a le droit de faire (rôle dans le JWT -> sinon 403).
+# Public sans token : login, refresh, inscription client, et lectures du catalogue (les clients naviguent avant de se connecter).
 _format_version: "3.0"
 
 consumers:
   - username: market-auth
     jwt_secrets:
-      - key: __JWT_ISSUER__          # must match the "iss" claim of tokens
+      - key: __JWT_ISSUER__          # doit correspondre au claim "iss" des tokens
         algorithm: HS256
         secret: __JWT_SECRET__
-  # visitors without a token on the catalog route (jwt plugin "anonymous"): the catalog service
-  # only lets them read active products, and still answers 401 if a token is sent but invalid
+  # visiteurs sans token sur la route du catalogue (plugin jwt "anonymous") : le service catalogue
+  # ne les laisse lire que les produits actifs, et répond quand même 401 si un token est envoyé mais invalide
   - username: anonymous
-    id: 7c3e5b2a-0000-4000-8000-000000000001   # fixed id, referenced by the catalog jwt plugin
+    id: 7c3e5b2a-0000-4000-8000-000000000001   # id fixe, référencé par le plugin jwt du catalogue
 
 plugins:
-  - name: prometheus                 # gateway metrics for Grafana
+  - name: prometheus                 # métriques de la passerelle pour Grafana
     config:
       status_code_metrics: true
       latency_metrics: true
@@ -34,12 +34,12 @@ plugins:
       headers: ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"]
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
-# Orders-service runs as two containers. Kong balances the calls between them (round robin) and checks them:
-#  - active: GET /health on each instance every 2 s; 2 failures (refused, timeout or bad status) take it out
-#    of the rotation, 2 successes put it back;
-#  - passive: a connection refused or a timeout on a real call takes it out at once, without waiting for
-#    the next probe. HTTP 5xx answers do not count: a 503 means a dependency of the Saga is down
-#    (payment, stock), and the other instance would answer the same.
+# Orders-service tourne en deux conteneurs. Kong répartit les appels entre eux (round robin) et les surveille :
+#  - actif : GET /health sur chaque instance toutes les 2 s ; 2 échecs (refusé, timeout ou mauvais statut) la sortent
+#    de la rotation, 2 succès l'y remettent ;
+#  - passif : une connexion refusée ou un timeout sur un vrai appel la sort tout de suite, sans attendre la
+#    sonde suivante. Les réponses HTTP 5xx ne comptent pas : un 503 veut dire qu'une dépendance du Saga est tombée
+#    (paiement, stock), et l'autre instance répondrait pareil.
 upstreams:
   - name: orders-upstream
     algorithm: round-robin
@@ -52,14 +52,14 @@ upstreams:
         unhealthy: { interval: 2, http_failures: 2, tcp_failures: 2, timeouts: 2 }
       passive:
         type: http
-        healthy: { successes: 1 }        # Kong requires a positive value; only the probes bring an instance back
+        healthy: { successes: 1 }        # Kong exige une valeur positive ; seules les sondes ramènent une instance
         unhealthy: { http_failures: 0, tcp_failures: 1, timeouts: 1 }
-    targets:   # fixed IPs of orders-service and orders-service-2 (docker-compose.yml: why not their names)
+    targets:   # IP fixes de orders-service et orders-service-2 (docker-compose.yml : pourquoi pas leurs noms)
       - target: 10.213.200.11:8000
       - target: 10.213.200.12:8000
 
 services:
-  # ---- public: login, refresh, customer sign-up
+  # ---- public : login, refresh, inscription client
   - name: auth-public
     url: http://auth-service:8000
     routes:
@@ -68,9 +68,9 @@ services:
         strip_path: false
     plugins:
       - name: rate-limiting
-        config: { minute: 20, policy: local }   # slows down password guessing
+        config: { minute: 20, policy: local }   # ralentit les tentatives de deviner un mot de passe
 
-  # ---- everything below requires a valid JWT
+  # ---- tout ce qui suit demande un JWT valide
   - name: auth-admin
     url: http://auth-service:8000
     routes:
@@ -86,14 +86,14 @@ services:
       - name: rate-limiting
         config: { minute: 600, policy: local }
 
-  # two instances behind the upstream below (high availability, docs/haute-disponibilite.md)
+  # deux instances derrière l'upstream ci-dessous (haute disponibilité, docs/haute-disponibilite.md)
   - name: orders
     host: orders-upstream
     port: 8000
     protocol: http
-    connect_timeout: 2000   # a stopped instance must not hold a call 60 s (default): fail fast, try the other
-    retries: 3              # connection refused or timed out -> next instance (Kong never resends a POST
-                            # once the request reached a service; the Idempotency-Key covers the client retry)
+    connect_timeout: 2000   # une instance arrêtée ne doit pas retenir un appel 60 s (par défaut) : échouer vite, essayer l'autre
+    retries: 3              # connexion refusée ou timeout -> instance suivante (Kong ne renvoie jamais un POST
+                            # une fois que la requête a atteint un service ; l'Idempotency-Key couvre la nouvelle tentative du client)
     routes:
       - name: orders
         paths: ["/v1/orders"]
@@ -149,7 +149,7 @@ services:
           key_claim_name: iss
           claims_to_verify: ["exp"]
           header_names: ["authorization"]
-          anonymous: 7c3e5b2a-0000-4000-8000-000000000001   # consumer "anonymous": no token -> goes through as a visitor (public catalog)
+          anonymous: 7c3e5b2a-0000-4000-8000-000000000001   # consumer "anonymous" : pas de token -> passe en visiteur (catalogue public)
       - name: rate-limiting
         config: { minute: 600, policy: local }
 
@@ -160,12 +160,12 @@ services:
         paths: ["/v1/dashboard"]
         strip_path: false
         response_buffering: false
-      # the live alerts (Server-Sent Events): a connection kept open for minutes. A route of its own (Kong picks the
-      # longest path) so the gateway p95 of observability/prometheus/kpis.yml can leave it out (route label)
+      # les alertes en direct (Server-Sent Events) : une connexion gardée ouverte des minutes. Une route à part (Kong prend le
+      # chemin le plus long) pour que le p95 de la passerelle dans observability/prometheus/kpis.yml puisse l'exclure (label route)
       - name: dashboard-stream
         paths: ["/v1/dashboard/alerts/stream"]
         strip_path: false
-        response_buffering: false   # pass each event at once
+        response_buffering: false   # transmettre chaque événement tout de suite
     plugins:
       - name: jwt
         config:

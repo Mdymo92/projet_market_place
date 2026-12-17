@@ -1,4 +1,4 @@
-"""payments schema: payments
+"""schéma payments : paiements
 
 Revision ID: 0001
 Revises:

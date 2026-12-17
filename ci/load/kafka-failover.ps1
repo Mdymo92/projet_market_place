@@ -1,10 +1,10 @@
-# High availability of Kafka on Windows (same test as ci/load/kafka-failover.sh, see docs/haute-disponibilite.md):
-# one broker of the 3 is stopped, orders keep being paid and their events still reach Kafka,
-# then the broker comes back and catches up. Run from the repo root, stack up:
+# Haute disponibilite de Kafka sous Windows (meme test que ci/load/kafka-failover.sh, voir docs/haute-disponibilite.md) :
+# un broker sur les 3 est arrete, les commandes continuent d'etre payees et leurs evenements arrivent toujours dans Kafka,
+# puis le broker revient et rattrape son retard. A lancer depuis la racine du depot, stack demarree :
 #   powershell -ExecutionPolicy Bypass -File ci\load\kafka-failover.ps1
 #   powershell -ExecutionPolicy Bypass -File ci\load\kafka-failover.ps1 -Broker kafka-2 -Orders 10
-# Exit code 1 if an order failed, an event stayed in an outbox, or the broker did not catch up.
-# This file stays ASCII (Windows PowerShell 5.1 reads a script without BOM as ANSI).
+# Code de sortie 1 si une commande a echoue, si un evenement est reste dans une outbox, ou si le broker n'a pas rattrape.
+# Ce fichier reste en ASCII (Windows PowerShell 5.1 lit un script sans BOM en ANSI).
 param([ValidateSet('kafka', 'kafka-2', 'kafka-3')][string]$Broker = 'kafka', [int]$Orders = 5)
 
 $ErrorActionPreference = 'Continue'
@@ -14,7 +14,7 @@ $E = @{}
 Get-Content .env | Where-Object { $_ -match '^\s*([A-Z0-9_]+)=(.*)$' } | ForEach-Object { $E[$Matches[1]] = $Matches[2].Trim() }
 $GW = 'http://localhost:8000'
 $Boot = 'kafka:9092,kafka-2:9092,kafka-3:9092'
-$Tools = if ($Broker -eq 'kafka-3') { 'kafka-2' } else { 'kafka-3' }   # Kafka tools run in a broker that stays up
+$Tools = if ($Broker -eq 'kafka-3') { 'kafka-2' } else { 'kafka-3' }   # les outils Kafka tournent dans un broker qui reste demarre
 $script:Failed = $false
 
 function Log([string]$m) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) }
@@ -36,13 +36,13 @@ function WaitUntil([scriptblock]$test, [int]$seconds) {
     return $false
 }
 
-# 0. the 3 brokers up and in sync before the test
+# 0. les 3 brokers demarres et synchronises avant le test
 docker compose start kafka kafka-2 kafka-3 2>&1 | Out-Null
 WaitUntil { (UnderReplicated) -eq 0 } 120 | Out-Null
 Log 'before: topic orders, 3 brokers up'; ShowReplicas
 if ((UnderReplicated) -ne 0) { Log 'partitions under-replicated before the test, stop here'; exit 1 }
 
-# 1. one broker down
+# 1. un broker tombe
 $ev0 = Offsets 'orders'
 Log "docker compose stop $Broker"
 docker compose stop $Broker 2>&1 | Out-Null
@@ -50,7 +50,7 @@ $down = [Diagnostics.Stopwatch]::StartNew()
 Start-Sleep -Seconds 5
 Log "with $Broker down (leaders moved, Isr = 2 brokers):"; ShowReplicas
 
-# 2. orders through Kong while the broker is down
+# 2. commandes via Kong pendant que le broker est arrete
 $token = ''
 try {
     $login = Invoke-RestMethod -Method POST -Uri "$GW/v1/auth/login" -ContentType 'application/json' -TimeoutSec 15 `
@@ -74,7 +74,7 @@ for ($i = 1; $i -le $Orders; $i++) {
 }
 if ($ok -ne $Orders) { Fail "$($Orders - $ok) of $Orders orders not paid while $Broker was down" }
 
-# 3. the outbox relays publish to the 2 brokers left (acks=all, min.insync.replicas=2)
+# 3. les relais outbox publient sur les 2 brokers restants (acks=all, min.insync.replicas=2)
 WaitUntil { (Waiting) -eq '0' } 60 | Out-Null
 $w = Waiting
 Log "events still waiting in the outboxes: $w"
@@ -83,7 +83,7 @@ $ev = (Offsets 'orders') - $ev0
 Log "new events in topic orders while $Broker was down: $ev"
 if ($ev -lt $Orders) { Fail "only $ev new events in topic orders for $Orders orders" }
 
-# 4. the broker comes back and copies what it missed
+# 4. le broker revient et recopie ce qu'il a manque
 Log ("docker compose start {0} (down for {1} s)" -f $Broker, [int]$down.Elapsed.TotalSeconds)
 docker compose start $Broker 2>&1 | Out-Null
 $back = [Diagnostics.Stopwatch]::StartNew()

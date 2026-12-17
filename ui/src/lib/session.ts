@@ -1,5 +1,5 @@
-// The logged-in user, kept in memory only (never localStorage): a reload asks to log in again.
-// Components read it with useSession() (useSyncExternalStore).
+// L'utilisateur connecté, gardé en mémoire seulement (jamais localStorage) : un rechargement redemande de se connecter.
+// Les composants le lisent avec useSession() (useSyncExternalStore).
 import { useSyncExternalStore } from 'react'
 import type { Role } from './types'
 
@@ -8,7 +8,7 @@ export interface Session {
   refreshToken?: string
   email: string
   roles: Role[]
-  expiresAt: number // ms since epoch, from the token's `exp`
+  expiresAt: number // ms depuis l'epoch, à partir du `exp` du token
 }
 
 let current: Session | null = null
@@ -38,7 +38,7 @@ interface Claims {
   exp?: number
 }
 
-/** Read the claims of a JWT, without checking it: only to choose what to show. Kong and the services check it. */
+/** Lit les claims d'un JWT, sans le vérifier : seulement pour choisir quoi afficher. Kong et les services le vérifient. */
 export function decodeClaims(token: string): Claims {
   const part = token.split('.')[1]
   if (!part) throw new Error('not a JWT')

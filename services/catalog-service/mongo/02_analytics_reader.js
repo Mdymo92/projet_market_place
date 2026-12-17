@@ -1,8 +1,8 @@
-// Read-only MongoDB user for the lake batch (data/spark/jobs/batch_mongo_to_raw.py), like the PostgreSQL
-// role analytics_reader: built-in role "read" on the market database only, password from ANALYTICS_DB_PASSWORD.
-// Runs on a fresh volume (docker-entrypoint-initdb.d) and again on every start through the one-shot
-// service mongo-users (docker-compose.yml), so an older volume, or a password changed in .env, heals
-// itself: the user is created when missing, otherwise its password and role are set to the .env ones.
+// Utilisateur MongoDB en lecture seule pour le batch du lake (data/spark/jobs/batch_mongo_to_raw.py), comme le rôle
+// PostgreSQL analytics_reader : rôle intégré "read" sur la base market seulement, mot de passe depuis ANALYTICS_DB_PASSWORD.
+// Tourne sur un volume neuf (docker-entrypoint-initdb.d) et de nouveau à chaque démarrage via le service ponctuel
+// mongo-users (docker-compose.yml), donc un volume plus ancien, ou un mot de passe changé dans .env, se répare
+// tout seul : l'utilisateur est créé s'il manque, sinon son mot de passe et son rôle sont remis à ceux du .env.
 const market = db.getSiblingDB("market");
 const password = process.env.ANALYTICS_DB_PASSWORD;
 

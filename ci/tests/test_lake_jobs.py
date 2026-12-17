@@ -1,4 +1,4 @@
-"""Lake jobs: the parts that need no Spark (which tables, which role, where they land)."""
+"""Jobs du lake : les parties qui n'ont pas besoin de Spark (quelles tables, quel rôle, où elles arrivent)."""
 
 import importlib.util
 import re
@@ -13,7 +13,7 @@ JOBS = ROOT / "data/spark/jobs"
 def load(name: str):
     spec = importlib.util.spec_from_file_location(name, JOBS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # pyspark is only imported inside main()
+    spec.loader.exec_module(module)  # pyspark n'est importé que dans main()
     return module
 
 
@@ -63,7 +63,7 @@ def test_summary_line_is_what_the_smoke_test_reads():
 
 @pytest.mark.parametrize("job", sorted(JOBS.glob("*.py")), ids=lambda p: p.name)
 def test_jobs_run_on_the_python_of_the_spark_image(job):
-    # apache/spark:3.5.3 ships Python 3.10: no datetime.UTC (3.11), no `type X = ...` (3.12)
+    # apache/spark:3.5.3 embarque Python 3.10 : pas de datetime.UTC (3.11), pas de `type X = ...` (3.12)
     source = job.read_text(encoding="utf-8")
     assert not re.search(r"from datetime import .*\bUTC\b|datetime\.UTC", source)
     assert not re.search(r"^type \w+ =", source, re.MULTILINE)
@@ -76,7 +76,7 @@ MONGO_READER = (ROOT / "services/catalog-service/mongo/02_analytics_reader.js").
 def test_mongo_extract_uses_a_read_only_user():
     assert 'roles: [{ role: "read", db: "market" }]' in MONGO_READER
     assert "readWrite" not in MONGO_READER
-    assert "process.env.ANALYTICS_DB_PASSWORD" in MONGO_READER  # no password in the script
+    assert "process.env.ANALYTICS_DB_PASSWORD" in MONGO_READER  # aucun mot de passe dans le script
     assert "analytics_reader:" in mongo.mongo_uri({"ANALYTICS_DB_PASSWORD": "x"})
 
 
@@ -96,4 +96,5 @@ staging = load("raw_to_staging")
 
 def test_timing_suffix_is_what_the_smoke_test_and_docs_read():
     assert staging.timing(2.0, 500) == " in 2.0s (250 rows/s)"
-    assert staging.timing(0.0, 5) == " in 0.0s (0 rows/s)"  # a dataset too fast to time does not divide by zero
+    # un jeu de données trop rapide pour être chronométré ne divise pas par zéro
+    assert staging.timing(0.0, 5) == " in 0.0s (0 rows/s)"

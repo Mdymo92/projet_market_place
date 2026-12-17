@@ -1,9 +1,10 @@
-"""Business logic of the payment service (simulated payment, Saga step 2).
+"""Logique métier du service paiement (paiement simulé, étape 2 du Saga).
 
-Rule of the brief: any amount above 200 EUR is refused (status failed, reason amount_above_limit).
-A refused payment is still stored: it is a fact the Saga, the lake and the payment_failure alert need.
-Idempotent on Idempotency-Key: the same key returns the same payment (200) and never charges twice.
-Every new payment writes payment_succeeded or payment_failed in the outbox (topic payments, key order_id).
+Règle du sujet : tout montant au-dessus de 200 EUR est refusé (statut failed, raison amount_above_limit).
+Un paiement refusé est quand même enregistré : c'est un fait dont le Saga, le lake et l'alerte payment_failure ont
+besoin.
+Idempotent sur Idempotency-Key : la même clé renvoie le même paiement (200) et ne débite jamais deux fois.
+Chaque nouveau paiement écrit payment_succeeded ou payment_failed dans l'outbox (topic payments, clé order_id).
 """
 
 from app.core.config import get_settings
@@ -16,7 +17,7 @@ PRODUCER = "payment"
 
 
 def decide(amount_cents: int) -> tuple[str, str | None]:
-    """Return (status, failure_reason). Brief: any amount above 200 EUR is refused."""
+    """Renvoie (statut, raison_echec). Sujet : tout montant au-dessus de 200 EUR est refusé."""
     if amount_cents > get_settings().max_amount_cents:
         return "failed", "amount_above_limit"
     return "succeeded", None
@@ -37,7 +38,7 @@ class PaymentService:
         self.repository = repository
 
     def pay(self, body: PaymentCreate, idempotency_key: str) -> tuple[PaymentOut, bool]:
-        """Returns (payment, created). created=False: the key was already used, nothing charged."""
+        """Renvoie (paiement, créé). créé=False : la clé était déjà utilisée, rien de débité."""
         existing = self.repository.by_idempotency_key(idempotency_key)
         if existing:
             return PaymentOut.model_validate(existing, from_attributes=True), False
@@ -50,7 +51,7 @@ class PaymentService:
             idempotency_key=idempotency_key,
         )
         stored = self.repository.add(payment, payment_event)
-        if stored is None:  # a concurrent request with the same key won the race
+        if stored is None:  # une requête concurrente avec la même clé a gagné la course
             return PaymentOut.model_validate(
                 self.repository.by_idempotency_key(idempotency_key), from_attributes=True
             ), False

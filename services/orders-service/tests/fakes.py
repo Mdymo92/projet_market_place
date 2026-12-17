@@ -1,8 +1,8 @@
-"""In-memory stand-ins for the database and the four services the Saga calls.
+"""Remplaçants en mémoire de la base et des quatre services qu'appelle le Saga.
 
-FakeStock and FakePayment follow the same rules as the real services (all-or-nothing reservation, refusal
-above 200 EUR, same Idempotency-Key = same answer with 200), so the Saga tests check the orchestration:
-which call, in which order, which compensation, which final status and which events.
+FakeStock et FakePayment suivent les mêmes règles que les vrais services (réservation tout ou rien, refus
+au-dessus de 200 EUR, même Idempotency-Key = même réponse avec 200), donc les tests du Saga vérifient l'orchestration :
+quel appel, dans quel ordre, quelle compensation, quel statut final et quels événements.
 """
 
 from datetime import UTC, datetime
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 
-PRICES = {1: 3999, 2: 4999, 3: 15999, 4: 9999}  # product 4 is inactive
+PRICES = {1: 3999, 2: 4999, 3: 15999, 4: 9999}  # le produit 4 est inactif
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
 
 
@@ -20,7 +20,7 @@ def response(status: int, body) -> httpx.Response:
 
 
 class Down:
-    """Mixin: when .down is True, every call fails like a service that is not answering."""
+    """Mixin : quand .down vaut True, chaque appel échoue comme un service qui ne répond pas."""
 
     down = False
 
@@ -30,7 +30,7 @@ class Down:
 
 
 class FakeAuth(Down):
-    """GET /v1/auth/me: user 7 is client1@example.com, user 8 has never ordered."""
+    """GET /v1/auth/me : l'utilisateur 7 est client1@example.com, l'utilisateur 8 n'a jamais commandé."""
 
     profiles = {
         "7": {"email": "client1@example.com", "name": "Client 1"},
@@ -104,7 +104,7 @@ class FakeStock(Down):
 
 class FakePayment(Down):
     def __init__(self):
-        self.payments = {}  # key -> payment
+        self.payments = {}  # clé -> paiement
         self.calls = 0
 
     async def pay(self, order_id, amount_cents, key, token):
@@ -138,7 +138,8 @@ def make_order(order_id: int, customer_id: int, status="delivered", items=(), to
 
 
 class FakeRepository:
-    """Customer 1 (client1@example.com) has orders 10 and 11, customer 2 has order 20 (one line of product 3)."""
+    """Le client 1 (client1@example.com) a les commandes 10 et 11, le client 2 a la commande 20 (une ligne du produit
+    3)."""
 
     def __init__(self):
         line = SimpleNamespace(product_id=3, quantity=1, unit_price_cents=15999)
@@ -147,11 +148,11 @@ class FakeRepository:
             1: SimpleNamespace(id=1, name="Client 1", email="client1@example.com", user_id=None),
             2: SimpleNamespace(id=2, name="Client 2", email="client2@example.com", user_id=None),
         }
-        self.keys = {}  # Idempotency-Key -> order
-        self.saga = []  # (order_id, step, outcome, detail)
-        self.events = []  # what went to the outbox
+        self.keys = {}  # Idempotency-Key -> commande
+        self.saga = []  # (order_id, étape, résultat, détail)
+        self.events = []  # ce qui est parti dans l'outbox
         self.listed_for = []
-        self.released = 0  # release_connection() calls: a request must not keep its connection
+        self.released = 0  # appels à release_connection() : une requête ne doit pas garder sa connexion
         self._ids = count(100)
 
     def list_recent(self, status, customer_id, limit, before, product_id=None):

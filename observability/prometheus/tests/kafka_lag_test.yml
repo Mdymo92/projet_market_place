@@ -1,4 +1,4 @@
-# Unit tests of the Kafka lag rules (kpis.yml, alerts.yml) on simulated series, run in CI (ci.yml) with:
+# Tests unitaires des règles de lag Kafka (kpis.yml, alerts.yml) sur des séries simulées, lancés en CI (ci.yml) avec :
 #   docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.54.1 test rules /etc/prometheus/tests/kafka_lag_test.yml
 rule_files:
   - ../alerts.yml
@@ -7,18 +7,18 @@ evaluation_interval: 15s
 tests:
   - interval: 15s
     input_series:
-      # Kafka end of partitions grows by 100 per scrape on clicks/0, fixed on clicks/1
+      # la fin des partitions Kafka grandit de 100 par scrape sur clicks/0, fixe sur clicks/1
       - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="0"}'
         values: '1000+100x40'
       - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="1"}'
         values: '500x40'
-      # kafka_to_raw keeps up for 5 min (behind by 50 on p0), then stops reporting (job down) at 5 min
+      # kafka_to_raw suit pendant 5 min (50 de retard sur p0), puis ne publie plus rien (job tombé) à 5 min
       - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="0"}'
         values: '950+100x20 _x20'
       - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="1"}'
         values: '500x20 _x20'
-      # a consumer group with a member, 40 messages behind on clicks, and a finished console consumer (no member)
-      # whose lag on the quiet shipments topic only grows: it must not count
+      # un consumer group avec un membre, 40 messages de retard sur clicks, et un consumer console terminé (sans membre)
+      # dont le lag sur le topic calme shipments ne fait que grandir : il ne doit pas compter
       - series: 'kafka_consumergroup_lag{job="kafka",instance="ke:9308",consumergroup="dashboard",topic="clicks",partition="0"}'
         values: '40x40'
       - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="dashboard"}'
@@ -29,7 +29,7 @@ tests:
         values: '22+1x40'
       - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="console-consumer-1"}'
         values: '0x40'
-      # a second query on the same topic, ahead of Kafka (must not go negative)
+      # une deuxième requête sur le même topic, en avance sur Kafka (ne doit pas passer en négatif)
       - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-alerts:9108",query="alerts_kpis",topic="clicks",partition="1"}'
         values: '600x40'
     promql_expr_test:
@@ -40,7 +40,7 @@ tests:
             value: 50
           - labels: 'query_topic:spark_kafka_lag:sum{query="alerts_kpis",topic="clicks"}'
             value: 0
-      # job stopped at 5 min: its last position is kept, so the lag grows (Kafka at 1000+100*36 at 9 min)
+      # job arrêté à 5 min : sa dernière position est gardée, donc le lag grandit (Kafka à 1000+100*36 à 9 min)
       - expr: query_topic:spark_kafka_lag:sum{query="kafka_to_raw"}
         eval_time: 9m
         exp_samples:
@@ -60,7 +60,7 @@ tests:
         exp_samples:
           - labels: 'market:kafka_lag:sum'
             value: 90
-      # in seconds: dashboard 40 messages at 100 per 15 s = 6 s; the console consumer is left out
+      # en secondes : dashboard 40 messages à 100 par 15 s = 6 s ; le consumer console est exclu
       - expr: consumergroup:kafka_lag:seconds
         eval_time: 2m
         exp_samples:
@@ -75,7 +75,7 @@ tests:
         exp_samples:
           - labels: 'market:kafka_lag_seconds:max'
             value: 7.5
-      # seconds: 50 messages behind at 100 messages per 15 s = 7.5 s; stopped since 5 min at 9 min = 247.5 s
+      # secondes : 50 messages de retard à 100 messages par 15 s = 7,5 s ; arrêté depuis 5 min à 9 min = 247,5 s
       - expr: query:spark_kafka_lag:seconds
         eval_time: 2m
         exp_samples:

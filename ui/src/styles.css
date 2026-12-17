@@ -1,10 +1,10 @@
-/* Clic & Frag: minimalist art direction. Dark by default, light as an option (<html data-theme>, src/lib/theme.ts).
-   Lots of space, one sober typeface (Inter, bundled, then the system font), rounded corners, soft shadows,
-   one accent color (green, from the brand) and short transitions. Chart series and status colors are not accents:
-   they only tell lines and states apart. */
+/* Clic & Frag : direction artistique minimaliste. Sombre par défaut, clair en option (<html data-theme>, src/lib/theme.ts).
+   Beaucoup d'espace, une typographie sobre (Inter, embarquée, puis la police système), coins arrondis, ombres douces,
+   une couleur d'accent (vert, celui de la marque) et des transitions courtes. Les couleurs des séries et des statuts
+   ne sont pas des accents : elles servent seulement à distinguer les lignes et les états. */
 :root {
   color-scheme: dark;
-  /* deep graphite rather than pure black: softer contrasts on a projector */
+  /* graphite profond plutôt que noir pur : contrastes plus doux sur un vidéoprojecteur */
   --bg: #0c0c0e;
   --surface: #161618;
   --surface-2: #1f1f22;
@@ -20,7 +20,7 @@
   --series-1: #3ddc6e;
   --series-2: #ff6b9a;
   --series-3: #5aa9ff;
-  /* status colors: never used for a series, always with an icon or a label */
+  /* couleurs de statut : jamais utilisées pour une série, toujours avec une icône ou un libellé */
   --good: #3ddc6e;
   --warning: #ffcc4d;
   --serious: #ff9f43;
@@ -50,7 +50,7 @@
   --bg: #f5f5f7;
   --surface: #ffffff;
   --surface-2: #f5f5f7;
-  --fill: rgb(120 120 128 / 0.12); /* pressed, selected, track: a grey that works on both backgrounds */
+  --fill: rgb(120 120 128 / 0.12); /* appuyé, sélectionné, piste : un gris qui marche sur les deux fonds */
   --border: #e3e3e8;
   --hairline: rgb(0 0 0 / 0.06);
   --text: #1d1d1f;
@@ -137,7 +137,7 @@ a:hover {
   font-size: 0.85rem;
 }
 
-/* ---------- controls ---------- */
+/* ---------- contrôles ---------- */
 input,
 select,
 textarea,
@@ -342,7 +342,7 @@ button.theme-toggle:not(:disabled):hover {
   font-size: 1rem;
 }
 
-/* ---------- shell ---------- */
+/* ---------- coquille ---------- */
 .topbar {
   display: flex;
   align-items: center;
@@ -457,7 +457,7 @@ button.theme-toggle:not(:disabled):hover {
   }
 }
 
-/* ---------- panels ---------- */
+/* ---------- panneaux ---------- */
 .panel {
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -502,7 +502,7 @@ button.theme-toggle:not(:disabled):hover {
   background: var(--info-bg);
 }
 
-/* ---------- KPIs ---------- */
+/* ---------- KPI ---------- */
 .kpis {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
@@ -546,7 +546,7 @@ button.theme-toggle:not(:disabled):hover {
   margin: 0 0 0.6rem;
 }
 
-/* ---------- tables ---------- */
+/* ---------- tableaux ---------- */
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -611,7 +611,7 @@ button.theme-toggle:not(:disabled):hover {
   width: 35%;
 }
 
-/* badges and tags */
+/* badges et étiquettes */
 .badge {
   display: inline-block;
   margin-left: 0.5rem;
@@ -659,7 +659,7 @@ td > .badge:first-child,
   color: var(--accent);
 }
 
-/* fill rate bar */
+/* barre de remplissage */
 .fill {
   display: flex;
   align-items: center;
@@ -692,7 +692,7 @@ td > .badge:first-child,
   color: var(--text);
 }
 
-/* ---------- charts ---------- */
+/* ---------- graphiques ---------- */
 .chart {
   position: relative;
 }
@@ -802,7 +802,7 @@ td > .badge:first-child,
   box-shadow: var(--shadow-lg);
 }
 
-/* ---------- alerts ---------- */
+/* ---------- alertes ---------- */
 .stream-badge {
   display: inline-flex;
   align-items: center;
@@ -887,7 +887,7 @@ td > .badge:first-child,
   font-size: 0.82rem;
 }
 
-/* ---------- forms (tabs 2, 3 and 6) ---------- */
+/* ---------- formulaires (onglets 2, 3 et 6) ---------- */
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -951,7 +951,7 @@ section.filters {
   align-items: start;
 }
 
-/* chips: filters and view switch */
+/* puces : filtres et changement de vue */
 .chips,
 .view-switch {
   display: flex;
@@ -1006,7 +1006,7 @@ label.chip.chip-on {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-/* ---------- Saga trace (tab 2) ---------- */
+/* ---------- trace du Saga (onglet 2) ---------- */
 .saga {
   display: flex;
   flex-direction: column;
@@ -1035,7 +1035,7 @@ label.chip.chip-on {
   position: relative;
   padding-bottom: 0.9rem;
 }
-/* the line between two steps */
+/* la ligne entre deux étapes */
 .saga-stage:not(:last-child)::before {
   content: '';
   position: absolute;
@@ -1092,7 +1092,7 @@ label.chip.chip-on {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
-/* time since the previous line: the steps are ms apart, this shows their order */
+/* temps depuis la ligne précédente : les étapes sont à quelques ms d'écart, ceci montre leur ordre */
 .saga-gap {
   font-variant-numeric: tabular-nums;
   font-size: 0.82em;
@@ -1102,7 +1102,7 @@ label.chip.chip-on {
   color: var(--text-2);
 }
 
-/* ---------- tab 5, Observabilité ---------- */
+/* ---------- onglet 5, Observabilité ---------- */
 .tool-links {
   list-style: none;
   padding: 0;
@@ -1112,7 +1112,7 @@ label.chip.chip-on {
   gap: 0.5rem;
 }
 
-/* ---------- tab 3: product cards ---------- */
+/* ---------- onglet 3 : cartes produits ---------- */
 .catalog-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
@@ -1216,7 +1216,7 @@ button.pcard.pcard-on {
   object-fit: contain;
   transition: transform 0.35s var(--ease);
 }
-/* most brand photos have a white background: on the light theme it melts into the card */
+/* la plupart des photos des marques ont un fond blanc : sur le thème clair il se fond dans la carte */
 :root[data-theme='light'] .mouse-photo img {
   mix-blend-mode: multiply;
 }
@@ -1296,7 +1296,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   font-variant-numeric: tabular-nums;
 }
 
-/* stock badge */
+/* badge de stock */
 .stock {
   display: inline-flex;
   align-items: center;
@@ -1332,7 +1332,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   font-weight: 400;
 }
 
-/* product sheet */
+/* fiche produit */
 .sheet-hero {
   display: grid;
   grid-template-columns: 1.2fr 1fr;
@@ -1428,7 +1428,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   margin-bottom: 0.4rem;
 }
 
-/* tab 3: "Souris similaires" under the product sheet (lake recommendations) */
+/* onglet 3 : "Souris similaires" sous la fiche produit (recommandations du lake) */
 .similar {
   border-top: 1px solid var(--border);
   padding-top: 1rem;
@@ -1494,7 +1494,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   margin: 0;
 }
 
-/* ---------- tab 6: access and roles ---------- */
+/* ---------- onglet 6 : accès et rôles ---------- */
 .access-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
@@ -1520,7 +1520,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   margin-top: 0.15rem;
 }
 
-/* ---------- shop: what a visitor or a customer sees (pages/Shop.tsx) ---------- */
+/* ---------- boutique : ce que voit un visiteur ou un client (pages/Shop.tsx) ---------- */
 .shop {
   min-height: 100vh;
   display: flex;
@@ -1539,7 +1539,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--hairline);
 }
-/* light theme: the photos have white backgrounds, a mostly opaque bar keeps the menu readable over them */
+/* thème clair : les photos ont un fond blanc, une barre presque opaque garde le menu lisible par-dessus */
 :root[data-theme='light'] .shop-header {
   background: color-mix(in srgb, var(--bg) 94%, transparent);
 }
@@ -1613,7 +1613,7 @@ button.pcard:not(:disabled):hover .mouse-photo img {
   padding: 0 2rem 5rem;
 }
 
-/* hero */
+/* bannière */
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
@@ -1781,7 +1781,7 @@ button.collection:hover .collection-visual img {
   transform: scale(1.06);
 }
 
-/* toolbar and grid */
+/* barre d'outils et grille */
 .shop-toolbar {
   display: flex;
   justify-content: space-between;
@@ -1921,7 +1921,7 @@ button.shop-add:not(:disabled):hover {
   text-align: center;
 }
 
-/* overlays: product sheet (centered) and cart (right drawer) */
+/* superpositions : fiche produit (centrée) et panier (tiroir à droite) */
 .overlay {
   position: fixed;
   inset: 0;
@@ -2145,7 +2145,7 @@ button.mini-card:not(:disabled):hover {
   text-align: center;
 }
 
-/* cart */
+/* panier */
 h2.drawer-title {
   font-size: 1.7rem;
   font-weight: 700;
@@ -2265,7 +2265,7 @@ button.cart-signup {
   animation: pop 0.4s var(--ease);
 }
 
-/* toast */
+/* notification */
 .shop-toast {
   position: fixed;
   left: 50%;
@@ -2295,7 +2295,7 @@ button.cart-signup {
   font-weight: 700;
 }
 
-/* my orders */
+/* mes commandes */
 .shop-orders {
   padding-top: 3rem;
   max-width: 860px;
@@ -2399,7 +2399,7 @@ button.my-order-head:not(:disabled):active {
   border-color: var(--accent);
 }
 
-/* footer */
+/* pied de page */
 .shop-footer {
   border-top: 1px solid var(--hairline);
   padding: 2rem;
@@ -2420,7 +2420,7 @@ button.my-order-head:not(:disabled):active {
   font-weight: 600;
 }
 
-/* login reached from the shop */
+/* login atteint depuis la boutique */
 button.login-back {
   align-self: flex-start;
   font-size: 0.88rem;

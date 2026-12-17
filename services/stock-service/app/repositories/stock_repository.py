@@ -1,4 +1,4 @@
-"""Access to the inventory schema only (role inventory_svc)."""
+"""Accès au schéma inventory seulement (rôle inventory_svc)."""
 
 from datetime import UTC, datetime
 
@@ -32,9 +32,10 @@ class StockRepository:
         return list(self.session.scalars(query))
 
     def lock_lines(self, product_ids: list[int]) -> list[Stock]:
-        """SELECT ... FOR UPDATE: two orders cannot take the last unit at the same time.
+        """SELECT ... FOR UPDATE : deux commandes ne peuvent pas prendre la dernière unité en même temps.
 
-        Always in the same order (product, warehouse): two requests locking the same lines cannot deadlock.
+        Toujours dans le même ordre (produit, entrepôt) : deux demandes qui verrouillent les mêmes lignes ne peuvent
+        pas s'interbloquer.
         """
         query = (
             select(Stock)
@@ -90,7 +91,7 @@ class StockRepository:
             row.updated_at = now
 
     def publish(self, warehouse_id: int, event: dict) -> None:
-        """Stock event in the outbox (topic inventory, key warehouse_id), same transaction as the change."""
+        """Événement de stock dans l'outbox (topic inventory, clé warehouse_id), même transaction que le changement."""
         add_event(self.session, "inventory", warehouse_id, event)
 
     def commit(self) -> None:

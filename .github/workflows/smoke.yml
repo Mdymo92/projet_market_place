@@ -1,7 +1,7 @@
 name: Smoke test (full stack)
 
-# Starts the whole platform on a fresh GitHub machine and runs ci/smoke-test.sh:
-# security (401/403), GraphQL catalog, database isolation, Kafka, Spark into the lake, Prometheus.
+# Démarre toute la plateforme sur une machine GitHub neuve et lance ci/smoke-test.sh :
+# sécurité (401/403), catalogue GraphQL, isolation des bases, Kafka, Spark vers le lake, Prometheus.
 on:
   push:
     branches: [scaffold, develop, main]

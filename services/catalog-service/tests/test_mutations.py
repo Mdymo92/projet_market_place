@@ -1,8 +1,9 @@
-"""Catalog writes (createProduct, updateProduct, archiveProduct, deleteProduct) through POST /graphql.
+"""Écritures du catalogue (createProduct, updateProduct, archiveProduct, deleteProduct) via POST /graphql.
 
-MongoDB is mongomock (same repository code, in memory); the auth, stock and orders services are fakes that
-can be switched off, so the tests check the rules: what is written, which calls, which event, what happens
-when a dependency is down.
+MongoDB est mongomock (même code de repository, en mémoire) ; les services auth, stock et commandes sont des faux qui
+peuvent être coupés, donc les tests vérifient les règles : ce qui est écrit, quels appels, quel événement, ce qui se
+passe
+quand une dépendance est tombée.
 """
 
 import asyncio
@@ -36,7 +37,7 @@ class FakeAuth(Down):
 
     async def service_token(self):
         self.check()
-        if self.refused:  # service account missing in auth (CATALOG_SERVICE_API_KEY not set when seeding)
+        if self.refused:  # compte de service absent dans auth (CATALOG_SERVICE_API_KEY pas défini au moment du seed)
             request = httpx.Request("POST", "http://auth/v1/auth/token")
             raise httpx.HTTPStatusError("401", request=request, response=httpx.Response(401, request=request))
         return "svc-token"
@@ -119,7 +120,7 @@ def test_create_assigns_the_id_makes_stock_lines_and_queues_the_event(db, fakes,
         "attributes": {"dpi_max": 19000},
     }
     assert db["counters"].find_one()["seq"] == 3
-    # an empty line in each warehouse, with the catalog's own token (catalog_manager has no stock:write)
+    # une ligne vide dans chaque entrepôt, avec le token propre au catalogue (catalog_manager n'a pas stock:write)
     assert fakes.stock.calls == [(3, 1, 0, "svc-token"), (3, 2, 0, "svc-token"), (3, 3, 0, "svc-token")]
     [event] = events(db, 3)
     jsonschema.validate(event, EVENT_SCHEMA)
@@ -132,14 +133,14 @@ def test_create_with_stock_down_leaves_nothing(db, fakes, gql):
     fakes.stock.down = True
     data, err = gql(CREATE, "admin")
     assert err == "DEPENDENCY_UNAVAILABLE"
-    assert db["catalog"].count_documents({}) == 2  # product removed again (compensation)
+    assert db["catalog"].count_documents({}) == 2  # produit retiré à nouveau (compensation)
 
 
 def test_create_with_auth_down_inserts_nothing(db, fakes, gql):
     fakes.auth.down = True
     assert gql(CREATE, "admin")[1] == "DEPENDENCY_UNAVAILABLE"
     assert db["catalog"].count_documents({}) == 2
-    assert db["counters"].find_one()["seq"] == 2  # no id used
+    assert db["counters"].find_one()["seq"] == 2  # aucun id utilisé
 
 
 def test_create_with_the_service_account_refused_says_which_setting_to_fix(db, fakes, client, token):
@@ -174,7 +175,7 @@ def test_update_sets_only_what_changes_and_publishes_it(db, fakes, gql):
     [event] = events(db, 2)
     jsonschema.validate(event, EVENT_SCHEMA)
     assert event["payload"] == {"product_id": 2, "changed_fields": ["price_cents"], "price_cents": 5999}
-    gql(q, "catalog_manager")  # same values again: no write, no second event
+    gql(q, "catalog_manager")  # mêmes valeurs à nouveau : pas d'écriture, pas de deuxième événement
     assert len(events(db, 2)) == 1
 
 
@@ -188,7 +189,7 @@ def test_archive_hides_the_product_from_the_shop(db, fakes, gql):
     data, _ = gql("mutation { archiveProduct(productId: 2) { status } }", "catalog_manager")
     assert data["archiveProduct"]["status"] == "inactive"
     assert events(db, 2)[0]["payload"]["changed_fields"] == ["status"]
-    assert gql("{ product(productId: 2) { name } }")[0]["product"] is None  # visitor
+    assert gql("{ product(productId: 2) { name } }")[0]["product"] is None  # visiteur
     assert gql("{ product(productId: 2) { status } }", "catalog_manager")[0]["product"]["status"] == "inactive"
 
 
@@ -196,12 +197,13 @@ def test_delete_a_product_never_ordered(db, fakes, gql):
     data, _ = gql("mutation { deleteProduct(productId: 2) { productId deleted status } }", "catalog_manager")
     assert data["deleteProduct"] == {"productId": 2, "deleted": True, "status": "inactive"}
     assert db["catalog"].find_one({"product_id": 2}) is None
-    assert fakes.stock.removed == [(2, "svc-token")]  # its empty stock lines go too
+    assert fakes.stock.removed == [(2, "svc-token")]  # ses lignes de stock vides partent aussi
 
 
 @pytest.mark.parametrize("status", [409, 503])
 def test_delete_keeps_going_when_the_stock_lines_stay(db, fakes, gql, status):
-    """Units left (409) or stock service down: the product is deleted all the same, only lines at 0 remain."""
+    """Unités restantes (409) ou service stock tombé : le produit est supprimé quand même, seules des lignes à 0
+    restent."""
     fakes.stock.remove_status = status
     data, err = gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")
     assert err is None and data["deleteProduct"]["deleted"] is True
@@ -230,7 +232,7 @@ def test_logistics_cannot_write(db, fakes, gql):
     assert db["catalog"].count_documents({}) == 2
 
 
-# ---------------------------------------------------------------------- relay: MongoDB -> Kafka
+# ---------------------------------------------------------------------- relais : MongoDB -> Kafka
 
 
 class FakeProducer:
@@ -264,7 +266,7 @@ def test_relay_sends_the_events_then_removes_them(db):
         ("product_updated", b"1", ["price_cents"]),
         ("product_updated", b"1", ["status"]),
     ]
-    assert "outbox" not in db["catalog"].find_one({"product_id": 1})  # the lake snapshot keeps its usual fields
+    assert "outbox" not in db["catalog"].find_one({"product_id": 1})  # le snapshot du lake garde ses champs habituels
     assert asyncio.run(relay.publish_once()) == 0
 
 
@@ -299,18 +301,20 @@ def test_orders_client_asks_for_one_order_of_the_product():
 
 
 def test_delete_waits_for_the_events_of_the_product(db, fakes, gql, monkeypatch):
-    """Created, changed and deleted within a second: the delete must not drop events not yet in Kafka."""
+    """Créé, modifié et supprimé en une seconde : la suppression ne doit pas perdre des événements pas encore dans
+    Kafka."""
     from app.services.product_service import ProductService
 
     monkeypatch.setattr(ProductService, "DELETE_WAIT_S", 0.01)
     gql("mutation { updateProduct(productId: 2, input: {priceCents: 100}) { priceCents } }", "admin")
     assert gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")[1] == "DEPENDENCY_UNAVAILABLE"
-    assert len(events(db, 2)) == 1  # product and event kept (no relay ran: Kafka "down")
-    db["catalog"].update_one({"product_id": 2}, {"$unset": {"outbox": ""}})  # what the relay does once sent
+    assert len(events(db, 2)) == 1  # produit et événement gardés (aucun relais n'a tourné : Kafka "tombé")
+    # ce que fait le relais une fois l'envoi fait
+    db["catalog"].update_one({"product_id": 2}, {"$unset": {"outbox": ""}})
     assert gql("mutation { deleteProduct(productId: 2) { deleted } }", "admin")[0]["deleteProduct"]["deleted"] is True
 
 
-# ---------------------------------------------------------------------- metrics of the catalog_manager role
+# ---------------------------------------------------------------------- métriques du rôle catalog_manager
 
 
 def _count(mutation, outcome):

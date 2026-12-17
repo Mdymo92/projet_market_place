@@ -1,18 +1,18 @@
-# Unit test of the order KPIs (kpis.yml): one order alone must show on tab 5, run in CI (ci.yml) like errors_test.yml.
-# What happened on Ilyes's PC (2026-12-15): the stack had restarted, a customer placed one order (Saga 146 ms),
-# and "Commandes passées par seconde" and "Commande (Saga complet), p95" stayed at 0. The counter series of
-# POST /v1/orders is only born with the first order after a restart: rate() needs two samples and sees no rise
-# from "no series" to 1, so a first order never counted.
+# Test unitaire des KPI de commande (kpis.yml) : une commande seule doit apparaître dans l'onglet 5, lancé en CI (ci.yml) comme errors_test.yml.
+# Ce qui s'est passé sur le PC d'Ilyes (2026-12-15) : la stack avait redémarré, un client a passé une commande (Saga 146 ms),
+# et "Commandes passées par seconde" et "Commande (Saga complet), p95" sont restés à 0. La série du compteur de
+# POST /v1/orders ne naît qu'avec la première commande après un redémarrage : rate() a besoin de deux échantillons et ne voit aucune hausse
+# entre "pas de série" et 1, donc une première commande ne comptait jamais.
 rule_files:
   - ../kpis.yml
 evaluation_interval: 5s
 tests:
   - interval: 5s
     input_series:
-      # orders-service restarted: no series for 2 min, then one order (scraped at 2m), nothing more
+      # orders-service redémarré : aucune série pendant 2 min, puis une commande (scrapée à 2m), rien de plus
       - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
         values: '_x24 1x40'
-      # its duration, 146 ms: buckets from 0.25 s up hold it
+      # sa durée, 146 ms : les buckets à partir de 0,25 s la contiennent
       - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.1"}'
         values: '_x24 0x40'
       - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.25"}'
@@ -20,19 +20,19 @@ tests:
       - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="+Inf"}'
         values: '_x24 1x40'
     promql_expr_test:
-      # 30 s after the order: one order in the last minute
+      # 30 s après la commande : une commande dans la dernière minute
       - expr: round(market:orders_created:rate1m, 0.0001)
         eval_time: 2m30s
         exp_samples:
           - labels: '{}'
             value: 0.0167
-      # its p95 lies in the 0.1-0.25 s bucket (Prometheus interpolates inside the bucket)
+      # son p95 tombe dans le bucket 0,1-0,25 s (Prometheus interpole dans le bucket)
       - expr: round(market:orders_latency_ms:p95_1m, 0.1)
         eval_time: 2m30s
         exp_samples:
           - labels: '{}'
             value: 242.5
-      # two minutes later the minute is over: back to 0 and no p95, and the order is not counted again
+      # deux minutes plus tard la minute est finie : retour à 0 et pas de p95, et la commande n'est pas recomptée
       - expr: market:orders_created:rate1m
         eval_time: 4m
         exp_samples:
@@ -41,15 +41,15 @@ tests:
 
   - interval: 5s
     input_series:
-      # a series that already existed: 1 order at 1m (0 -> 1), then a second order 20 s after a restart-born
-      # series on the other instance; neither counted twice
+      # une série qui existait déjà : 1 commande à 1m (0 -> 1), puis une deuxième commande 20 s après une série
+      # née d'un redémarrage sur l'autre instance ; aucune comptée deux fois
       - series: 'http_requests_total{job="services",instance="orders-service-1:8000",handler="/v1/orders",method="POST",status="2xx"}'
         values: '0x12 1x40'
       - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
         values: '_x12 1x4 2x40'
     promql_expr_test:
-      # 1m30s: the first order of instance 1 (rate), the first order of instance 2 (new series) and its second
-      # one (rate): 3 orders in the minute (0.05 /s), give or take the extrapolation of rate()
+      # 1m30s : la première commande de l'instance 1 (rate), la première commande de l'instance 2 (nouvelle série) et sa deuxième
+      # (rate) : 3 commandes dans la minute (0,05 /s), à l'extrapolation de rate() près
       - expr: round(market:orders_created:rate1m, 0.001)
         eval_time: 1m30s
         exp_samples:

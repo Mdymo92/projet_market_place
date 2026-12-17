@@ -1,4 +1,4 @@
-# Services send traces and logs over OTLP; the collector fans them out.
+# Les services envoient traces et logs en OTLP ; le collecteur les redistribue.
 receivers:
   otlp:
     protocols:

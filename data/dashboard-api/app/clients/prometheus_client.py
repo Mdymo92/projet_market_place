@@ -1,7 +1,7 @@
-"""Prometheus HTTP API (tab Observabilite): services health and the performance KPIs.
+"""API HTTP de Prometheus (onglet Observabilité) : santé des services et KPI de performance.
 
-The queries read the recording rules of observability/prometheus/kpis.yml, so the API, Grafana and the alerts
-show the same numbers from one definition.
+Les requêtes lisent les règles d'enregistrement de observability/prometheus/kpis.yml, donc l'API, Grafana et les alertes
+montrent les mêmes chiffres à partir d'une seule définition.
 """
 
 from datetime import datetime
@@ -19,7 +19,7 @@ QUERIES = {
 
 def _number(raw: str) -> float | None:
     value = float(raw)
-    return value if value == value and value not in (float("inf"), float("-inf")) else None  # NaN: no traffic
+    return value if value == value and value not in (float("inf"), float("-inf")) else None  # NaN : pas de trafic
 
 
 class PrometheusClient:
@@ -28,7 +28,7 @@ class PrometheusClient:
         self._http = http or ResilientClient("prometheus", s.prometheus_url, timeout_s=s.http_timeout_s)
 
     async def instant(self, name: str) -> dict[str, float]:
-        """{instance: value} of one query (NaN, e.g. a p95 with no traffic, is left out)."""
+        """{instance: valeur} d'une requête (NaN, par exemple un p95 sans trafic, est laissé de côté)."""
         resp = await self._http.get("/api/v1/query", params={"query": QUERIES[name]})
         resp.raise_for_status()
         out = {}
@@ -39,7 +39,8 @@ class PrometheusClient:
         return out
 
     async def range(self, expr: str, start: datetime, end: datetime, step_s: int) -> dict[int, float]:
-        """{unix second: value} of a query returning one series (the first one if several); no point = no data."""
+        """{seconde unix: valeur} d'une requête qui renvoie une série (la première s'il y en a plusieurs) ; pas de
+        point = pas de donnée."""
         params = {"query": expr, "start": start.timestamp(), "end": end.timestamp(), "step": step_s}
         resp = await self._http.get("/api/v1/query_range", params=params)
         resp.raise_for_status()

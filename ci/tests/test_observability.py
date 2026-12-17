@@ -1,4 +1,5 @@
-"""The performance KPIs are defined once (observability/prometheus/kpis.yml) and every reader uses those names."""
+"""Les KPI de performance sont définis une seule fois (observability/prometheus/kpis.yml) et chaque lecteur utilise ces
+noms."""
 
 import json
 import re
@@ -9,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 PROM = ROOT / "observability" / "prometheus"
 DASHBOARDS = ROOT / "observability" / "grafana" / "dashboards"
-# level:metric:operation, the shape of a recording rule name
+# niveau:métrique:opération, la forme d'un nom de règle d'enregistrement
 RECORDED = re.compile(r"\b[a-z_]+:[a-z0-9_]+:[a-z0-9_]+\b")
 
 
@@ -36,7 +37,7 @@ def test_grafana_and_alerts_only_use_defined_kpis():
     used["alerts.yml"] = set(RECORDED.findall((PROM / "alerts.yml").read_text()))
     for where, names in used.items():
         assert names <= known, f"{where} reads KPIs that kpis.yml does not define: {sorted(names - known)}"
-    assert len(used["kpis-performance.json"]) >= 15  # the KPI dashboard reads the rules, not raw metrics
+    assert len(used["kpis-performance.json"]) >= 15  # le tableau des KPI lit les règles, pas les métriques brutes
 
 
 def test_kpi_dashboard_is_live_and_unique():
@@ -47,7 +48,7 @@ def test_kpi_dashboard_is_live_and_unique():
 
 
 def test_role_dashboard_gives_each_role_of_the_brief_two_indicators():
-    """Brief, "Streaming et rôles": keep at least two indicators per role on the Grafana dashboard."""
+    """Sujet, "Streaming et rôles" : garder au moins deux indicateurs par rôle sur le tableau Grafana."""
     dashboard = json.loads((DASHBOARDS / "roles.json").read_text())
     assert dashboard["uid"] == "market-roles" and dashboard["refresh"] == "5s"
     per_role: dict[str, list[str]] = {}

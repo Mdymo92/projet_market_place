@@ -1,4 +1,4 @@
-"""Circuit breaker in a test: a dead dependency makes the breaker open, then calls fail fast."""
+"""Circuit breaker en test : une dépendance morte fait ouvrir le breaker, puis les appels échouent tout de suite."""
 
 import asyncio
 
@@ -24,7 +24,7 @@ def test_retry_then_success():
 
     resp = asyncio.run(_client(handler).post("/v1/payments"))
     assert resp.status_code == 201
-    assert calls["n"] == 3  # two retries
+    assert calls["n"] == 3  # deux nouvelles tentatives
 
 
 def test_breaker_opens_after_repeated_failures():
@@ -38,7 +38,7 @@ def test_breaker_opens_after_repeated_failures():
             with pytest.raises(httpx.ConnectError):
                 await client.post("/v1/payments")
         with pytest.raises(CircuitOpen):
-            await client.post("/v1/payments")  # fails fast, no network call
+            await client.post("/v1/payments")  # échoue tout de suite, aucun appel réseau
 
     asyncio.run(scenario())
 
@@ -58,10 +58,10 @@ def test_breaker_closes_again_once_the_dependency_is_back():
         with pytest.raises(httpx.ConnectError):
             await client.post("/v1/payments")
         with pytest.raises(CircuitOpen):
-            await client.post("/v1/payments")  # still within reset_timeout
+            await client.post("/v1/payments")  # encore dans le reset_timeout
         state["down"] = False
         await asyncio.sleep(0.3)
-        assert (await client.post("/v1/payments")).status_code == 201  # trial call (half-open) succeeds
+        assert (await client.post("/v1/payments")).status_code == 201  # l'appel d'essai (semi-ouvert) réussit
         assert client.breaker.current_state == "closed"
 
     asyncio.run(scenario())

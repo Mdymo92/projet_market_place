@@ -1,5 +1,5 @@
-// Which tab each role may open. Mirrors the actions of app/security/rbac.py (docs/rbac.md):
-// the UI only hides what the role cannot do, each service still answers 403 on its own.
+// Quel onglet chaque rôle peut ouvrir. Reflète les actions de app/security/rbac.py (docs/rbac.md) :
+// l'interface cache seulement ce que le rôle ne peut pas faire, chaque service répond quand même 403 de son côté.
 import type { Role } from './types'
 
 const STAFF: Role[] = ['admin', 'catalog_manager', 'analyst', 'logistics']
@@ -29,7 +29,7 @@ export interface Tab {
   id: TabId
   number: number
   label: string
-  // the tab is shown when the role holds at least one of these actions
+  // l'onglet est affiché quand le rôle a au moins une de ces actions
   anyOf: Action[]
 }
 

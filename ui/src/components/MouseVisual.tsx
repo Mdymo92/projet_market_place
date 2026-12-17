@@ -1,5 +1,5 @@
-// The picture of a product card: the catalog has no photos, so each mouse is drawn from its specs,
-// top view, lit with the hue of its brand. Wireless mice get radio waves, wired ones a cable.
+// L'image d'une carte produit : le catalogue n'a pas de photos, donc chaque souris est dessinée à partir de ses specs,
+// vue de dessus, éclairée de la teinte de sa marque. Les souris sans fil ont des ondes radio, les filaires un câble.
 import { useId } from 'react'
 
 interface MouseVisualProps {

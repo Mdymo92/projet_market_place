@@ -1,4 +1,4 @@
-"""SQLAlchemy engine and session for this service's own schema (role orders_svc, search_path orders)."""
+"""Moteur et session SQLAlchemy pour le schéma propre à ce service (rôle orders_svc, search_path orders)."""
 
 from collections.abc import Iterator
 from functools import lru_cache
@@ -11,7 +11,7 @@ from app.core.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    # created on first use: unit tests never open a connection
+    # créé au premier usage : les tests unitaires n'ouvrent jamais de connexion
     return create_engine(get_settings().database_url, pool_pre_ping=True, pool_size=5, max_overflow=5)
 
 
@@ -21,7 +21,7 @@ def get_sessionmaker() -> sessionmaker[Session]:
 
 
 def get_session() -> Iterator[Session]:
-    """FastAPI dependency: one session per request, closed at the end."""
+    """Dépendance FastAPI : une session par requête, fermée à la fin."""
     session = get_sessionmaker()()
     try:
         yield session

@@ -33,7 +33,7 @@ def test_only_an_admin_deletes_a_user(client, token):
 
 
 def test_an_admin_cannot_delete_their_own_account(client, token):
-    # the token of the fixture is user 1: refused before any database access
+    # le token de la fixture est l'utilisateur 1 : refusé avant tout accès à la base
     r = client.delete("/v1/admin/users/1", headers=token("admin"))
     assert r.status_code == 409
     assert "own account" in r.json()["detail"]

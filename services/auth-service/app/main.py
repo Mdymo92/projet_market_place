@@ -1,6 +1,6 @@
-"""Auth service (bonus): login, refresh, service-account tokens, users and roles.
+"""Service auth (bonus) : login, refresh, tokens des comptes de service, utilisateurs et rôles.
 
-Contract: contracts/openapi/auth.yaml
+Contrat : contracts/openapi/auth.yaml
 """
 
 from fastapi import FastAPI

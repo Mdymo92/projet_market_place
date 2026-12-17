@@ -1,10 +1,12 @@
-"""POST /graphql: resolvers of contracts/graphql/schema.graphql.
+"""POST /graphql : resolvers de contracts/graphql/schema.graphql.
 
-Catalog reads are public (teacher's note: customers browse before logging in). Kong lets a request without a
-token through as "anonymous"; a token, when sent, must be valid (else 401). Each resolver checks the role
-(read: everyone including anonymous, write: admin, catalog_manager). Visitors and customers see active products only.
-Errors come back in errors[].extensions.code: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, BAD_USER_INPUT,
-DEPENDENCY_UNAVAILABLE (stock, orders or auth service down during a create or a delete).
+Les lectures du catalogue sont publiques (note de l'enseignant : les clients naviguent avant de se connecter). Kong
+laisse passer une requête
+sans token en "anonymous" ; un token, quand il est envoyé, doit être valide (sinon 401). Chaque resolver vérifie le rôle
+(lecture : tout le monde y compris anonymous, écriture : admin, catalog_manager). Visiteurs et clients ne voient que
+les produits actifs.
+Les erreurs reviennent dans errors[].extensions.code : UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, BAD_USER_INPUT,
+DEPENDENCY_UNAVAILABLE (service stock, commandes ou auth tombé pendant une création ou une suppression).
 """
 
 import functools
@@ -27,7 +29,7 @@ from app.security import Principal, current_principal
 from app.security.rbac import ANONYMOUS, CUSTOMER, allowed
 from app.services.product_service import ProductService, stock_totals
 
-# /srv/contracts in the image, <repo>/contracts when run from the repo
+# /srv/contracts dans l'image, <dépôt>/contracts quand on lance depuis le dépôt
 SCHEMA_PATH = next(
     p / "contracts" / "graphql" / "schema.graphql"
     for p in Path(__file__).resolve().parents
@@ -43,7 +45,7 @@ datetime_scalar = ScalarType("DateTime")
 
 @datetime_scalar.serializer
 def _serialize_dt(value):
-    # pymongo gives back naive datetimes that are UTC: say so, or a browser reads them as local time
+    # pymongo renvoie des datetimes naïfs qui sont en UTC : le dire, sinon un navigateur les lit en heure locale
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     return value.isoformat()
@@ -59,11 +61,11 @@ def _check(info, action: str) -> None:
 
 
 def _shop_view(info) -> bool:
-    """Visitors and customers see the shop: active products only. Staff also see archived ones."""
+    """Visiteurs et clients voient la boutique : produits actifs seulement. Le personnel voit aussi les archivés."""
     return set(info.context["principal"].roles) <= {ANONYMOUS, CUSTOMER}
 
 
-CODES = {"invalid_request": "BAD_USER_INPUT"}  # the GraphQL name of the contract, else the REST code in capitals
+CODES = {"invalid_request": "BAD_USER_INPUT"}  # le nom GraphQL du contrat, sinon le code REST en majuscules
 
 
 def _error(exc: AppError) -> GraphQLError:
@@ -85,7 +87,8 @@ async def _run_async(fn, *args):
 
 
 def counted(name: str):
-    """Count each call of a mutation by outcome (catalog_mutations_total): GraphQL answers 200 even on an error."""
+    """Compte chaque appel d'une mutation par résultat (catalog_mutations_total) : GraphQL répond 200 même en cas
+    d'erreur."""
 
     def wrap(fn):
         if inspect.iscoroutinefunction(fn):
@@ -165,7 +168,7 @@ async def resolve_delete(_, info, productId):
 
 @product.field("stock")
 async def resolve_stock(obj, info):
-    """Total units of the product in all warehouses; null when the inventory service cannot answer."""
+    """Total des unités du produit dans tous les entrepôts ; null quand le service inventory ne peut pas répondre."""
     return await stock_totals().of(obj["productId"])
 
 
@@ -175,8 +178,8 @@ schema = make_executable_schema(
 
 
 async def _context(request: Request, _data=None) -> dict:
-    # no Authorization header: a visitor (role anonymous, catalog reads only)
-    # a header that is not a valid, unexpired bearer token: 401, same rules as the REST services
+    # pas d'en-tête Authorization : un visiteur (rôle anonymous, lectures du catalogue seulement)
+    # un en-tête qui n'est pas un bearer token valide et non expiré : 401, mêmes règles que les services REST
     header = request.headers.get("authorization")
     if not header:
         return {"request": request, "principal": Principal(subject="anonymous", roles=(ANONYMOUS,))}
@@ -187,5 +190,5 @@ async def _context(request: Request, _data=None) -> dict:
     return {"request": request, "principal": principal}
 
 
-# depth limit checked with the standard validation, before any resolver (N+1 guard, see depth_limit.py)
+# limite de profondeur vérifiée avec la validation standard, avant tout resolver (garde-fou N+1, voir depth_limit.py)
 graphql_app = GraphQL(schema, context_value=_context, debug=False, validation_rules=[depth_limit()])

@@ -10,7 +10,7 @@ ORDER_STATUSES = ("pending", "paid", "preparing", "payment_failed", "delivered",
 
 
 class Order(Base):
-    """Partitioned by month on created_at (see alembic/versions/0001): the primary key includes created_at."""
+    """Partitionnée par mois sur created_at (voir alembic/versions/0001) : la clé primaire inclut created_at."""
 
     __tablename__ = "orders"
     __table_args__ = (
@@ -39,7 +39,7 @@ class OrderItem(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     order_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     order_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    product_id: Mapped[int] = mapped_column(Integer, nullable=False)  # link to the catalog, checked by code
+    product_id: Mapped[int] = mapped_column(Integer, nullable=False)  # lien avec le catalogue, vérifié par le code
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
@@ -47,7 +47,8 @@ class OrderItem(Base):
 
 
 class IdempotencyKey(Base):
-    """Same POST /v1/orders twice = one order. Separate table: a UNIQUE on orders would need created_at."""
+    """Le même POST /v1/orders deux fois = une commande. Table à part : un UNIQUE sur orders aurait besoin de
+    created_at."""
 
     __tablename__ = "idempotency_keys"
 
@@ -58,7 +59,7 @@ class IdempotencyKey(Base):
 
 
 class SagaStep(Base):
-    """Trace of every Saga step and compensation, shown in GET /v1/orders/{id}."""
+    """Trace de chaque étape et compensation du Saga, montrée dans GET /v1/orders/{id}."""
 
     __tablename__ = "saga_log"
 

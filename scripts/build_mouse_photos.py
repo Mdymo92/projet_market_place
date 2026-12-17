@@ -1,12 +1,12 @@
-"""Turn the downloads of scripts/fetch_mouse_photos.py into the photos the web app ships.
+"""Transforme les téléchargements de scripts/fetch_mouse_photos.py en photos livrées avec l'application web.
 
     pip install pillow
     python scripts/build_mouse_photos.py
 
-For each product it keeps one candidate (scripts/mouse_photo_choices.json can name another one, or "none"
-when every candidate is wrong), trims it, makes a plain white background transparent so the mouse sits on
-the dark theme, and writes ui/public/mice/<product_id>.webp (480 px max) plus ui/src/lib/mouse-photos.json
-(which products have a photo, and where it came from).
+Pour chaque produit, il garde un candidat (scripts/mouse_photo_choices.json peut en nommer un autre, ou "none"
+quand chaque candidat est faux), le rogne, rend transparent un fond blanc uni pour que la souris se pose sur
+le thème sombre, et écrit ui/public/mice/<product_id>.webp (480 px max) plus ui/src/lib/mouse-photos.json
+(quels produits ont une photo, et d'où elle vient).
 """
 
 from __future__ import annotations
@@ -34,7 +34,8 @@ def load(path: Path) -> Image.Image:
 
 
 def white_to_transparent(img: Image.Image, tolerance: int = 18) -> Image.Image:
-    """Flood fill from the edges: near-white pixels touching the border become transparent."""
+    """Remplissage par diffusion depuis les bords : les pixels presque blancs qui touchent le bord deviennent
+    transparents."""
     rgb = img.convert("RGB")
     w, h = rgb.size
     px = rgb.load()
@@ -48,7 +49,7 @@ def white_to_transparent(img: Image.Image, tolerance: int = 18) -> Image.Image:
     border = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)]
     border += [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
     white_border = sum(whiteish(x, y) for x, y in border)
-    if white_border < 0.6 * len(border):  # not a plain white studio shot: keep the photo as it is
+    if white_border < 0.6 * len(border):  # pas une simple photo studio sur fond blanc : garder la photo telle quelle
         return img
     seen = bytearray(w * h)
     queue = deque(p for p in border if whiteish(*p))
@@ -61,7 +62,7 @@ def white_to_transparent(img: Image.Image, tolerance: int = 18) -> Image.Image:
             if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and whiteish(nx, ny):
                 seen[ny * w + nx] = 1
                 queue.append((nx, ny))
-    alpha = alpha.filter(ImageFilter.GaussianBlur(0.8))  # soften the cut edge
+    alpha = alpha.filter(ImageFilter.GaussianBlur(0.8))  # adoucir le bord découpé
     out = img.copy()
     out.putalpha(alpha)
     return out
@@ -71,7 +72,7 @@ def trim(img: Image.Image) -> Image.Image:
     bbox = img.getchannel("A").getbbox()
     if bbox and img.getchannel("A").getextrema()[0] == 0:
         img = img.crop(bbox)
-    else:  # opaque: trim a uniform border if any
+    else:  # opaque : rogner une bordure uniforme s'il y en a une
         bg = Image.new("RGB", img.size, img.convert("RGB").getpixel((0, 0)))
         diff = ImageChops.difference(img.convert("RGB"), bg).convert("L").point(lambda v: 255 if v > 20 else 0)
         box = diff.getbbox()
@@ -82,11 +83,11 @@ def trim(img: Image.Image) -> Image.Image:
 
 def build(path: Path) -> Image.Image:
     img = load(path)
-    img.thumbnail((SIZE * 2, SIZE * 2))  # flood fill on a reasonable size
+    img.thumbnail((SIZE * 2, SIZE * 2))  # remplissage par diffusion sur une taille raisonnable
     img = trim(white_to_transparent(img))
     pad = max(img.size) // 20
     canvas = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
-    if img.getchannel("A").getextrema()[0] == 255:  # opaque photo: no padding, no transparency to show
+    if img.getchannel("A").getextrema()[0] == 255:  # photo opaque : pas de marge, pas de transparence à montrer
         canvas = img
     else:
         canvas.paste(img, (pad, pad), img)
@@ -110,7 +111,7 @@ def main() -> int:
         cand = cands[choice] if isinstance(choice, int) else next(c for c in cands if c["file"] == choice)
         try:
             build(RAW / cand["file"]).save(target, "WEBP", quality=82, method=6)
-        except Exception as exc:  # unreadable download: no photo, the drawing stays
+        except Exception as exc:  # téléchargement illisible : pas de photo, le dessin reste
             print(f"{pid}: {cand['file']} skipped ({exc})")
             target.unlink(missing_ok=True)
             continue

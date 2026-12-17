@@ -1,4 +1,4 @@
-"""Market architecture diagram (no justification). Usage: python build_diagram.py out.svg"""
+"""Schéma d'architecture de Market (sans justification). Utilisation : python build_diagram.py out.svg"""
 import html, sys
 INK, GREY, ACC, EDGE, TINT, HI = "#1d2433", "#5b6475", "#2f5bd3", "#8f98a8", "#f3f5f9", "#e8eefc"
 o = []
@@ -23,18 +23,18 @@ L0, L1, R0, R1 = 40, 1020, 1140, 1560
 MID = (L0 + L1) / 2
 GAP = (L1 + R0) / 2
 RC = (R0 + R1) / 2
-# row A
+# rangée A
 t(MID, 92, "CONSOMMATEURS INTERNES", 11, 700, ACC, "middle", 'letter-spacing="1"')
 t(RC, 92, "CONSOMMATEURS INTERNES", 11, 700, ACC, "middle", 'letter-spacing="1"')
 box(MID - 260, 100, 520, 64, "Application web Market", "React + Vite · login + 5 onglets")
 box(R0, 100, R1 - R0, 64, "Grafana", "tableaux de bord et alertes")
 path(f"M{MID} 164 V198", "HTTPS + JWT", MID + 8, 186)
-# row B
+# rangée B
 box(L0, 200, L1 - L0, 64, "Kong · API gateway", ":8000 · vérification JWT · rate limiting · routage /v1 et /graphql", hi=True)
 t(RC, 194, "SOURCES", 11, 700, ACC, "middle", 'letter-spacing="1"')
 box(R0, 200, R1 - R0, 64, "Générateur d'événements", "navigation, paniers, expéditions")
 path(f"M{MID} 264 V298")
-# services container
+# conteneur des services
 r(L0, 300, L1 - L0, 244, TINT)
 t(L0 + 16, 326, "Microservices FastAPI", 15, 700); t(L0 + 186, 326, "chaque service a sa propre base", 12, 400, GREY)
 IN = L1 - L0 - 32
@@ -51,7 +51,7 @@ oc, pc = cx[0] + bw / 2, cx[2] + bw / 2
 qx = cx[0] + bw * 0.25
 path(f"M{qx} 414 V452", "prix", qx + 6, 440)
 path(f"M{oc} 414 V430 H{pc} V416", "Saga : réserve le stock, paie, libère si échec", (oc + pc) / 2, 446, "middle")
-# right column streaming
+# colonne de droite : streaming
 box(R0, 344, R1 - R0, 70, "Apache Kafka (KRaft)", "clicks · orders · payments · inventory · shipments · alerts")
 path(f"M{L1} 379 H{R0-2}", "événements", GAP, 370, "middle")
 path(f"M{RC} 264 V342")
@@ -71,7 +71,7 @@ for i, z in enumerate(zones):
 t(RC, 680, "qualité + quarantaine · catalogue de données", 12, 400, GREY, "middle")
 t(RC, 700, "buckets S3 · tables Delta partitionnées par date", 12, 400, GREY, "middle")
 path(f"M{RC} 524 V578")
-# databases
+# bases de données
 r(cx[1], 600, bw, 120)
 t(cx[1] + bw / 2, 626, "PostgreSQL", 15, 700, a="middle")
 cw = (bw - 40) / 2
@@ -87,9 +87,9 @@ path(f"M{oc} 544 V598", "catalogue", oc + 8, 576)
 mc = cx[1] + bw / 2
 path(f"M{mc} 720 V744 H{pc} V712", "lecture seule", (mc + pc) / 2, 760, "middle")
 path(f"M{cx[2]+bw} 675 H{R0-2}", "vers raw", (cx[2] + bw + R0) / 2, 667, "middle")
-# lake -> dashboard (reads consumption)
+# lake -> dashboard (lit consumption)
 path(f"M{R0} 610 H{GAP} V489 H{cx[2]+bw+2}", "lit", GAP + 6, 560, dash=True)
-# observability
+# observabilité
 oy = 800
 t(L0, oy - 12, "Observabilité · métriques, traces et logs de toutes les briques", 13, 700)
 ow = (L1 - L0 - 48) / 3

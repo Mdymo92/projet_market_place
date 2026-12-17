@@ -1,4 +1,4 @@
-"""Access to the orders schema only (role orders_svc)."""
+"""Accès au schéma orders seulement (rôle orders_svc)."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -29,7 +29,7 @@ class OrderRepository:
             query = query.where(Order.customer_id == customer_id)
         if before:
             query = query.where(Order.created_at < before)
-        if product_id is not None:  # the catalog asks "was this product ever ordered?" before a delete
+        if product_id is not None:  # le catalogue demande "ce produit a-t-il déjà été commandé ?" avant une suppression
             lines = select(OrderItem.id).where(
                 OrderItem.order_id == Order.id,
                 OrderItem.order_created_at == Order.created_at,
@@ -66,22 +66,23 @@ class OrderRepository:
         return list(self.session.scalars(select(SagaStep).where(SagaStep.order_id == order_id).order_by(SagaStep.id)))
 
     def release_connection(self) -> None:
-        """End the current (read) transaction: the connection goes back to the pool.
+        """Termine la transaction (de lecture) en cours : la connexion retourne dans le pool.
 
-        Called before every call to another service and before the answer is sent. The routes are async and
-        the database calls are not: a request that keeps its connection while it waits (for the stock or
-        payment service, or for its answer to be written) leaves it checked out; 10 of them empty the pool and
-        the 11th blocks the whole event loop on the pool checkout, so nothing can give a connection back.
-        Seen twice: under the order load, then under 700 order lists sent at once through Kong.
+        Appelé avant chaque appel à un autre service et avant l'envoi de la réponse. Les routes sont async et
+        les appels à la base ne le sont pas : une requête qui garde sa connexion pendant qu'elle attend (le service
+        stock ou
+        paiement, ou l'écriture de sa réponse) la laisse empruntée ; 10 d'entre elles vident le pool et
+        la 11e bloque toute la boucle d'événements sur l'emprunt au pool, donc plus rien ne peut rendre de connexion.
+        Vu deux fois : sous la charge de commandes, puis sous 700 listes de commandes envoyées d'un coup via Kong.
         """
         self.session.commit()
 
     # ---------------------------------------------------------------- Saga
     def create_order(self, customer_id: int, lines: list[tuple[int, int, int]], key: str, event_for) -> Order | None:
-        """Order (pending) + its lines + the Idempotency-Key + the order_created event, in ONE transaction.
+        """Commande (pending) + ses lignes + l'Idempotency-Key + l'événement order_created, en UNE transaction.
 
-        lines: (product_id, quantity, unit_price_cents). Returns None if a concurrent request already used
-        the same key (primary key of idempotency_keys): the caller then reads that order instead.
+        lines : (product_id, quantity, unit_price_cents). Renvoie None si une requête concurrente a déjà utilisé
+        la même clé (clé primaire de idempotency_keys) : l'appelant lit alors cette commande à la place.
         """
         order_id = self.session.execute(text("SELECT nextval('orders.orders_id_seq')")).scalar_one()
         order = Order(
@@ -108,10 +109,11 @@ class OrderRepository:
         self.session.commit()
 
     def finish(self, order: Order, status: str, steps: list[tuple[str, str, str | None]], event_for) -> bool:
-        """pending -> final status, with its Saga steps and its event, in ONE transaction.
+        """pending -> statut final, avec ses étapes de Saga et son événement, en UNE transaction.
 
-        The UPDATE only matches a pending order: if two runs of the same Saga finish together (a client retry
-        and the recovery task), only one changes the status and only one event is published.
+        L'UPDATE ne touche qu'une commande pending : si deux exécutions du même Saga finissent ensemble (une
+        nouvelle tentative du client
+        et la tâche de reprise), une seule change le statut et un seul événement est publié.
         """
         changed = self.session.execute(
             update(Order)
@@ -128,7 +130,7 @@ class OrderRepository:
         return bool(changed)
 
     def stuck_orders(self, older_than_s: int, limit: int = 20) -> list[tuple[Order, str]]:
-        """Orders whose Saga stopped half way (a dependency was down), with their Idempotency-Key."""
+        """Commandes dont le Saga s'est arrêté à mi-chemin (une dépendance était tombée), avec leur Idempotency-Key."""
         query = (
             select(Order, IdempotencyKey.key)
             .join(

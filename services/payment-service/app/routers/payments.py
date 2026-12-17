@@ -1,4 +1,4 @@
-"""REST endpoints /v1/payments (contract: contracts/openapi/payment.yaml)."""
+"""Routes REST /v1/payments (contrat : contracts/openapi/payment.yaml)."""
 
 from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.orm import Session
@@ -26,7 +26,7 @@ def pay(
 ):
     payment, created = service.pay(body, idempotency_key)
     if not created:
-        response.status_code = 200  # same key again: the same payment, never charged twice
+        response.status_code = 200  # même clé à nouveau : le même paiement, jamais débité deux fois
     return payment
 
 

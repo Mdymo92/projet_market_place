@@ -1,11 +1,11 @@
-"""FastAPI dependencies. Usage in a router:
+"""Dépendances FastAPI. Utilisation dans un router :
 
     @router.get("/v1/orders")
     def list_orders(_: Principal = Depends(require("orders:read"))): ...
 
-- no token, bad signature, expired token -> 401
-- valid token but role not allowed for the action -> 403
-Every refusal is logged with who, what and when.
+- pas de token, mauvaise signature, token expiré -> 401
+- token valide mais rôle non autorisé pour l'action -> 403
+Chaque refus est loggé avec qui, quoi et quand.
 """
 
 import logging
@@ -42,10 +42,10 @@ def current_principal(request: Request, creds: HTTPAuthorizationCredentials | No
 
 
 def require(*actions: str):
-    """The caller must hold a role allowed for at least one of `actions` in the rights matrix.
+    """L'appelant doit avoir un rôle autorisé pour au moins une des `actions` dans la matrice des droits.
 
-    Several actions, e.g. require("orders:read", "orders:read_own"): the route then narrows the result
-    for the weaker one (a customer only gets their own orders).
+    Plusieurs actions, par exemple require("orders:read", "orders:read_own") : la route restreint alors le résultat
+    pour la plus faible (un client n'obtient que ses propres commandes).
     """
     for action in actions:
         if action not in MATRIX:

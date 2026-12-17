@@ -62,7 +62,7 @@ describe('bySeverity', () => {
       alert('stock-new', '2026-12-04T10:30:00Z', 'low_stock', 'warning'),
     ]
     expect(bySeverity(list).map((a) => a.alert_id)).toEqual(['spike', 'stock-new', 'stock-old', 'cart-new'])
-    expect(list[0].alert_id).toBe('cart-new') // the input is not changed
+    expect(list[0].alert_id).toBe('cart-new') // l'entrée n'est pas modifiée
   })
 })
 

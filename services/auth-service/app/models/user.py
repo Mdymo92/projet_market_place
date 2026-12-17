@@ -1,6 +1,7 @@
-"""Accounts: Market staff (admin, catalog_manager, analyst, logistics) and shop customers (role customer).
+"""Comptes : le personnel de Market (admin, catalog_manager, analyst, logistics) et les clients de la boutique (rôle
+customer).
 
-The customer's orders and address live in the orders service (orders.customers.user_id = users.id).
+Les commandes et l'adresse du client vivent dans le service commandes (orders.customers.user_id = users.id).
 """
 
 from datetime import datetime
@@ -44,7 +45,7 @@ class User(Base):
 
 
 class RefreshToken(Base):
-    """Stored hashed: a database leak does not leak sessions."""
+    """Stocké hashé : une fuite de la base ne fait pas fuiter les sessions."""
 
     __tablename__ = "refresh_tokens"
 
@@ -57,7 +58,7 @@ class RefreshToken(Base):
 
 
 class ServiceAccount(Base):
-    """Technical account of a service (role service_account), e.g. orders-service."""
+    """Compte technique d'un service (rôle service_account), par exemple orders-service."""
 
     __tablename__ = "service_accounts"
 

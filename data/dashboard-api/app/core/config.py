@@ -1,4 +1,4 @@
-"""Settings of the dashboard API, read from environment variables."""
+"""Réglages de la dashboard API, lus dans les variables d'environnement."""
 
 from functools import lru_cache
 
@@ -21,12 +21,12 @@ class Settings(BaseSettings):
     s3_access_key: str = ""
     s3_secret_key: str = ""
     lake_consumption_uri: str = "s3://consumption"
-    lake_tz: str = "Europe/Paris"  # same French day as the lake jobs (LAKE_TZ)
-    # services whose health is shown in tab 5 (Prometheus `instance` labels)
+    lake_tz: str = "Europe/Paris"  # même jour français que les jobs du lake (LAKE_TZ)
+    # services dont la santé est montrée dans l'onglet 5 (labels `instance` de Prometheus)
     services: list[str] = [
         "auth-service:8000",
         "orders-service:8000",
-        "orders-service-2:8000",  # second instance (high availability)
+        "orders-service-2:8000",  # deuxième instance (haute disponibilité)
         "stock-service:8000",
         "payment-service:8000",
         "catalog-service:8000",

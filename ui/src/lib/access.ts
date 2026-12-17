@@ -1,19 +1,19 @@
-// Tab 6 "Accès & rôles" (admin): the rights matrix of docs/rbac.md shown in French, and the rules of the
-// user form. The matrix is copied here because the web app image is built from ui/ alone; access.test.ts
-// reads docs/rbac.md and fails as soon as the two differ.
+// Onglet 6 "Accès & rôles" (admin) : la matrice des droits de docs/rbac.md affichée en français, et les règles du
+// formulaire utilisateur. La matrice est copiée ici parce que l'image de l'application web est construite à partir de ui/ seul ; access.test.ts
+// lit docs/rbac.md et échoue dès que les deux diffèrent.
 import type { Role } from './types'
 
 export const MATRIX_COLUMNS = ['admin', 'catalog_manager', 'analyst', 'logistics', 'service_account', 'customer', 'visitor'] as const
 export type MatrixColumn = (typeof MATRIX_COLUMNS)[number]
 
 export interface MatrixRow {
-  /** the row as people read it in the app */
+  /** la ligne telle que les gens la lisent dans l'application */
   label: string
-  /** the API behind it, shown in code font */
+  /** l'API derrière, affichée en police code */
   api?: string
-  /** the Action cell of docs/rbac.md, word for word */
+  /** la cellule Action de docs/rbac.md, mot pour mot */
   doc: string
-  /** one cell per column of MATRIX_COLUMNS, word for word from docs/rbac.md ('' = refused: 401 or 403) */
+  /** une cellule par colonne de MATRIX_COLUMNS, mot pour mot depuis docs/rbac.md ('' = refusé : 401 ou 403) */
   cells: string[]
 }
 
@@ -36,7 +36,7 @@ export const MATRIX: MatrixRow[] = [
   { label: 'Santé des services et KPIs de performance (onglet 5)', doc: 'Services health and performance KPIs (tab 5)', cells: ['✓', '', '', '', '', '', ''] },
 ]
 
-/** The rows of the "## Matrix" table of docs/rbac.md: Action cell and the role cells, trimmed. */
+/** Les lignes du tableau "## Matrix" de docs/rbac.md : cellule Action et cellules des rôles, sans espaces autour. */
 export function parseMatrix(markdown: string): { doc: string; cells: string[] }[] {
   const section = markdown.split('## Matrix')[1] ?? ''
   const table = section.split('\n').filter((line) => line.startsWith('|'))
@@ -48,7 +48,7 @@ export function parseMatrix(markdown: string): { doc: string; cells: string[] }[
 
 export type CellKind = 'yes' | 'limited' | 'no'
 
-/** ✓ = allowed; ✓ with a word (own, active) or a note = allowed with a limit; empty = refused. */
+/** ✓ = autorisé ; ✓ avec un mot (own, active) ou une note = autorisé avec une limite ; vide = refusé. */
 export function cellKind(cell: string): CellKind {
   if (cell === '') return 'no'
   return cell === '✓' ? 'yes' : 'limited'
@@ -66,7 +66,7 @@ export function cellText(cell: string): string {
   return LIMITS[cell] ?? cell
 }
 
-/** Roles an admin gives from the app: staff roles. Customers sign up themselves, service accounts use an API key. */
+/** Rôles qu'un admin donne depuis l'application : rôles du personnel. Les clients s'inscrivent eux-mêmes, les comptes de service utilisent une clé d'API. */
 export const ASSIGNABLE_ROLES: Role[] = ['admin', 'catalog_manager', 'analyst', 'logistics']
 
 export interface NewUser {
@@ -75,7 +75,7 @@ export interface NewUser {
   roles: Role[]
 }
 
-/** Same rules as contracts/openapi/auth.yaml (UserCreate): the form says what is wrong before the call. */
+/** Mêmes règles que contracts/openapi/auth.yaml (UserCreate) : le formulaire dit ce qui ne va pas avant l'appel. */
 export function validateNewUser(user: NewUser): Partial<Record<keyof NewUser, string>> {
   const errors: Partial<Record<keyof NewUser, string>> = {}
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email.trim())) errors.email = 'Adresse email invalide.'
@@ -88,12 +88,12 @@ export function toggleRole(roles: readonly Role[], role: Role): Role[] {
   return roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role]
 }
 
-/** Same set of roles, whatever the order: nothing to save. */
+/** Même ensemble de rôles, quel que soit l'ordre : rien à enregistrer. */
 export function sameRoles(a: readonly Role[], b: readonly Role[]): boolean {
   return a.length === b.length && a.every((r) => b.includes(r))
 }
 
-/** Accounts made by the smoke tests (ci/smoke-test.sh, .ps1): hidden from the users list unless asked for. */
+/** Comptes créés par les smoke tests (ci/smoke-test.sh, .ps1) : cachés de la liste des utilisateurs sauf si on les demande. */
 export function isTestAccount(email: string): boolean {
   return /^smoke-[^@]*@example\.com$/i.test(email)
 }

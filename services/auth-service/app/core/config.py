@@ -1,4 +1,4 @@
-"""Settings of the auth service, read from environment variables."""
+"""Réglages du service auth, lus dans les variables d'environnement."""
 
 from functools import lru_cache
 

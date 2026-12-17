@@ -1,7 +1,8 @@
-"""Auth service: short service_account token of the catalog service (client catalog-service).
+"""Service auth : token service_account court du service catalogue (client catalog-service).
 
-catalog_manager may edit products but not stock nor orders: the stock lines of a new product and the
-"was it ordered?" check are done by the catalog service itself, with its own technical account.
+catalog_manager peut modifier les produits mais ni le stock ni les commandes : les lignes de stock d'un nouveau
+produit et la
+vérification "a-t-il été commandé ?" sont faites par le service catalogue lui-même, avec son propre compte technique.
 """
 
 import time

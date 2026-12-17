@@ -1,10 +1,10 @@
-// Shop: what a visitor or a customer sees (storefront, not the staff tabs). Filtering and sorting run in the
-// browser on the active products (198 mice, loaded once), so changing a filter is instant.
+// Boutique : ce que voit un visiteur ou un client (la vitrine, pas les onglets du personnel). Le filtrage et le tri tournent dans le
+// navigateur sur les produits actifs (198 souris, chargées une fois), donc changer un filtre est instantané.
 import type { OrderStatus, Product, Role } from './types'
 import { isUltralight, specsOf } from './specs'
 import { photoUrl } from './photos'
 
-/** A customer (or a visitor) gets the shop; any staff role keeps the tabs. */
+/** Un client (ou un visiteur) a la boutique ; tout rôle du personnel garde les onglets. */
 export function isShopper(roles: readonly Role[] | undefined): boolean {
   return !roles || (roles.length > 0 && roles.every((r) => r === 'customer'))
 }
@@ -47,7 +47,7 @@ export const SORTS: { id: Sort; label: string }[] = [
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** The products of a collection matching the search (name, brand, sensor), sorted. */
+/** Les produits d'une collection qui correspondent à la recherche (nom, marque, capteur), triés. */
 export function shopProducts(products: readonly Product[], collection: Collection, search: string, sort: Sort): Product[] {
   const words = normalize(search).split(/\s+/).filter(Boolean)
   const list = products.filter((p) => {
@@ -74,8 +74,8 @@ export function shopProducts(products: readonly Product[], collection: Collectio
 }
 
 /**
- * The "Sélection" order: with a photo and in stock first, then the rest; inside each group the brands take
- * turns (one mouse of each brand, then the next one), so the grid does not open on ten mice of one brand.
+ * L'ordre "Sélection" : avec une photo et en stock d'abord, puis le reste ; dans chaque groupe les marques
+ * alternent (une souris de chaque marque, puis la suivante), pour que la grille ne s'ouvre pas sur dix souris d'une même marque.
  */
 function featured(list: Product[]): Product[] {
   const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, 'fr')
@@ -96,7 +96,7 @@ function score(p: Product): number {
   return (photoUrl(p.productId) ? 2 : 0) + (p.stock == null || p.stock > 0 ? 1 : 0)
 }
 
-/** The mouse of the hero: the lightest wireless one with a photo and in stock, else any with a photo. */
+/** La souris de la bannière : la plus légère sans fil avec une photo et en stock, sinon n'importe laquelle avec une photo. */
 export function heroProduct(products: readonly Product[]): Product | undefined {
   const candidates = products.filter((p) => p.status === 'active' && photoUrl(p.productId) && (p.stock == null || p.stock > 0))
   const wireless = candidates.filter((p) => specsOf(p).wireless === true && specsOf(p).weightG != null)
@@ -104,7 +104,7 @@ export function heroProduct(products: readonly Product[]): Product | undefined {
   return wireless[0] ?? candidates[0]
 }
 
-/** Steps of the delivery tracker of "Mes commandes"; a refused or cancelled order stops at the first one. */
+/** Étapes du suivi de livraison de "Mes commandes" ; une commande refusée ou annulée s'arrête à la première. */
 export const TRACK_STEPS = ['Reçue', 'Payée', 'En préparation', 'Livrée'] as const
 
 export function trackIndex(status: OrderStatus): number {
@@ -122,7 +122,7 @@ export function trackIndex(status: OrderStatus): number {
   }
 }
 
-/** The hash routes of the shop: #produit-12, #panier, #mes-commandes, #connexion, #inscription. */
+/** Les routes hash de la boutique : #produit-12, #panier, #mes-commandes, #connexion, #inscription. */
 export type ShopRoute = { view: 'home' } | { view: 'product'; id: number } | { view: 'cart' } | { view: 'orders' } | { view: 'login' } | { view: 'register' }
 
 export function parseShopHash(hash: string): ShopRoute {

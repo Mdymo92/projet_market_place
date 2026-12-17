@@ -1,4 +1,4 @@
-"""Password hashing with bcrypt: passwords are never stored in clear (slide 4)."""
+"""Hash des mots de passe avec bcrypt : les mots de passe ne sont jamais stockés en clair (slide 4)."""
 
 import bcrypt
 

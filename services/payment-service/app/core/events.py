@@ -1,18 +1,22 @@
-"""Kafka events through a transactional outbox (orders, stock and payment services).
+"""Événements Kafka via une outbox transactionnelle (services commandes, stock et paiement).
 
-Why an outbox: the business change (an order paid, a stock line decremented, a payment stored) and its
-event must never disagree. A service writes the event in its own `outbox` table, in the SAME database
-transaction as the change; a background task (OutboxRelay) then publishes the rows to Kafka and marks them
-published. If Kafka is down, requests still succeed and the events wait in the table: they leave as soon as
-Kafka is back. Delivery is at least once (a crash between the send and the mark sends a row again): every
-event carries an `event_id` and consumers drop an id they already know.
+Pourquoi une outbox : le changement métier (une commande payée, une ligne de stock décrémentée, un paiement
+enregistré) et son
+événement ne doivent jamais être en désaccord. Un service écrit l'événement dans sa propre table `outbox`, dans la
+MÊME transaction
+de base que le changement ; une tâche de fond (OutboxRelay) publie ensuite les lignes dans Kafka et les marque
+publiées. Si Kafka est tombé, les requêtes réussissent quand même et les événements attendent dans la table : ils
+partent dès que
+Kafka revient. La livraison est at least once (un crash entre l'envoi et le marquage renvoie une ligne) : chaque
+événement porte un `event_id` et les consommateurs ignorent un id qu'ils connaissent déjà.
 
-    add_event(session, "orders", order_id, new_event("order_paid", "orders", payload))   # before commit
+    add_event(session, "orders", order_id, new_event("order_paid", "orders", payload))   # avant le commit
     app = FastAPI(lifespan=background(OutboxRelay(get_engine, settings.kafka_bootstrap).run))       # main.py
 
-The `outbox` table is made by each service's Alembic migration (unqualified name: the service's role has
-its own schema first in its search_path). Imports are lazy: services without an outbox carry this file
-(it is part of the kit) without needing SQLAlchemy or aiokafka.
+La table `outbox` est créée par la migration Alembic de chaque service (nom non qualifié : le rôle du service a
+son propre schéma en premier dans son search_path). Les imports sont paresseux : les services sans outbox portent ce
+fichier
+(il fait partie du kit) sans avoir besoin de SQLAlchemy ni d'aiokafka.
 """
 
 import asyncio
@@ -24,7 +28,7 @@ from datetime import UTC, datetime
 
 log = logging.getLogger("events")
 
-try:  # gauge read by Prometheus (/metrics): events waiting for Kafka
+try:  # jauge lue par Prometheus (/metrics) : événements en attente de Kafka
     from prometheus_client import Gauge
 
     OUTBOX_PENDING = Gauge("outbox_pending_events", "Events written in the outbox and not yet published to Kafka")
@@ -33,7 +37,7 @@ except ImportError:  # pragma: no cover
 
 
 def new_event(event_type: str, producer: str, payload: dict) -> dict:
-    """The envelope every contract in contracts/events/ asks for."""
+    """L'enveloppe que demande chaque contrat de contracts/events/."""
     return {
         "event_id": str(uuid.uuid4()),
         "event_type": event_type,
@@ -44,7 +48,7 @@ def new_event(event_type: str, producer: str, payload: dict) -> dict:
 
 
 def add_event(session, topic: str, key, event: dict) -> None:
-    """Write the event in the outbox, inside the caller's transaction (the caller commits)."""
+    """Écrit l'événement dans l'outbox, dans la transaction de l'appelant (c'est l'appelant qui committe)."""
     from sqlalchemy import text
 
     session.execute(
@@ -54,17 +58,20 @@ def add_event(session, topic: str, key, event: dict) -> None:
 
 
 class OutboxRelay:
-    """Publish the outbox to Kafka, oldest first (keeps the order of events of one key).
+    """Publie l'outbox dans Kafka, les plus anciens d'abord (garde l'ordre des événements d'une même clé).
 
-    Several instances of a service can run (orders-service has two behind Kong): each runs a relay, but
-    only one publishes at a time. A round takes a PostgreSQL advisory lock for its transaction
-    (pg_try_advisory_xact_lock); a relay that does not get it skips the round. Two relays reading the same
-    rows would send every event twice and could interleave the events of one order. If the instance holding
-    the lock dies, PostgreSQL ends its transaction and the lock with it: the other relay takes over at its
-    next round, and rows sent but not yet marked are sent again (at least once, deduplicated on event_id).
+    Plusieurs instances d'un service peuvent tourner (orders-service en a deux derrière Kong) : chacune lance un
+    relais, mais
+    un seul publie à la fois. Un tour prend un verrou consultatif PostgreSQL pour sa transaction
+    (pg_try_advisory_xact_lock) ; un relais qui ne l'obtient pas saute le tour. Deux relais lisant les mêmes
+    lignes enverraient chaque événement deux fois et pourraient mélanger les événements d'une commande. Si
+    l'instance qui tient
+    le verrou meurt, PostgreSQL termine sa transaction et le verrou avec : l'autre relais prend la suite à son
+    prochain tour, et les lignes envoyées mais pas encore marquées sont renvoyées (at least once, dédoublonnées sur
+    event_id).
     """
 
-    # one lock per schema: orders, inventory and payments relays never wait for each other
+    # un verrou par schéma : les relais orders, inventory et payments ne s'attendent jamais entre eux
     LOCK = "SELECT pg_try_advisory_xact_lock(hashtext(current_schema() || '.outbox_relay'))"
 
     def __init__(self, engine_factory, bootstrap: str, interval_s: float = 0.5, batch_size: int = 500):
@@ -75,7 +82,8 @@ class OutboxRelay:
         self.producer = None
 
     def _claim(self):
-        """A connection holding the relay lock in an open transaction, or None (no event, or another relay)."""
+        """Une connexion qui tient le verrou du relais dans une transaction ouverte, ou None (aucun événement, ou un
+        autre relais)."""
         from sqlalchemy import text
 
         conn = self.engine_factory().connect()
@@ -105,10 +113,10 @@ class OutboxRelay:
         from sqlalchemy import text
 
         conn.execute(text("UPDATE outbox SET published_at = now() WHERE id = ANY(:ids)"), {"ids": ids})
-        conn.commit()  # also releases the lock
+        conn.commit()  # libère aussi le verrou
 
     async def publish_once(self) -> int:
-        """Send one batch; returns how many events were published (0 if another relay holds the lock)."""
+        """Envoie un lot ; renvoie le nombre d'événements publiés (0 si un autre relais tient le verrou)."""
         conn = await asyncio.to_thread(self._claim)
         if conn is None:
             return 0
@@ -120,11 +128,11 @@ class OutboxRelay:
                 futures = [
                     await self.producer.send(topic, value.encode(), key=key.encode()) for _, topic, key, value in rows
                 ]
-                await asyncio.gather(*futures)  # every event acknowledged by Kafka before it is marked
+                await asyncio.gather(*futures)  # chaque événement est acquitté par Kafka avant d'être marqué
                 await asyncio.to_thread(self._mark, conn, [row[0] for row in rows])
             return len(rows)
         finally:
-            await asyncio.to_thread(conn.close)  # rolls back (and unlocks) if the round failed
+            await asyncio.to_thread(conn.close)  # annule (et déverrouille) si le tour a échoué
 
     async def _connect(self) -> None:
         from aiokafka import AIOKafkaProducer
@@ -141,7 +149,7 @@ class OutboxRelay:
                     await asyncio.sleep(self.interval_s)
             except asyncio.CancelledError:
                 break
-            except Exception as exc:  # Kafka or the database down: keep the rows, retry later
+            except Exception as exc:  # Kafka ou la base tombé : garder les lignes, réessayer plus tard
                 log.warning("outbox relay: %s: %s, retry in 5 s", type(exc).__name__, exc)
                 await self._close()
                 await asyncio.sleep(5)
@@ -157,7 +165,7 @@ class OutboxRelay:
 
 
 def background(*jobs):
-    """FastAPI lifespan running each job (a coroutine function) as a task while the app is up."""
+    """Lifespan FastAPI qui lance chaque job (une fonction coroutine) comme une tâche tant que l'application tourne."""
 
     @asynccontextmanager
     async def lifespan(app):

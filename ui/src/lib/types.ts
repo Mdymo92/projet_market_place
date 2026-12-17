@@ -1,5 +1,5 @@
-// Types of contracts/openapi/auth.yaml and contracts/openapi/dashboard.yaml.
-// Amounts are integer cents, dates are ISO strings (UTC), days are French days (YYYY-MM-DD).
+// Types de contracts/openapi/auth.yaml et contracts/openapi/dashboard.yaml.
+// Les montants sont en centimes entiers, les dates en chaînes ISO (UTC), les jours sont des jours français (AAAA-MM-JJ).
 
 export type Role = 'admin' | 'catalog_manager' | 'analyst' | 'logistics' | 'service_account' | 'customer'
 
@@ -46,7 +46,7 @@ export interface TopProduct {
   revenue_cents: number
 }
 
-// GET /v1/dashboard/products/{id}/similar: "souris similaires" computed by the lake (Spark)
+// GET /v1/dashboard/products/{id}/similar : "souris similaires" calculées par le lake (Spark)
 export interface SimilarProduct {
   rank: number
   product_id: number
@@ -189,7 +189,7 @@ export interface ProductInput {
   attributes: Record<string, unknown> | null
 }
 
-// contracts/openapi/dashboard.yaml, tab 5 (admin)
+// contracts/openapi/dashboard.yaml, onglet 5 (admin)
 export interface ServiceHealth {
   service: string
   status: 'ok' | 'degraded' | 'down'

@@ -1,4 +1,4 @@
-"""Payment service (simulated). Contract: contracts/openapi/payment.yaml"""
+"""Service paiement (simulé). Contrat : contracts/openapi/payment.yaml"""
 
 from fastapi import FastAPI
 
@@ -10,7 +10,7 @@ from app.exceptions.handlers import register_exception_handlers
 from app.routers import payments
 
 settings = get_settings()
-# the outbox relay publishes this service's events to Kafka (app/core/events.py)
+# le relais outbox publie les événements de ce service dans Kafka (app/core/events.py)
 app = FastAPI(
     title="Market Payment API",
     version="1.0.0",

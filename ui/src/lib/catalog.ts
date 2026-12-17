@@ -1,5 +1,5 @@
-// Tab 3, Catalogue: GraphQL documents of contracts/graphql/schema.graphql and the product form.
-// Prices are typed in euros and sent in integer cents, parsed from the text (never through a float).
+// Onglet 3, Catalogue : documents GraphQL de contracts/graphql/schema.graphql et le formulaire produit.
+// Les prix sont saisis en euros et envoyés en centimes entiers, parsés depuis le texte (jamais via un flottant).
 import type { Product, ProductInput, ProductPage, ProductStatus } from './types'
 
 const PRODUCT_FIELDS = 'productId name category priceCents status tags description attributes stock indexedAt'
@@ -17,12 +17,12 @@ export const UPDATE_PRODUCT = `mutation Update($id: Int!, $input: ProductUpdate!
 export const ARCHIVE_PRODUCT = `mutation Archive($id: Int!) { archiveProduct(productId: $id) { ${PRODUCT_FIELDS} } }`
 export const DELETE_PRODUCT = 'mutation Delete($id: Int!) { deleteProduct(productId: $id) { productId deleted status } }'
 
-/** The catalog service gives at most 100 products per page (product_service.py). */
+/** Le service catalogue donne au plus 100 produits par page (product_service.py). */
 export const MAX_PAGE = 100
 
 /**
- * Every product of a filter, page after page (the catalog caps a page at 100 and has 198 mice), sorted by name.
- * `fetchPage` runs PRODUCTS_QUERY with the given limit and offset.
+ * Tous les produits d'un filtre, page après page (le catalogue limite une page à 100 et a 198 souris), triés par nom.
+ * `fetchPage` lance PRODUCTS_QUERY avec la limite et l'offset donnés.
  */
 export async function allProducts(fetchPage: (limit: number, offset: number) => Promise<ProductPage>): Promise<Product[]> {
   const items: Product[] = []
@@ -34,7 +34,7 @@ export async function allProducts(fetchPage: (limit: number, offset: number) => 
   return items.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 }
 
-/** Names of some products in one request (aliases p1, p2...), for the lines of an order. */
+/** Noms de quelques produits en une requête (alias p1, p2...), pour les lignes d'une commande. */
 export function productNamesQuery(ids: number[]): string | null {
   const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0)
   if (unique.length === 0) return null
@@ -48,7 +48,7 @@ export interface CatalogFilters {
   maxPrice: string
 }
 
-/** The ProductFilter of the GraphQL query; empty fields are left out. */
+/** Le ProductFilter de la requête GraphQL ; les champs vides sont laissés de côté. */
 export function productFilter(f: CatalogFilters): Record<string, unknown> {
   const filter: Record<string, unknown> = {}
   if (f.search.trim()) filter.search = f.search.trim()
@@ -59,7 +59,7 @@ export function productFilter(f: CatalogFilters): Record<string, unknown> {
   return filter
 }
 
-/** "12,99", "12.9", "12" or "1 299,00 €" -> integer cents; null if it is not an amount. */
+/** "12,99", "12.9", "12" ou "1 299,00 €" -> centimes entiers ; null si ce n'est pas un montant. */
 export function parseEuros(text: string): number | null {
   const clean = text.replace(/[\s  €]/g, '')
   const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(clean)
@@ -67,7 +67,7 @@ export function parseEuros(text: string): number | null {
   return Number(match[1]) * 100 + Number((match[2] ?? '0').padEnd(2, '0'))
 }
 
-/** Integer cents -> text for the form input ("12,99"). */
+/** Centimes entiers -> texte pour le champ du formulaire ("12,99"). */
 export function centsToInput(cents: number): string {
   return `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, '0')}`
 }
@@ -98,7 +98,7 @@ export function formOf(p: Product): ProductForm {
 
 export type FormErrors = Partial<Record<keyof ProductForm, string>>
 
-/** Check the form and build the ProductInput, or give one message per wrong field. */
+/** Vérifie le formulaire et construit le ProductInput, ou donne un message par champ faux. */
 export function inputOf(form: ProductForm): { input: ProductInput } | { errors: FormErrors } {
   const errors: FormErrors = {}
   if (!form.name.trim()) errors.name = 'Nom obligatoire.'
@@ -130,7 +130,7 @@ export function inputOf(form: ProductForm): { input: ProductInput } | { errors: 
   }
 }
 
-/** Only the fields that changed, for updateProduct (ProductUpdate: every field optional). */
+/** Seulement les champs qui ont changé, pour updateProduct (ProductUpdate : chaque champ optionnel). */
 export function changesOf(before: Product, input: ProductInput): Partial<ProductInput> {
   const now: ProductInput = {
     name: before.name,

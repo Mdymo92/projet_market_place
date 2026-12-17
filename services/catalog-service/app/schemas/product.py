@@ -1,4 +1,4 @@
-"""Mapping between the MongoDB document and the GraphQL Product type of the contract."""
+"""Correspondance entre le document MongoDB et le type GraphQL Product du contrat."""
 
 from app.models.product import ProductDocument
 
@@ -31,7 +31,7 @@ def to_mongo_filter(f: dict | None) -> dict:
     return query
 
 
-# GraphQL ProductInput / ProductUpdate field -> MongoDB field
+# champ GraphQL ProductInput / ProductUpdate -> champ MongoDB
 INPUT_FIELDS = {
     "name": "name",
     "category": "category",
@@ -44,7 +44,7 @@ INPUT_FIELDS = {
 
 
 def to_mongo_fields(data: dict) -> dict:
-    """Fields sent by the client, MongoDB names. A field left out or null is left unchanged."""
+    """Champs envoyés par le client, noms MongoDB. Un champ absent ou null est laissé inchangé."""
     fields = {INPUT_FIELDS[k]: v for k, v in data.items() if k in INPUT_FIELDS and v is not None}
     for key in ("name", "category", "description"):
         if isinstance(fields.get(key), str):

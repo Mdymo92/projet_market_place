@@ -1,4 +1,4 @@
-"""outbox for payment events (payment_succeeded, payment_failed), see app/core/events.py
+"""outbox pour les événements de paiement (payment_succeeded, payment_failed), voir app/core/events.py
 
 Revision ID: 0002
 Revises: 0001

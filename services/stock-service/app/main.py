@@ -1,6 +1,6 @@
-"""Stock service: warehouses, stock levels and reservations used by the order Saga.
+"""Service stock : entrepôts, niveaux de stock et réservations utilisées par le Saga de commande.
 
-Contract: contracts/openapi/stock.yaml (schema inventory in PostgreSQL)
+Contrat : contracts/openapi/stock.yaml (schéma inventory dans PostgreSQL)
 """
 
 from fastapi import FastAPI
@@ -13,7 +13,7 @@ from app.exceptions.handlers import register_exception_handlers
 from app.routers import stock, warehouses
 
 settings = get_settings()
-# the outbox relay publishes this service's events to Kafka (app/core/events.py)
+# le relais outbox publie les événements de ce service dans Kafka (app/core/events.py)
 app = FastAPI(
     title="Market Stock API",
     version="1.0.0",

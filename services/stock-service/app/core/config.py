@@ -1,4 +1,4 @@
-"""Settings of the stock service, read from environment variables."""
+"""Réglages du service stock, lus dans les variables d'environnement."""
 
 from functools import lru_cache
 
@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     log_format: str = "json"
     otel_exporter_otlp_endpoint: str | None = None
     kafka_bootstrap: str = "kafka:9092"
-    saturation_threshold: float = 0.9  # warehouse above 90 % -> near_saturation
+    saturation_threshold: float = 0.9  # entrepôt au-dessus de 90 % -> near_saturation
 
 
 @lru_cache

@@ -1,4 +1,4 @@
-"""Saga step 3: pay the order (refused above 200 EUR)."""
+"""Étape 3 du Saga : payer la commande (refusé au-dessus de 200 EUR)."""
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings

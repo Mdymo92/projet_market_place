@@ -1,4 +1,4 @@
-"""Remaining stock through the stock service API (slide 6: never in its database)."""
+"""Stock restant via l'API du service stock (slide 6 : jamais dans sa base)."""
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings

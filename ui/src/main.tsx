@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-// font bundled by Vite, so the demo works without internet (the system font takes over if it fails)
+// police embarquée par Vite, pour que la démo marche sans Internet (la police système prend le relais en cas d'échec)
 import '@fontsource-variable/inter'
 import './styles.css'
 import App from './App.tsx'

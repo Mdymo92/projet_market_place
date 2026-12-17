@@ -1,6 +1,6 @@
-// Tab 2, Commandes: the recent orders (GET /v1/orders, a customer only gets their own), and for the order
-// picked its lines and the trace of its Saga (GET /v1/orders/{id}): stock reserved, paid, confirmed, or
-// compensated. Roles allowed to order (orders:create) also get a form that runs the Saga (POST /v1/orders).
+// Onglet 2, Commandes : les commandes récentes (GET /v1/orders, un client n'a que les siennes), et pour la commande
+// choisie ses lignes et la trace de son Saga (GET /v1/orders/{id}) : stock réservé, payé, confirmé, ou
+// compensé. Les rôles autorisés à commander (orders:create) ont aussi un formulaire qui lance le Saga (POST /v1/orders).
 import { useState } from 'react'
 import { getJson, graphql, postJson } from '../api'
 import { ErrorText, Panel } from '../components/Panel'
@@ -35,7 +35,7 @@ export function Orders({ roles }: { roles: Role[] }) {
   const [olderState, setOlderState] = useState<{ loading: boolean; error?: Error; end: boolean }>({ loading: false, end: false })
 
   const first = useApi<Order[]>(ordersPath(filters, PAGE), 15_000)
-  // the pages loaded with "Plus anciennes" start again when the filters change
+  // les pages chargées avec "Plus anciennes" repartent de zéro quand les filtres changent
   const setFilters = (next: OrderFilters) => {
     setFiltersState(next)
     setOlder([])
@@ -154,8 +154,8 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 }
 
 function OrderDetailPanel({ orderId }: { orderId: number }) {
-  // a pending order is followed every 3 s: the recovery task resumes its Saga within seconds
-  // (the status of the last answer is kept in state, so the refresh rate can depend on it)
+  // une commande pending est suivie toutes les 3 s : la tâche de reprise relance son Saga en quelques secondes
+  // (le statut de la dernière réponse est gardé dans l'état, pour que la fréquence de rafraîchissement puisse en dépendre)
   const [lastStatus, setLastStatus] = useState<OrderStatus>()
   const detail = useApi<OrderDetail>(`/v1/orders/${orderId}`, lastStatus === undefined || lastStatus === 'pending' ? 3_000 : undefined)
   const order = detail.data
@@ -264,7 +264,7 @@ interface Line {
   quantity: number
 }
 
-/** Place an order: the orders service prices it from the catalog and runs the Saga; the answer gives its status. */
+/** Passe une commande : le service commandes fixe son prix à partir du catalogue et lance le Saga ; la réponse donne son statut. */
 function NewOrder({ customerRequired, onCreated }: { customerRequired: boolean; onCreated: (order: Order) => void }) {
   const [open, setOpen] = useState(false)
   const [lines, setLines] = useState<Line[]>([])
@@ -275,7 +275,7 @@ function NewOrder({ customerRequired, onCreated }: { customerRequired: boolean; 
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<{ order?: Order; replayed?: boolean; error?: Error }>()
 
-  // every mouse on sale, not only the first page of 100 (198 in the catalog)
+  // toutes les souris en vente, pas seulement la première page de 100 (198 dans le catalogue)
   const products = useQuery<Product[]>(open ? 'active-products' : null, (signal) =>
     allProducts(async (limit, offset) => {
       const data = await graphql<{ products: ProductPage }>(PRODUCTS_QUERY, { filter: { status: 'active' }, limit, offset }, signal)
@@ -308,7 +308,7 @@ function NewOrder({ customerRequired, onCreated }: { customerRequired: boolean; 
       setKey(newIdempotencyKey())
       onCreated(data)
     } catch (err) {
-      // same key kept: sending again after a 503 resumes the same order instead of creating another one
+      // même clé gardée : renvoyer après un 503 reprend la même commande au lieu d'en créer une autre
       setResult({ error: err as Error })
     } finally {
       setSending(false)
