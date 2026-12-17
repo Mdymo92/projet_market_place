@@ -1,4 +1,4 @@
-"""API inputs and outputs, as in contracts/openapi/stock.yaml."""
+"""Entrées et sorties de l'API, comme dans contracts/openapi/stock.yaml."""
 
 from datetime import datetime
 from typing import Literal
@@ -11,7 +11,7 @@ class WarehouseOut(BaseModel):
     name: str
     capacity_units: int
     stored_units: int
-    fill_rate: float  # 0 to 1, stock / capacity
+    fill_rate: float  # 0 à 1, stock / capacité
     status: Literal["normal", "near_saturation"]
 
 

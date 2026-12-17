@@ -1,8 +1,9 @@
-"""Orders service: orders and the Saga (price -> reserve stock -> pay -> confirm or release).
+"""Service commandes : commandes et Saga (prix -> réserver le stock -> payer -> confirmer ou libérer).
 
-Contract: contracts/openapi/orders.yaml. Two background tasks run while the service is up:
-the outbox relay (order events to Kafka) and the recovery of Sagas stopped by a dependency down.
-Two instances run behind Kong (docs/haute-disponibilite.md); both tasks are safe with several instances.
+Contrat : contracts/openapi/orders.yaml. Deux tâches de fond tournent tant que le service est démarré :
+le relais outbox (événements de commande vers Kafka) et la reprise des Sagas arrêtés par une dépendance tombée.
+Deux instances tournent derrière Kong (docs/haute-disponibilite.md) ; les deux tâches sont sûres avec plusieurs
+instances.
 """
 
 import asyncio
@@ -29,7 +30,7 @@ async def saga_recovery() -> None:
         try:
             with get_sessionmaker()() as session:
                 await recover_stuck_orders(OrderRepository(session), default_clients(), settings.saga_resume_after_s)
-        except Exception as exc:  # the database itself is down: try again at the next round
+        except Exception as exc:  # la base elle-même est tombée : réessayer au prochain tour
             log.warning("saga recovery: %s: %s", type(exc).__name__, exc)
 
 
@@ -45,7 +46,7 @@ app.include_router(orders.router)
 
 @app.middleware("http")
 async def instance_header(request: Request, call_next):
-    """Which instance answered: shows Kong spreading the calls, and the failover (ci/load/failover.js)."""
+    """Quelle instance a répondu : montre Kong qui répartit les appels, et le failover (ci/load/failover.js)."""
     response = await call_next(request)
     response.headers["X-Instance"] = settings.instance_id
     return response

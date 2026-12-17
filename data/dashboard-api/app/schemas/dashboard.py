@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 class Summary(BaseModel):
     day: date
-    orders_today: int  # orders that earn money (paid, preparing, delivered)
+    orders_today: int  # commandes qui rapportent de l'argent (paid, preparing, delivered)
     orders_placed: int = 0
     revenue_today_cents: int
     average_basket_cents: int
@@ -16,7 +16,7 @@ class Summary(BaseModel):
     conversion_rate: float | None = None
     abandoned_carts: int | None = None
     computed_at: datetime
-    data_as_of: datetime | None = None  # when the lake computed these figures
+    data_as_of: datetime | None = None  # quand le lake a calculé ces chiffres
 
 
 class HourPoint(BaseModel):
@@ -39,19 +39,19 @@ class SimilarProduct(BaseModel):
     name: str | None = None
     brand: str | None = None
     price_cents: int | None = None
-    score: float  # 0..1: 60 % specs, 25 % co-views, 15 % co-purchases
+    score: float  # 0..1 : 60 % specs, 25 % vues communes, 15 % achats communs
     spec_score: float
     view_score: float
     purchase_score: float
-    co_views: int  # sessions that looked at both products (last 30 days)
-    co_purchases: int  # paid orders holding both
+    co_views: int  # sessions qui ont regardé les deux produits (30 derniers jours)
+    co_purchases: int  # commandes payées contenant les deux
     reasons: list[str]
 
 
 class SimilarProducts(BaseModel):
     product_id: int
     items: list[SimilarProduct]
-    data_as_of: datetime | None = None  # when the lake computed them
+    data_as_of: datetime | None = None  # quand le lake les a calculées
 
 
 class LowStockLine(BaseModel):
@@ -73,11 +73,11 @@ class WarehouseLine(BaseModel):
 
 
 class Alert(BaseModel):
-    alert_id: str  # deterministic: duplicates are dropped
+    alert_id: str  # déterministe : les doublons sont écartés
     type: Literal["low_stock", "payment_failure", "order_spike", "abandoned_cart", "warehouse_saturation"]
     severity: Literal["info", "warning", "critical"]
     message: str
-    at: datetime  # event time of what triggered it
+    at: datetime  # heure d'événement de ce qui l'a déclenchée
     window_start: datetime | None = None
     window_end: datetime | None = None
     context: dict | None = None
@@ -113,10 +113,10 @@ class Indicator(BaseModel):
     label: str
     group: Literal["throughput", "latency", "health"]
     unit: Literal["per_s", "ms", "s", "count", "ratio"]
-    objective: float | None = None  # highest value allowed
-    value: float | None = None  # now
+    objective: float | None = None  # valeur maximale autorisée
+    value: float | None = None  # maintenant
     ok: bool | None = None
-    values: list[float | None]  # one per Performance.times
+    values: list[float | None]  # un par Performance.times
 
 
 class Performance(BaseModel):

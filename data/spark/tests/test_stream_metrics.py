@@ -1,4 +1,4 @@
-"""Offsets of the streaming queries served to Prometheus (stream_metrics.py), so that the Spark lag can be measured."""
+"""Offsets des requêtes de streaming exposés à Prometheus (stream_metrics.py), pour pouvoir mesurer le lag de Spark."""
 
 import json
 import time
@@ -9,7 +9,7 @@ from conftest import load_job
 
 sm = load_job("stream_metrics")
 
-# a Kafka source as Spark writes it in a query progress (StreamingQueryProgress.json)
+# une source Kafka telle que Spark l'écrit dans une progression de requête (StreamingQueryProgress.json)
 KAFKA = {
     "description": "KafkaV2[Subscribe[clicks,orders]]",
     "startOffset": {"clicks": {"0": 90, "1": 40}, "orders": {"0": 7}},
@@ -38,7 +38,7 @@ def test_prometheus_text_has_one_sample_per_query_topic_partition():
     store = sm.OffsetStore()
     store.update("kafka_to_raw", {("clicks", 0): 120, ("clicks", 1): 45})
     store.update("alerts_kpis", {("clicks", 0): 118})
-    store.update("kafka_to_raw", {("clicks", 0): 130})  # a later batch replaces the position
+    store.update("kafka_to_raw", {("clicks", 0): 130})  # un batch suivant remplace la position
     lines = [line for line in store.render().splitlines() if not line.startswith("#")]
     assert lines == [
         'spark_kafka_processed_offset{query="alerts_kpis",topic="clicks",partition="0"} 118',
@@ -90,4 +90,4 @@ def test_the_listener_receives_the_progress_of_a_real_query(spark):
     finally:
         query.stop()
     assert seen, "onQueryProgress was never called"
-    assert seen[0] == ("rate_test", {})  # the query's own name; a rate source has no Kafka offsets
+    assert seen[0] == ("rate_test", {})  # le nom de la requête elle-même ; une source rate n'a pas d'offsets Kafka

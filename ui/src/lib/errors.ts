@@ -1,5 +1,5 @@
-// The services answer in English (contracts, logs, tests); the web app shows French. Known messages are rebuilt
-// here, the same way lib/orders.ts translates the Saga details; an unknown message is shown as it is.
+// Les services répondent en anglais (contrats, logs, tests) ; l'application web affiche du français. Les messages connus sont reconstruits
+// ici, de la même façon que lib/orders.ts traduit les détails du Saga ; un message inconnu est affiché tel quel.
 
 const MESSAGES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^not enough stock for product (\d+): asked (\d+), available (\d+)$/, (m) => `Stock insuffisant pour le produit n° ${m[1]} : ${m[2]} demandé(s), ${m[3]} disponible(s)`],
@@ -30,7 +30,7 @@ const MESSAGES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^forbidden: role not allowed for .*$/, () => "Votre rôle ne permet pas cette action"],
 ]
 
-/** A service message in French when it is a known one, else unchanged. */
+/** Un message de service en français quand il est connu, sinon inchangé. */
 export function frenchMessage(message: string): string {
   for (const [pattern, text] of MESSAGES) {
     const match = message.match(pattern)
@@ -48,7 +48,7 @@ const CODES: Record<string, string> = {
   INTERNAL_SERVER_ERROR: 'Erreur du service',
 }
 
-/** The French label of a GraphQL error code. */
+/** Le libellé français d'un code d'erreur GraphQL. */
 export function frenchCode(code: string): string {
   return CODES[code] ?? code
 }

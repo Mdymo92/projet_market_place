@@ -1,16 +1,16 @@
-"""Download one photo per mouse of the catalog (198 products), for the web app (tab 3).
+"""Télécharge une photo par souris du catalogue (198 produits), pour l'application web (onglet 3).
 
-Run it once on a machine with Internet (stdlib only, no pip install):
+À lancer une fois sur une machine avec Internet (bibliothèque standard seulement, pas de pip install) :
 
     python scripts/fetch_mouse_photos.py
-    python scripts/fetch_mouse_photos.py --missing   # again, for the products left without image
+    python scripts/fetch_mouse_photos.py --missing   # à nouveau, pour les produits restés sans image
 
-For each product of services/catalog-service/mongo/catalog_mice.json it tries, in order:
-  1. the product photo the manufacturer page announces (og:image / twitter:image), when the page still exists;
-  2. the image results listed in scripts/mouse_photo_urls.json: the first Bing Images results for
-     "<name> gaming mouse", collected once in a browser (Bing answers scripts with unrelated pictures).
-Every candidate is saved under ui/mouse-photos-raw/ (not committed), with sources.json saying where each one
-came from. scripts/build_mouse_photos.py then turns the chosen one into ui/public/mice/<product_id>.webp.
+Pour chaque produit de services/catalog-service/mongo/catalog_mice.json, il essaie, dans l'ordre :
+  1. la photo produit annoncée par la page du fabricant (og:image / twitter:image), quand la page existe encore ;
+  2. les résultats d'images listés dans scripts/mouse_photo_urls.json : les premiers résultats Bing Images pour
+     "<nom> gaming mouse", collectés une fois dans un navigateur (Bing répond aux scripts avec des images sans rapport).
+Chaque candidat est enregistré dans ui/mouse-photos-raw/ (pas committé), avec sources.json qui dit d'où chacun
+vient. scripts/build_mouse_photos.py transforme ensuite celui qui est choisi en ui/public/mice/<product_id>.webp.
 """
 
 from __future__ import annotations
@@ -34,10 +34,10 @@ BAD_HINTS = ("logo", "favicon", "share-default", "default-share", "placeholder",
 
 
 def get(url: str, accept: str = "*/*") -> tuple[bytes, str]:
-    url = urllib.parse.quote(url, safe=":/?&=%#+,;@!~*'()")  # pages with ® or spaces in their path
+    url = urllib.parse.quote(url, safe=":/?&=%#+,;@!~*'()")  # pages avec ® ou des espaces dans leur chemin
     parts = urllib.parse.urlsplit(url)
     headers = {"User-Agent": UA, "Accept": accept, "Accept-Language": "en-US,en"}
-    headers["Referer"] = f"{parts.scheme}://{parts.netloc}/"  # some shops send another picture without it
+    headers["Referer"] = f"{parts.scheme}://{parts.netloc}/"  # certaines boutiques envoient une autre image sans lui
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return resp.read(), resp.headers.get("Content-Type", "")
@@ -83,7 +83,7 @@ def fetch(product: dict) -> dict:
                 name = download(img, OUT / f"{pid}-maker")
                 if name:
                     entry["candidates"].append({"file": name, "url": img, "from": "manufacturer"})
-        except Exception as exc:  # dead page, timeout, TLS: try the search
+        except Exception as exc:  # page morte, timeout, TLS : essayer la recherche
             entry["page_error"] = type(exc).__name__
     for i, img in enumerate(SEARCH.get(str(pid), [])):
         name = download(img, OUT / f"{pid}-bing{i}")
@@ -97,7 +97,7 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
     sources = OUT / "sources.json"
-    if sys.argv[1:] == ["--missing"]:  # second pass: only the products left without any image
+    if sys.argv[1:] == ["--missing"]:  # deuxième passe : seulement les produits restés sans aucune image
         only = {e["product_id"] for e in json.loads(sources.read_text()) if not e["candidates"]}
     else:
         only = {int(a) for a in sys.argv[1:]}

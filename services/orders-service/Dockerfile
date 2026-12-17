@@ -1,4 +1,4 @@
-# Build context is the repo root (see docker-compose.yml)
+# Le contexte de build est la racine du dépôt (voir docker-compose.yml)
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

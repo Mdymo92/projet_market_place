@@ -1,29 +1,31 @@
-"""Spark batch: lake raw zone -> staging zone, bad rows -> quarantine (volet 2).
+"""Batch Spark : zone raw du lake -> zone staging, lignes invalides -> quarantine (volet 2).
 
-Events (raw/events, written by kafka_to_raw):
-  - JSON parsed with the schema of its contract (contracts/events/*.json): contract first, no schema written here
-  - checks from the contract: event_id, event_type in the enum, occurred_at a date-time, required fields,
-    enums and minimums of the payload; plus a few business rules (amounts >= 0)
-  - deduplicated on event_id (Kafka delivers at least once), also across runs (Delta MERGE)
-  - staging/events/<topic>, partitioned by event_date
-PostgreSQL extracts (raw/postgres, written by batch_postgres_to_raw):
-  - latest snapshot of each day only, checks on keys, amounts and quantities
-  - customer email replaced by email_hash = SHA-256(salt + normalised email), name dropped (RGPD)
-  - staging/postgres/<schema>/<table>, partitioned by snapshot_date
-MongoDB catalog (raw/mongo/catalog, written by batch_mongo_to_raw):
-  - latest snapshot of each day; each document parsed with the fields of the collection validator
-    (services/catalog-service/mongo/01_catalog.js); the free `attributes` stay as JSON text and the
-    ones the analyses need become typed columns (brand, connection, weight, DPI, ...)
-  - checks from the validator (product_id, name, category, price, status, unique product_id)
-    plus the typed attributes (a weight or a DPI, when present, is a positive number)
-  - staging/mongo/catalog, partitioned by snapshot_date
-Rows that fail a check go to quarantine/... with the list of failed checks, nothing is silently dropped.
-Every run writes its counts (read, valid, quarantined, duplicates, written) and the time each dataset took
-to staging/_runs: the base of the quality report (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)
-and of the throughput indicator of docs/performance.md.
+Événements (raw/events, écrits par kafka_to_raw) :
+  - JSON parsé avec le schéma de son contrat (contracts/events/*.json) : contrat d'abord, aucun schéma écrit ici
+  - contrôles issus du contrat : event_id, event_type dans l'enum, occurred_at une date-heure, champs obligatoires,
+    enums et minimums du payload ; plus quelques règles métier (montants >= 0)
+  - dédoublonnés sur event_id (Kafka livre at least once), aussi d'un lancement à l'autre (MERGE Delta)
+  - staging/events/<topic>, partitionné par event_date
+Extractions PostgreSQL (raw/postgres, écrites par batch_postgres_to_raw) :
+  - seulement le dernier snapshot de chaque jour, contrôles sur les clés, montants et quantités
+  - email client remplacé par email_hash = SHA-256(sel + email normalisé), nom retiré (RGPD)
+  - staging/postgres/<schéma>/<table>, partitionné par snapshot_date
+Catalogue MongoDB (raw/mongo/catalog, écrit par batch_mongo_to_raw) :
+  - dernier snapshot de chaque jour ; chaque document parsé avec les champs du validateur de la collection
+    (services/catalog-service/mongo/01_catalog.js) ; les `attributes` libres restent en texte JSON et
+    ceux dont les analyses ont besoin deviennent des colonnes typées (marque, connexion, poids, DPI, ...)
+  - contrôles issus du validateur (product_id, name, category, price, status, product_id unique)
+    plus les attributs typés (un poids ou un DPI, quand il est présent, est un nombre positif)
+  - staging/mongo/catalog, partitionné par snapshot_date
+Les lignes qui échouent à un contrôle vont dans quarantine/... avec la liste des contrôles échoués, rien n'est
+écarté en silence.
+Chaque lancement écrit ses comptes (lues, valides, en quarantaine, doublons, écrites) et le temps pris par chaque
+jeu de données
+dans staging/_runs : la base du rapport qualité (data/lake/tools/lake_quality.py, docs/qualite-donnees.md)
+et de l'indicateur de débit de docs/performance.md.
 
-Run: make lake-staging   (optional: --since YYYY-MM-DD, default: the last 2 days of raw)
-The transform functions take and return DataFrames: data/spark/tests runs them on a local Spark.
+Lancement : make lake-staging   (optionnel : --since AAAA-MM-JJ, par défaut : les 2 derniers jours de raw)
+Les fonctions de transformation prennent et renvoient des DataFrames : data/spark/tests les lance sur un Spark local.
 """
 
 import json
@@ -40,7 +42,7 @@ STAGING = "s3a://staging"
 QUARANTINE = "s3a://quarantine"
 RUNS_PATH = f"{STAGING}/_runs"
 
-# Kafka topic -> event contract (contracts/events/<name>.json)
+# topic Kafka -> contrat d'événement (contracts/events/<nom>.json)
 TOPIC_CONTRACTS = {
     "clicks": "click",
     "orders": "order",
@@ -49,14 +51,15 @@ TOPIC_CONTRACTS = {
     "shipments": "shipment",
     "product_updated": "product_updated",
 }
-# business rules the JSON schemas do not state, as Spark SQL conditions that must hold
+# règles métier que les schémas JSON n'expriment pas, en conditions Spark SQL qui doivent être vraies
 EVENT_RULES = {
     "orders": {"negative_total": "total_cents >= 0"},
     "payments": {"negative_amount": "amount_cents >= 0"},
     "product_updated": {"negative_price": "price_cents IS NULL OR price_cents >= 0"},
 }
 
-# PostgreSQL tables: key (unique in a snapshot) and checks; customers also get their PII hashed
+# tables PostgreSQL : clé (unique dans un snapshot) et contrôles ; les clients ont en plus leurs données personnelles
+# hashées
 TABLE_RULES = {
     ("orders", "customers"): {"key": ["id"], "checks": {"missing_email": "email IS NOT NULL"}},
     ("orders", "orders"): {
@@ -75,18 +78,18 @@ TABLE_RULES = {
 }
 PII_COLUMNS = {("orders", "customers"): {"hash": "email", "drop": ["email", "name"]}}
 
-# MongoDB catalog: the fields of the collection validator ($jsonSchema in 01_catalog.js). `attributes` is
-# read as its JSON text: its keys change from one product to the other (semi-structured).
+# catalogue MongoDB : les champs du validateur de la collection ($jsonSchema dans 01_catalog.js). `attributes` est
+# lu comme son texte JSON : ses clés changent d'un produit à l'autre (semi-structuré).
 CATALOG_SCHEMA = (
     "product_id long, name string, category string, price_cents long, status string, "
     "tags array<string>, description string, attributes string, indexed_at string"
 )
 CATALOG_STATUSES = ["active", "inactive"]
-# attribute key in MongoDB (French, as in the shop) -> typed column of staging (name, Spark type)
+# clé d'attribut dans MongoDB (en français, comme dans la boutique) -> colonne typée de staging (nom, type Spark)
 CATALOG_ATTRIBUTES = {
     "marque": ("brand", "string"),
     "connexion": ("connection", "string"),
-    "poids_g": ("weight_g", "double"),  # integer or decimal depending on the product
+    "poids_g": ("weight_g", "double"),  # entier ou décimal selon le produit
     "dpi_max": ("dpi_max", "long"),
     "polling_rate_hz": ("polling_rate_hz", "long"),
     "boutons": ("buttons", "long"),
@@ -94,11 +97,11 @@ CATALOG_ATTRIBUTES = {
     "type_capteur": ("sensor_type", "string"),
     "prise_en_main": ("grips", "array<string>"),
 }
-# attributes that must be a positive number when the product has them
+# attributs qui doivent être un nombre positif quand le produit les a
 CATALOG_POSITIVE = ["weight_g", "dpi_max", "polling_rate_hz", "buttons"]
 
 
-# ---------------------------------------------------------------- contracts
+# ---------------------------------------------------------------- contrats
 
 
 @dataclass
@@ -147,7 +150,7 @@ def spark_type(json_type: str):
         "integer": T.LongType(),
         "number": T.DoubleType(),
         "boolean": T.BooleanType(),
-    }.get(json_type, T.StringType())  # string, and array/object kept as their JSON text
+    }.get(json_type, T.StringType())  # string, et array/object gardés comme leur texte JSON
 
 
 def envelope_schema(contract: Contract):
@@ -170,9 +173,9 @@ def sql_list(values: list) -> str:
 
 
 def event_checks(contract: Contract, topic: str) -> dict[str, str]:
-    """Check name -> Spark SQL condition that a valid row satisfies (on the parsed columns)."""
+    """Nom du contrôle -> condition Spark SQL que satisfait une ligne valide (sur les colonnes parsées)."""
     checks = {
-        # from_json gives a struct of NULLs for broken JSON, so test the text itself
+        # from_json donne une struct de NULL pour un JSON cassé, donc tester le texte lui-même
         "invalid_json": "from_json(value, 'map<string,string>') IS NOT NULL",
         "missing_event_id": "event_id IS NOT NULL",
         "unknown_event_type": f"event_type IN ({sql_list(contract.event_types)})",
@@ -189,11 +192,13 @@ def event_checks(contract: Contract, topic: str) -> dict[str, str]:
     return checks
 
 
-# ---------------------------------------------------------------- transforms (DataFrame in, DataFrame out)
+# ---------------------------------------------------------------- transformations (DataFrame en entrée, DataFrame en
+# sortie)
 
 
 def with_reasons(df, checks: dict[str, str]):
-    """Add `_reasons`: the names of the failed checks (empty array = valid). A NULL condition counts as failed."""
+    """Ajoute `_reasons` : les noms des contrôles échoués (tableau vide = valide). Une condition NULL compte comme
+    échouée."""
     from pyspark.sql import functions as F
 
     failed = [F.when(~F.coalesce(F.expr(cond), F.lit(False)), F.lit(name)) for name, cond in checks.items()]
@@ -209,7 +214,7 @@ def split_valid(df):
 
 
 def parse_events(raw_df, contract: Contract):
-    """raw/events rows of one topic -> one typed column per payload field, lineage kept."""
+    """Lignes raw/events d'un topic -> une colonne typée par champ du payload, traçabilité gardée."""
     from pyspark.sql import functions as F
 
     parsed = raw_df.withColumn("_parsed", F.from_json("value", envelope_schema(contract)))
@@ -231,7 +236,7 @@ def parse_events(raw_df, contract: Contract):
 
 
 def dedup_events(df):
-    """Kafka delivers at least once: keep the first copy of each event_id (lowest partition/offset)."""
+    """Kafka livre at least once : garder la première copie de chaque event_id (plus petite partition/offset)."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -240,7 +245,7 @@ def dedup_events(df):
 
 
 def stage_events(raw_df, contract: Contract, topic: str):
-    """-> (staging rows, quarantine rows, duplicates dropped)."""
+    """-> (lignes staging, lignes quarantine, doublons écartés)."""
     from pyspark.sql import functions as F
 
     checked = with_reasons(parse_events(raw_df, contract), event_checks(contract, topic))
@@ -254,7 +259,7 @@ def stage_events(raw_df, contract: Contract, topic: str):
 
 
 def latest_snapshot_per_day(df):
-    """raw/postgres keeps every run; staging keeps the last snapshot of each day."""
+    """raw/postgres garde chaque lancement ; staging garde le dernier snapshot de chaque jour."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -263,7 +268,8 @@ def latest_snapshot_per_day(df):
 
 
 def hash_pii(df, salt: str, column: str, drop: list[str]):
-    """email_hash = SHA-256(salt + lower(trim(email))): same customer, same hash; the email itself never leaves raw."""
+    """email_hash = SHA-256(sel + lower(trim(email))) : même client, même hash ; l'email lui-même ne quitte jamais
+    raw."""
     from pyspark.sql import functions as F
 
     normalised = F.lower(F.trim(F.col(column)))
@@ -272,7 +278,7 @@ def hash_pii(df, salt: str, column: str, drop: list[str]):
 
 
 def stage_table(raw_df, schema: str, table: str, salt: str | None = None):
-    """-> (staging rows, quarantine rows). Duplicated keys inside one snapshot all go to quarantine."""
+    """-> (lignes staging, lignes quarantine). Les clés en double dans un même snapshot vont toutes en quarantaine."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -290,12 +296,13 @@ def stage_table(raw_df, schema: str, table: str, salt: str | None = None):
         if not salt:
             raise SystemExit("LAKE_HASH_SALT is not set (see .env): refusing to stage personal data")
         valid = hash_pii(valid, salt, pii["hash"], pii["drop"])
-        rejected = hash_pii(rejected, salt, pii["hash"], pii["drop"])  # quarantine never holds the email either
+        # la quarantaine ne contient jamais l'email non plus
+        rejected = hash_pii(rejected, salt, pii["hash"], pii["drop"])
     return valid, rejected.withColumnRenamed("_reasons", "reasons").withColumnRenamed("ingest_date", "snapshot_date")
 
 
 def parse_catalog(raw_df):
-    """raw/mongo/catalog rows -> one column per validator field, typed attributes, lineage kept."""
+    """Lignes raw/mongo/catalog -> une colonne par champ du validateur, attributs typés, traçabilité gardée."""
     from pyspark.sql import functions as F
 
     doc = F.from_json("document", CATALOG_SCHEMA)
@@ -315,7 +322,8 @@ def parse_catalog(raw_df):
         if spark_type.startswith("array"):
             value = F.from_json(raw_value, spark_type)
         else:
-            value = raw_value.cast(spark_type)  # NULL when absent; also NULL when not a number (checked below)
+            # NULL quand absent ; NULL aussi quand ce n'est pas un nombre (vérifié plus bas)
+            value = raw_value.cast(spark_type)
         parsed = parsed.withColumn(column, value).withColumn(f"_has_{column}", raw_value.isNotNull())
     keys = F.map_keys(F.from_json("attributes", "map<string,string>"))
     return parsed.withColumn("attribute_keys", F.coalesce(F.array_sort(keys), F.array().cast("array<string>")))
@@ -339,8 +347,8 @@ def catalog_checks() -> dict[str, str]:
 
 
 def stage_catalog(raw_df):
-    """-> (staging rows, quarantine rows). Same rules as a PostgreSQL table: last snapshot of the day,
-    a product_id found twice in one snapshot sends both copies to quarantine."""
+    """-> (lignes staging, lignes quarantine). Mêmes règles qu'une table PostgreSQL : dernier snapshot du jour,
+    un product_id trouvé deux fois dans un snapshot envoie les deux copies en quarantaine."""
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
@@ -357,19 +365,22 @@ def stage_catalog(raw_df):
 
 
 def counts(read: int, valid: int, quarantined: int, duplicates: int, written: int) -> str:
-    """One dataset line of the job log; the smoke test reads 'read N, valid N, quarantined N' at its start.
-    read = valid + quarantined + duplicates; written = rows actually added to staging (an event read again by the
-    next run is valid again but not written twice; a snapshot replaces the copy of its day, so written = valid)."""
+    """Une ligne de jeu de données du log du job ; le smoke test lit 'read N, valid N, quarantined N' en début de ligne.
+    lues = valides + en quarantaine + doublons ; écrites = lignes réellement ajoutées à staging (un événement relu
+    par le
+    lancement suivant est de nouveau valide mais pas écrit deux fois ; un snapshot remplace la copie de son jour,
+    donc écrites = valides)."""
     return f"read {read}, valid {valid}, quarantined {quarantined}, duplicates {duplicates}, written {written}"
 
 
 def timing(seconds: float, rows: int) -> str:
-    """' in 1.2s (500 rows/s)': appended to each dataset line, read by the smoke test and docs/performance.md."""
+    """' in 1.2s (500 rows/s)' : ajouté à chaque ligne de jeu de données, lu par le smoke test et
+    docs/performance.md."""
     rate = rows / seconds if seconds > 0 else 0.0
     return f" in {seconds:.1f}s ({rate:.0f} rows/s)"
 
 
-# ---------------------------------------------------------------- IO (Delta on MinIO)
+# ---------------------------------------------------------------- E/S (Delta sur MinIO)
 
 
 def since_date(argv: list[str], today: date) -> date:
@@ -379,7 +390,8 @@ def since_date(argv: list[str], today: date) -> date:
 
 
 def merge_new(spark, df, path: str, keys: list[str], partition: str) -> int:
-    """Insert rows whose key is not in the table yet: a rerun adds nothing twice. Returns the rows inserted."""
+    """Insère les lignes dont la clé n'est pas encore dans la table : un nouveau lancement n'ajoute rien deux fois.
+    Renvoie les lignes insérées."""
     from delta.tables import DeltaTable
 
     if not DeltaTable.isDeltaTable(spark, path):
@@ -393,7 +405,7 @@ def merge_new(spark, df, path: str, keys: list[str], partition: str) -> int:
 
 
 def replace_days(df, path: str, partition: str, days: list) -> None:
-    """Rewrite only the processed days of a staging table (a snapshot replaces the one of the same day)."""
+    """Réécrit seulement les jours traités d'une table staging (un snapshot remplace celui du même jour)."""
     if not days:
         return
     where = f"{partition} IN ({sql_list([str(d) for d in days])})"
@@ -490,7 +502,7 @@ def main() -> None:
         "rows_quarantined long, duplicates_dropped long, rows_written long, seconds double",
     ).write.format("delta").mode("append").option("mergeSchema", "true").save(
         RUNS_PATH
-    )  # 2026-12-05: +seconds, rows_written
+    )  # 2026-12-05 : +seconds, rows_written
     print(f"run {run_id}: {len(runs)} datasets staged since {since}", flush=True)
     spark.stop()
 

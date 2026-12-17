@@ -1,5 +1,5 @@
 #!/bin/sh
-# Container start: migrate our schema, load demo data if empty, then serve.
+# Démarrage du conteneur : migrer notre schéma, charger les données de démo si vide, puis servir.
 set -e
 if [ -f alembic.ini ]; then alembic upgrade head; fi
 if [ -f app/seed.py ]; then python -m app.seed; fi

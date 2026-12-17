@@ -1,7 +1,7 @@
-"""Stock steps of the order Saga: reserve all or nothing, idempotent key, release, commit, events.
+"""Étapes stock du Saga de commande : réserver tout ou rien, clé idempotente, libérer, confirmer, événements.
 
-The repository is a fake in memory; the locking itself (SELECT ... FOR UPDATE) is checked on the real
-database by the load test (ci/load), which sells the last units of a product to many buyers at once.
+Le repository est un faux en mémoire ; le verrouillage lui-même (SELECT ... FOR UPDATE) est vérifié sur la vraie
+base par le test de charge (ci/load), qui vend les dernières unités d'un produit à beaucoup d'acheteurs en même temps.
 """
 
 import json
@@ -115,7 +115,7 @@ def test_reserve_decrements_and_publishes(repo):
 
 def test_reserve_is_all_or_nothing(repo):
     with pytest.raises(Conflict):
-        reserve(repo, [(1, 1), (2, 2)])  # product 2 has only 1 unit
+        reserve(repo, [(1, 1), (2, 2)])  # le produit 2 n'a qu'une unité
     assert (qty(repo, 1, 1), qty(repo, 1, 2), qty(repo, 2, 1)) == (3, 5, 1)
     assert repo.reservations == [] and repo.events == [] and repo.commits == 0
 
@@ -124,16 +124,16 @@ def test_same_key_gives_the_same_reservations(repo):
     first, _ = reserve(repo, [(1, 2)])
     again, created = reserve(repo, [(1, 2)])
     assert not created and again == first
-    assert qty(repo, 1, 2) == 3  # taken once
+    assert qty(repo, 1, 2) == 3  # prise une fois
 
 
 def test_release_puts_back_once(repo):
     reserve(repo, [(1, 7)])
     service = StockService(repo)
     service.release(1)
-    service.release(1)  # compensation sent twice
+    service.release(1)  # compensation envoyée deux fois
     assert (qty(repo, 1, 1), qty(repo, 1, 2)) == (3, 5)
-    assert [e["event_type"] for _, e in repo.events].count("stock_released") == 2  # one per line, not per call
+    assert [e["event_type"] for _, e in repo.events].count("stock_released") == 2  # une par ligne, pas par appel
 
 
 def test_commit_after_release_is_refused(repo):
@@ -172,8 +172,8 @@ def test_remove_product_drops_its_empty_lines_only(repo):
     events = len(repo.events)
     StockService(repo).remove_product(9)
     assert [s.product_id for s in repo.stock] == [1, 1, 2]
-    assert len(repo.events) == events  # nothing moved: no event
-    StockService(repo).remove_product(9)  # nothing left: no error
+    assert len(repo.events) == events  # rien n'a bougé : pas d'événement
+    StockService(repo).remove_product(9)  # plus rien : pas d'erreur
 
 
 def test_remove_product_refuses_to_lose_units_or_reservations(repo):
@@ -181,7 +181,7 @@ def test_remove_product_refuses_to_lose_units_or_reservations(repo):
         StockService(repo).remove_product(1)
     StockService(repo).set_stock(2, StockSet(warehouse_id=1, quantity=0))
     reserve(repo, [(1, 1)])
-    repo.reservations[0].product_id = 2  # a reservation of product 2, whose line is now empty
+    repo.reservations[0].product_id = 2  # une réservation du produit 2, dont la ligne est maintenant vide
     with pytest.raises(Conflict, match="reservations"):
         StockService(repo).remove_product(2)
     assert len(repo.stock) == 3 and repo.rollbacks == 2

@@ -1,7 +1,7 @@
-// Tab 5, Observabilité (admin): the performance KPIs live (latency, throughput, data transfer) against their
-// objectives, over the last minutes, and the health of each service. Everything comes from Prometheus through the
-// Dashboard API (/v1/dashboard/performance and /services-health), with the same definitions as Grafana
-// (observability/prometheus/kpis.yml); objectives and reasons in docs/performance.md.
+// Onglet 5, Observabilité (admin) : les KPI de performance en direct (latence, débit, transfert de données) par rapport à leurs
+// objectifs, sur les dernières minutes, et la santé de chaque service. Tout vient de Prometheus via la
+// Dashboard API (/v1/dashboard/performance et /services-health), avec les mêmes définitions que Grafana
+// (observability/prometheus/kpis.yml) ; objectifs et raisons dans docs/performance.md.
 import { useState } from 'react'
 import { Kpi } from '../components/Kpi'
 import { LineChart, type Series } from '../components/LineChart'
@@ -12,7 +12,7 @@ import { formatKpi, kpiStatus, peak } from '../lib/kpi'
 import type { Indicator, KpiGroup, KpiUnit, Performance, ServiceHealth } from '../lib/types'
 
 const WINDOWS = [15, 30, 60, 180]
-// short names for the line ends of the charts (the tiles above give the full label)
+// noms courts pour les bouts de ligne des graphiques (les tuiles au-dessus donnent le libellé complet)
 const SHORT: Record<string, string> = {
   gateway_rps: 'Kong',
   orders_per_s: 'Commandes',
@@ -29,7 +29,7 @@ const GROUPS: { id: KpiGroup; title: string }[] = [
   { id: 'latency', title: 'Latence' },
   { id: 'health', title: 'Santé du transfert' },
 ]
-// the tools themselves, on the same machine as the gateway (ports of docker-compose.yml)
+// les outils eux-mêmes, sur la même machine que la passerelle (ports de docker-compose.yml)
 const host = typeof window === 'undefined' ? 'localhost' : window.location.hostname
 const TOOLS = [
   { label: 'Grafana, KPIs de performance', url: `http://${host}:3000/d/market-kpis` },

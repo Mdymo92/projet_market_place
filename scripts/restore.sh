@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Restore the latest backups and print row counts, to prove the restore works (volet 1).
-# Demo: make backup -> delete some rows -> make restore -> counts are back.
+# Restaure les dernières sauvegardes et affiche le nombre de lignes, pour prouver que la restauration marche (volet 1).
+# Démo : make backup -> supprimer des lignes -> make restore -> les comptes sont revenus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; source .env; set +a

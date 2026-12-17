@@ -1,7 +1,7 @@
-"""Rights matrix (volet 3), copied from the brief table "Qui a le droit d'appeler quoi",
-plus the customer role added by the teacher's note on authentication.
+"""Matrice des droits (volet 3), copiée du tableau du sujet "Qui a le droit d'appeler quoi",
+plus le rôle customer ajouté par la note de l'enseignant sur l'authentification.
 
-Documented in docs/rbac.md and checked row by row by ci/tests/test_rbac_matrix.py.
+Documentée dans docs/rbac.md et vérifiée ligne par ligne par ci/tests/test_rbac_matrix.py.
 """
 
 ADMIN = "admin"
@@ -9,31 +9,31 @@ CATALOG_MANAGER = "catalog_manager"
 ANALYST = "analyst"
 LOGISTICS = "logistics"
 SERVICE = "service_account"
-CUSTOMER = "customer"  # shop customer: browses without an account, logs in to order
-# not a role in the database: a visitor without a token, given only by the catalog service (public reads)
+CUSTOMER = "customer"  # client de la boutique : navigue sans compte, se connecte pour commander
+# pas un rôle en base : un visiteur sans token, donné seulement par le service catalogue (lectures publiques)
 ANONYMOUS = "anonymous"
 
 ALL_ROLES = (ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS, SERVICE, CUSTOMER)
-STAFF_ROLES = (ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS)  # must log in before anything else
+STAFF_ROLES = (ADMIN, CATALOG_MANAGER, ANALYST, LOGISTICS)  # doit se connecter avant tout le reste
 
-# action -> roles allowed
+# action -> rôles autorisés
 MATRIX: dict[str, tuple[str, ...]] = {
     # auth
     "users:read": (ADMIN,),
     "users:write": (ADMIN,),
     "roles:write": (ADMIN,),
-    # orders
-    "orders:read": (ADMIN, ANALYST, LOGISTICS, SERVICE),  # all orders
-    "orders:read_own": (CUSTOMER,),  # only the caller's orders, filtered by the orders service
-    "orders:create": (ADMIN, SERVICE, CUSTOMER),  # a customer orders for themself only
-    # catalog
+    # commandes
+    "orders:read": (ADMIN, ANALYST, LOGISTICS, SERVICE),  # toutes les commandes
+    "orders:read_own": (CUSTOMER,),  # seulement les commandes de l'appelant, filtrées par le service commandes
+    "orders:create": (ADMIN, SERVICE, CUSTOMER),  # un client ne commande que pour lui-même
+    # catalogue
     "catalog:read": (*ALL_ROLES, ANONYMOUS),
     "catalog:write": (ADMIN, CATALOG_MANAGER),
     # stock
-    "stock:read": (ADMIN, LOGISTICS, ANALYST, SERVICE),  # SERVICE: the catalog shows the stock per product
+    "stock:read": (ADMIN, LOGISTICS, ANALYST, SERVICE),  # SERVICE : le catalogue montre le stock par produit
     "stock:write": (ADMIN, LOGISTICS, SERVICE),
     "stock:reserve": (ADMIN, SERVICE),
-    # payments
+    # paiements
     "payments:create": (SERVICE,),
     "payments:read": (ADMIN, ANALYST),
     # dashboard

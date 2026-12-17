@@ -1,7 +1,7 @@
-"""Dashboard API: data of tabs 1 (Vue d'ensemble), 4 (Logistique) and 5 (Observabilite).
+"""Dashboard API : données des onglets 1 (Vue d'ensemble), 4 (Logistique) et 5 (Observabilité).
 
-Reads only: the lake consumption zone, the stock service API (never its tables) and Prometheus.
-Contract: contracts/openapi/dashboard.yaml
+Lit seulement : la zone consumption du lake, l'API du service stock (jamais ses tables) et Prometheus.
+Contrat : contracts/openapi/dashboard.yaml
 """
 
 from fastapi import FastAPI
@@ -18,5 +18,5 @@ app = FastAPI(title="Market Dashboard API", version="1.0.0")
 setup_observability(app, "dashboard-api", settings.log_format, settings.otel_exporter_otlp_endpoint)
 register_exception_handlers(app)
 app.include_router(dashboard.router)
-# streaming pipeline latencies (read from the lake) on /metrics, with the same lake cache as the routes
+# latences du pipeline de streaming (lues dans le lake) sur /metrics, avec le même cache du lake que les routes
 REGISTRY.register(PipelineCollector(dashboard.shared_lake()))

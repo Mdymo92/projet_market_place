@@ -1,4 +1,5 @@
-"""Data catalog (data/lake/catalogue): a sheet for each lake table the jobs write, none for a table no job writes."""
+"""Catalogue de données (data/lake/catalogue) : une fiche pour chaque table du lake écrite par les jobs, aucune pour
+une table qu'aucun job n'écrit."""
 
 import importlib.util
 import re
@@ -14,17 +15,17 @@ TABLE_PATH = re.compile(r"`((?:" + "|".join(ZONES) + r")/[a-z_/]+)`")
 def load(name: str):
     spec = importlib.util.spec_from_file_location(name, JOBS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # pyspark is only imported inside main()
+    spec.loader.exec_module(module)  # pyspark n'est importé que dans main()
     return module
 
 
 def written_tables() -> set[str]:
-    """Every Delta table path the jobs write, read from their constants (s3a:// left out)."""
+    """Chaque chemin de table Delta écrit par les jobs, lu depuis leurs constantes (sans s3a://)."""
     extract, staging = load("batch_postgres_to_raw"), load("raw_to_staging")
     mongo = load("batch_mongo_to_raw")
     curated, consumption = load("staging_to_curated"), load("curated_to_consumption")
     streaming = load("streaming_alerts")
-    # kafka_to_raw imports pyspark at the top: read its constant from the source
+    # kafka_to_raw importe pyspark en haut du fichier : lire sa constante depuis la source
     kafka_raw = re.search(r'RAW_PATH = "s3a://([^"]+)"', (JOBS / "kafka_to_raw.py").read_text(encoding="utf-8"))
 
     def strip(path: str) -> str:

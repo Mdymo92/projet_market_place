@@ -1,4 +1,4 @@
-"""orders schema: customers, orders partitioned by month, order lines, idempotency keys, saga log
+"""schéma orders : clients, commandes partitionnées par mois, lignes de commande, clés d'idempotence, journal du saga
 
 Revision ID: 0001
 Revises:

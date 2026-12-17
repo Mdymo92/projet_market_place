@@ -1,9 +1,11 @@
-"""GraphQL depth limit: refuse a query nested deeper than MAX_DEPTH before any resolver runs.
+"""Limite de profondeur GraphQL : refuser une requête imbriquée plus profond que MAX_DEPTH avant qu'aucun resolver ne
+tourne.
 
-A client chooses how deep its query goes. Without a limit, one request can ask for nested fields whose
-resolvers each call MongoDB or another service (N+1, cost that grows with depth). Our schema is flat today
-(products > items > fields: depth 3), so 5 leaves room for the screens and refuses abuse.
-Introspection fields (__schema, __type) are not counted. Fragments are followed.
+Un client choisit la profondeur de sa requête. Sans limite, une requête peut demander des champs imbriqués dont
+les resolvers appellent chacun MongoDB ou un autre service (N+1, coût qui grandit avec la profondeur). Notre schéma
+est plat aujourd'hui
+(products > items > champs : profondeur 3), donc 5 laisse de la place aux écrans et refuse les abus.
+Les champs d'introspection (__schema, __type) ne sont pas comptés. Les fragments sont suivis.
 """
 
 from graphql import (
@@ -35,7 +37,7 @@ def query_depth(
             depth = query_depth(node.selection_set, fragments, level, seen)
         elif isinstance(node, FragmentSpreadNode):
             name = node.name.value
-            if name in seen or name not in fragments:  # a fragment cycle is reported by the standard rules
+            if name in seen or name not in fragments:  # un cycle de fragments est signalé par les règles standard
                 continue
             depth = query_depth(fragments[name].selection_set, fragments, level, seen | {name})
         else:

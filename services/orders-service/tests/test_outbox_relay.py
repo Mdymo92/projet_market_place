@@ -1,8 +1,10 @@
-"""Two outbox relays on one table (two orders-service instances): each event is sent once, in order.
+"""Deux relais outbox sur une même table (deux instances d'orders-service) : chaque événement est envoyé une fois, dans
+l'ordre.
 
-Needs a real PostgreSQL (the advisory lock is the point): set OUTBOX_TEST_DATABASE_URL to a role whose
-search_path has an `outbox` table (CI job database-scripts uses orders_svc after the migrations).
-Skipped otherwise. Checked against the relay without its lock: every event went out twice, out of order.
+Nécessite un vrai PostgreSQL (le verrou consultatif est tout l'enjeu) : mettre dans OUTBOX_TEST_DATABASE_URL un rôle
+dont le
+search_path a une table `outbox` (le job CI database-scripts utilise orders_svc après les migrations).
+Ignoré sinon. Vérifié contre le relais sans son verrou : chaque événement partait deux fois, dans le désordre.
 """
 
 import asyncio
@@ -18,13 +20,14 @@ TOPIC = "relay-test"
 
 
 class FakeProducer:
-    """Collects what would go to Kafka; can fail after a number of sends (Kafka or the instance dying)."""
+    """Collecte ce qui irait dans Kafka ; peut échouer après un certain nombre d'envois (Kafka ou l'instance qui
+    meurt)."""
 
     def __init__(self, sent: list, fail_after: int | None = None):
         self.sent, self.fail_after = sent, fail_after
 
     async def send(self, topic, value, key):
-        await asyncio.sleep(0)  # let the other relay run in between
+        await asyncio.sleep(0)  # laisser l'autre relais tourner entre-temps
         if self.fail_after is not None and self.fail_after <= 0:
             raise ConnectionError("broker gone")
         if self.fail_after is not None:
@@ -71,7 +74,7 @@ async def drain(engine, relays):
             try:
                 await relay.publish_once()
             except ConnectionError:
-                return  # this relay's instance is gone
+                return  # l'instance de ce relais a disparu
             await asyncio.sleep(0.001)
 
     await asyncio.wait_for(asyncio.gather(*(loop(r) for r in relays)), timeout=60)
@@ -89,13 +92,14 @@ def test_two_relays_send_each_event_once_and_in_order(engine):
     sent: list[int] = []
     asyncio.run(drain(engine, [make_relay(engine, FakeProducer(sent)), make_relay(engine, FakeProducer(sent))]))
     assert len(sent) == 1200
-    assert sent == sorted(sent)  # oldest first, so the events of one order stay in order
+    assert sent == sorted(sent)  # les plus anciens d'abord, pour que les événements d'une commande restent dans l'ordre
 
 
 def test_the_other_relay_takes_over_when_one_dies_mid_batch(engine):
     sent: list[int] = []
-    dying = make_relay(engine, FakeProducer(sent, fail_after=150))  # dies in its second batch
+    dying = make_relay(engine, FakeProducer(sent, fail_after=150))  # meurt pendant son deuxième lot
     asyncio.run(drain(engine, [dying, make_relay(engine, FakeProducer(sent))]))
     assert left(engine) == 0
-    assert set(sent) == set(range(1, 1201))  # nothing lost
-    assert len(sent) - len(set(sent)) <= 100  # at most the dead batch again (at least once, deduplicated on event_id)
+    assert set(sent) == set(range(1, 1201))  # rien de perdu
+    # au plus le lot mort une deuxième fois (at least once, dédoublonné sur event_id)
+    assert len(sent) - len(set(sent)) <= 100

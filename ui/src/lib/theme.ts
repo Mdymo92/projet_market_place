@@ -1,12 +1,12 @@
-// Dark theme by default (minimalist art direction), a light one as an option.
-// Only the choice of theme is kept in localStorage (never the token, see session.ts).
+// Thème sombre par défaut (direction artistique minimaliste), un thème clair en option.
+// Seul le choix du thème est gardé dans localStorage (jamais le token, voir session.ts).
 import { useSyncExternalStore } from 'react'
 
 export type Theme = 'dark' | 'light'
 const KEY = 'clic-frag-theme'
 const listeners = new Set<() => void>()
 
-/** The saved theme, dark when nothing valid was saved. */
+/** Le thème enregistré, sombre quand rien de valide n'a été enregistré. */
 export function parseTheme(saved: string | null | undefined): Theme {
   return saved === 'light' ? 'light' : 'dark'
 }
@@ -23,7 +23,7 @@ function read(): Theme {
   }
 }
 
-/** Put the theme on <html data-theme>, where styles.css reads it. Called once before the first render. */
+/** Met le thème sur <html data-theme>, où styles.css le lit. Appelé une fois avant le premier rendu. */
 export function applyTheme(theme: Theme = read()): void {
   document.documentElement.dataset.theme = theme
 }
@@ -32,7 +32,7 @@ export function setTheme(theme: Theme): void {
   try {
     localStorage.setItem(KEY, theme)
   } catch {
-    // private mode: the choice lasts until the reload
+    // navigation privée : le choix dure jusqu'au rechargement
   }
   applyTheme(theme)
   listeners.forEach((listener) => listener())

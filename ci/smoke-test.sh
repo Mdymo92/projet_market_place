@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test of the whole platform on a fresh Docker host (Linux, macOS, GitHub Actions).
-# Same checks as ci/smoke-test.ps1 (Windows). Run from the repo root:  bash ci/smoke-test.sh  (or make smoke)
-# Writes smoke-report.txt with every check and the logs of failing containers; exits 1 if a check fails.
+# Smoke test de toute la plateforme sur un hôte Docker neuf (Linux, macOS, GitHub Actions).
+# Mêmes contrôles que ci/smoke-test.ps1 (Windows). À lancer depuis la racine du dépôt :  bash ci/smoke-test.sh  (ou make smoke)
+# Écrit smoke-report.txt avec chaque contrôle et les logs des conteneurs en échec ; sort en 1 si un contrôle échoue.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,17 +13,17 @@ DC="docker compose --profile data --profile obs"
 
 log() { echo "$*" | tee -a "$REPORT"; }
 run() { log ""; log "### $1"; shift; "$@" >> "$REPORT" 2>&1; }
-check() { # name actual expected
+check() { # nom obtenu attendu
   if [ "$2" == "$3" ]; then PASS=$((PASS + 1)); log "OK   $1  (expected $3, got $2)"
   else FAIL=$((FAIL + 1)); FAILED+=("$1"); log "FAIL $1  (expected $3, got $2)"; fi
 }
-code() { # method url [header...] [-- body]
+code() { # méthode url [en-tête...] [-- corps]
   local m=$1 u=$2; shift 2; local args=()
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do args+=(-H "$1"); shift; done
   [ "${1:-}" == "--" ] && args+=(-H "Content-Type: application/json" --data "$2")
   curl -s -o /tmp/smoke_body -w '%{http_code}' -X "$m" "${args[@]}" --max-time 15 "$u"
 }
-wait_for() { # name seconds command...
+wait_for() { # nom secondes commande...
   local name=$1 limit=$2; shift 2; local t0=$SECONDS
   while [ $((SECONDS - t0)) -lt "$limit" ]; do
     if "$@" >/dev/null 2>&1; then log "ready: $name after $((SECONDS - t0)) s"; return 0; fi
@@ -32,13 +32,13 @@ wait_for() { # name seconds command...
   log "TIMEOUT waiting for $name ($limit s)"; return 1
 }
 
-# ---------------------------------------------------------------- setup
+# ---------------------------------------------------------------- préparation
 [ -f .env ] || { cp .env.example .env; log ".env created from .env.example"; }
 set -a; source .env; set +a
 run "docker version" docker version --format '{{.Server.Version}}'
 run "git" git log --oneline -1
 
-# ---------------------------------------------------------------- 1. core
+# ---------------------------------------------------------------- 1. socle
 run "1. core: build and start (databases, Kafka, Kong, services)" docker compose up -d --build
 wait_for "Kong" 300 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' $GW/v1/orders) == 401 ]"
 wait_for "auth service" 180 bash -c "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{\"email\":\"x@x.x\",\"password\":\"wrong-password\"}' $GW/v1/auth/login) == 401 ]"
@@ -94,7 +94,7 @@ NEW="Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/
 check "same email again -> 409" "$(code POST $GW/v1/auth/register -- "{\"email\":\"$NEWMAIL\",\"password\":\"smoke-password-123\",\"name\":\"Smoke\"}")" 409
 check "GET /v1/orders as the new customer -> 200" "$(code GET $GW/v1/orders "$NEW")" 200
 check "new customer has no orders yet" "$(python3 -c 'import json;print(len(json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 0
-# the test account is removed again, so tab 6 "Accès & rôles" does not fill up with smoke-...@example.com
+# le compte de test est supprimé à nouveau, pour que l'onglet 6 "Accès & rôles" ne se remplisse pas de smoke-...@example.com
 code GET $GW/v1/auth/me "$NEW" > /dev/null
 NEWID=$(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("id",""))' 2>/dev/null)
 check "admin deletes the test customer -> 204" "$(code DELETE "$GW/v1/admin/users/$NEWID" "$ADM")" 204
@@ -140,8 +140,8 @@ echo "$RAW" | head -8 >> "$REPORT"
 check "Spark wrote Delta files in raw" "$(grep -q _delta_log <<<"$RAW" && echo true || echo false)" true
 
 log ""; log "### Data quality: bad messages sent to Kafka on purpose (docs/qualite-donnees.md)"
-# 3 messages that break the shipment contract, and one real message delivered twice (Kafka is at least once):
-# raw_to_staging must put the 3 in quarantine with their reasons and drop the copy, without losing a row
+# 3 messages qui cassent le contrat des expéditions, et un vrai message livré deux fois (Kafka est at least once) :
+# raw_to_staging doit mettre les 3 en quarantaine avec leurs raisons et retirer la copie, sans perdre de ligne
 KT="docker compose exec -T kafka /opt/kafka/bin"
 NOW_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 REAL=$($KT/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic shipments --from-beginning --max-messages 1 --timeout-ms 30000 2>/dev/null | head -1)
@@ -171,7 +171,7 @@ check "analytics_reader cannot write to MongoDB" "$(docker compose exec -T mongo
 log ""; log "### Lake staging: raw -> staging + quarantine (make lake-staging)"
 T=$SECONDS; STAGE=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1); JOB_S+=("raw_to_staging $((SECONDS - T))")
 echo "$STAGE" | grep -E "^staged|^skipped|datasets staged|Error|Exception" >> "$REPORT"
-staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed 's/^[^:]*: //'; }  # names hold "/": no sed on $1
+staged() { echo "$STAGE" | grep -oE "^staged $1: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | sed 's/^[^:]*: //'; }  # les noms contiennent "/" : pas de sed sur $1
 check "staging job finished (6 topics + 8 tables + catalog)" "$(echo "$STAGE" | grep -oE '[0-9]+ datasets staged' )" "15 datasets staged"
 check "198 catalog products staged, none quarantined" "$(staged mongo/catalog)" "read 198, valid 198, quarantined 0"
 check "60 orders staged, none quarantined" "$(staged postgres/orders/orders)" "read 60, valid 60, quarantined 0"
@@ -207,8 +207,8 @@ check "quality report: every objective met" "$QUALITY_RC $(echo "$QUALITY" | gre
 check "quality report lists the reasons of the bad shipments" "$(for r in invalid_json unknown_event_type units_below_1 missing_warehouse_id; do grep -q "events/shipments\` | \`$r\`" <<<"$QUALITY" || echo "missing $r"; done; echo done)" done
 
 log ""; log "### Dashboard API on the lake (tabs 1 and 4)"
-# the data step above recreated the service containers (new IPs): Kong must follow them (KONG_DNS_VALID_TTL)
-login() { # email password -> "Authorization: Bearer <token>"; a failed login is printed with its answer
+# l'étape data ci-dessus a recréé les conteneurs des services (nouvelles IP) : Kong doit les suivre (KONG_DNS_VALID_TTL)
+login() { # email mot_de_passe -> "Authorization: Bearer <token>" ; un login raté est affiché avec sa réponse
   local st; st=$(code POST $GW/v1/auth/login -- "{\"email\":\"$1\",\"password\":\"$2\"}")
   if [ "$st" != 200 ]; then
     { echo "login $1 -> $st $(head -c 300 /tmp/smoke_body)"; docker compose ps -a auth-service kong
@@ -216,7 +216,7 @@ login() { # email password -> "Authorization: Bearer <token>"; a failed login is
   fi
   echo "Authorization: Bearer $(python3 -c 'import json;print(json.load(open("/tmp/smoke_body")).get("access_token",""))' 2>/dev/null)"
 }
-# fresh tokens: the Spark jobs above take longer than the 15 minutes a token lives
+# tokens neufs : les jobs Spark ci-dessus durent plus que les 15 minutes de vie d'un token
 A=$(login analyst@market.local "$SEED_ANALYST_PASSWORD"); LOG=$(login logistics@market.local "$SEED_LOGISTICS_PASSWORD"); ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 PG_TODAY=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d market -tA -c \
   "SELECT count(*) FROM orders.orders WHERE status IN ('paid','preparing','delivered') AND (created_at AT TIME ZONE 'Europe/Paris')::date = (now() AT TIME ZONE 'Europe/Paris')::date" | tr -d '\r')
@@ -244,7 +244,7 @@ $STAGE
 $CUR
 $CON" | grep -E '^(extracted|staged|curated|consumption) .* in [0-9.]+s' | sed 's/^/  /' | tee -a "$REPORT"
 check "lake batch chain under 15 minutes" "$([ "$TOTAL_S" -lt 900 ] && echo true || echo "false ($TOTAL_S s)")" true
-latency() { # name header url [graphql body]: 20 calls through Kong, median and p95 of the answer time
+latency() { # nom en-tête url [corps graphql] : 20 appels via Kong, médiane et p95 du temps de réponse
   local name=$1 h=$2 u=$3 body=${4:-} times=()
   for _ in $(seq 20); do
     if [ -n "$body" ]; then times+=("$(curl -s -o /dev/null -w '%{time_total}' -H "$h" -H 'Content-Type: application/json' --data "$body" "$u")")
@@ -265,12 +265,12 @@ SA="docker compose --profile data logs spark-alerts"
 wait_for "spark-alerts started" 420 bash -c "$SA 2>/dev/null | grep -q 'streaming_alerts started'"
 run "spark-alerts" bash -c "$SA 2>&1 | grep -E 'startup|snapshot|started|Error|Exception' | tail -8"
 alerts_of() { code GET "$GW/v1/dashboard/alerts?type=$1&limit=50" "$LOG" > /dev/null; python3 -c 'import json;print(" | ".join(a["message"] for a in json.load(open("/tmp/smoke_body"))))' 2>/dev/null; }
-# one alert per warehouse and per UTC day (alert_id): a run that crosses midnight UTC sees it on both days
+# une alerte par entrepôt et par jour UTC (alert_id) : un lancement qui passe minuit UTC la voit les deux jours
 check "warehouse saturation alert at start (Marseille 93 %)" "$(alerts_of warehouse_saturation | grep -o 'Marseille Vitrolles est plein à 93 %' | sort -u)" "Marseille Vitrolles est plein à 93 %"
 wait_for "KPIs per minute in the lake" 240 bash -c "curl -s -H '$A' $GW/v1/dashboard/realtime?minutes=10 | python3 -c 'import json,sys;sys.exit(0 if any(m[\"events\"] for m in json.load(sys.stdin)) else 1)'"
 check "realtime KPIs per minute -> 200 with events" "$(code GET "$GW/v1/dashboard/realtime?minutes=10" "$A"; python3 -c 'import json;print(any(m["events"] > 0 for m in json.load(open("/tmp/smoke_body"))))' 2>/dev/null)" 200True
 python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print("ingest latency (event to Kafka): avg %.0f ms, max %.0f ms over %d minutes" % (sum(m["avg_ingest_latency_ms"] for m in r)/len(r), max(m["max_ingest_latency_ms"] for m in r), len(r)))' 2>/dev/null | tee -a "$REPORT"
-# live alerts: an SSE client listens while the generator runs a black friday for 90 s
+# alertes en direct : un client SSE écoute pendant que le générateur lance un black friday de 90 s
 curl -sN --max-time 240 -D /tmp/smoke_sse_headers -H "$LOG" "$GW/v1/dashboard/alerts/stream" > /tmp/smoke_sse 2> /tmp/smoke_sse_err &
 SSE_PID=$!
 docker compose --profile data run -d --rm --no-deps --name market-black-friday -e MODE=black_friday generator > /dev/null
@@ -282,7 +282,7 @@ check "abandoned carts of identified customers are detected" "$(alerts_of abando
 kill $SSE_PID 2>/dev/null; wait $SSE_PID 2>/dev/null
 check "SSE stream pushed live alerts through Kong" "$(grep -c '^event: alert' /tmp/smoke_sse | awk '{print ($1 > 0)}')" 1
 head -c 600 /tmp/smoke_sse >> "$REPORT"; echo >> "$REPORT"
-if ! grep -q '^event: alert' /tmp/smoke_sse; then  # tell Kong apart from the API
+if ! grep -q '^event: alert' /tmp/smoke_sse; then  # distinguer Kong de l'API
   { echo "--- SSE headers through Kong"; cat /tmp/smoke_sse_headers /tmp/smoke_sse_err
     echo "--- SSE straight to the dashboard API (5 s)"
     docker compose exec -T -e TOKEN="${LOG#Authorization: Bearer }" dashboard-api python -c 'import os, httpx
@@ -333,13 +333,13 @@ for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"]:
 EOF
 DOWN=$(python3 -c 'import json;print(sum(1 for t in json.load(open("/tmp/smoke_targets"))["data"]["activeTargets"] if t["labels"]["job"]=="services" and t["health"]!="up"))' 2>/dev/null || echo error)
 check "all service targets up" "$DOWN" 0
-# tab 5 reads the same Prometheus through the Dashboard API (admin only)
+# l'onglet 5 lit le même Prometheus via la Dashboard API (admin seulement)
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 check "services health as admin: 7 services (2 orders instances), none down" "$(code GET $GW/v1/dashboard/services-health "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"));print(len(r), sorted({h["status"] != "down" for h in r}))' 2>/dev/null)" "7 [True]"
-# performance KPIs: recording rules of observability/prometheus/kpis.yml, Grafana dashboard, tab 5 route
+# KPI de performance : règles d'enregistrement de observability/prometheus/kpis.yml, tableau Grafana, route de l'onglet 5
 curl -s --max-time 15 http://localhost:9090/api/v1/rules > /tmp/smoke_rules
 check "KPI recording rules loaded and evaluated without error" "$(python3 -c 'import json;g=[g for g in json.load(open("/tmp/smoke_rules"))["data"]["groups"] if g["name"]=="kpis"];r=g[0]["rules"] if g else [];print(len(r) >= 18, all(x["health"]=="ok" for x in r))' 2>/dev/null)" "True True"
-# Kafka lag of the Spark streaming queries: Spark commits no offsets to Kafka, its jobs serve them (stream_metrics.py)
+# lag Kafka des requêtes Spark streaming : Spark ne committe aucun offset dans Kafka, ses jobs les exposent (stream_metrics.py)
 promq() { curl -s -G --max-time 15 --data-urlencode "query=$1" http://localhost:9090/api/v1/query; }
 spark_queries() { promq 'count(count by (query) (query_topic:spark_kafka_lag:sum))' | python3 -c 'import json,sys;r=json.load(sys.stdin)["data"]["result"];print(r[0]["value"][1] if r else 0)' 2>/dev/null; }
 spark_ready() { [ "$(spark_queries)" = 4 ]; }
@@ -353,13 +353,13 @@ lake_tables() { promq 'count(table:lake_files:max)' | python3 -c 'import json,sy
 lake_ready() { [ "$(lake_tables)" = 3 ]; }
 wait_for "Delta file counts in Prometheus" 120 lake_ready || true
 check "Delta files measured for the streaming and batch tables (analyst indicator)" "$(lake_tables)" 3
-# Prometheus has just started: a rate over 1 min needs two scrapes of Kong with traffic in between (each call below is some)
+# Prometheus vient de démarrer : un taux sur 1 min demande deux scrapes de Kong avec du trafic entre les deux (chaque appel ci-dessous en fait partie)
 wait_for "gateway traffic in the KPIs" 90 bash -c "curl -s -H '$ADM' '$GW/v1/dashboard/performance?minutes=5' | python3 -c 'import json,sys;sys.exit(0 if any(i[\"id\"]==\"gateway_rps\" and (i[\"value\"] or 0) > 0 for i in json.load(sys.stdin)[\"indicators\"]) else 1)'"
 check "performance KPIs as admin: 11 indicators, gateway traffic measured" "$(code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null; python3 -c 'import json;r=json.load(open("/tmp/smoke_body"))["indicators"];print(len(r), any(i["id"]=="gateway_rps" and (i["value"] or 0) > 0 for i in r))' 2>/dev/null)" "11 True"
 check "performance KPIs as analyst -> 403" "$(code GET $GW/v1/dashboard/performance "$A")" 403
 
-# ---------------------------------------------------------------- 4. Saga, load, failures
-# After the lake checks on purpose: they count the 60 seed orders.
+# ---------------------------------------------------------------- 4. Saga, charge, pannes
+# Après les contrôles du lake exprès : ils comptent les 60 commandes du seed.
 log ""; log "### Order Saga (reserve stock -> pay -> confirm, or compensate)"
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD"); LOG=$(login logistics@market.local "$SEED_LOGISTICS_PASSWORD")
 CUS=$(login client36@example.com "$SEED_CUSTOMER_PASSWORD"); A=$(login analyst@market.local "$SEED_ANALYST_PASSWORD")
@@ -393,15 +393,15 @@ check "Jaeger has the Saga spans (orders -> stock, payment)" "$(echo "$TR" | pyt
   docker compose --profile obs logs --tail 15 otel-collector 2>&1; docker compose logs --tail 400 orders-service 2>&1 | grep -iE 'otel|opentelemetry|export|grpc' | tail -10; } >> "$REPORT"
 
 log ""; log "### Load test (k6): Saga and databases under load, then integrity checks (ci/load)"
-# latency budgets of the shared runner (orders p95 from 0.3 to 5.2 s between runs, same code): only a hang fails here; `make load` on a
-# machine of its own keeps 1 s / 500 ms. Errors, sold out, quota and the 11 integrity rules stay strict.
+# budgets de latence du runner partagé (p95 des commandes de 0,3 à 5,2 s entre deux lancements, même code) : seul un blocage échoue ici ; `make load` sur une
+# machine dédiée garde 1 s / 500 ms. Les erreurs, la rupture de stock, le quota et les 11 règles d'intégrité restent stricts.
 T=$SECONDS; LOAD=$(ORDERS_P95_MS=10000 READS_P95_MS=5000 bash ci/load/run.sh 2>&1); LOAD_RC=$?
 echo "$LOAD" | grep -vE '^\s*$' | tail -45 | tee -a "$REPORT"
 log "load test took $((SECONDS - T)) s"
 check "k6 thresholds met (p95, errors, sold out, gateway quota)" "$(echo "$LOAD" | grep -oE 'k6 exit code: [0-9]+')" "k6 exit code: 0"
 check "integrity after the load test: 0 violations" "$(echo "$LOAD" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
 check "load test passed" "$LOAD_RC" 0
-# the same load seen live by Prometheus (tab 5 and Grafana): peaks of the last 5 minutes
+# la même charge vue en direct par Prometheus (onglet 5 et Grafana) : pics des 5 dernières minutes
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 code GET "$GW/v1/dashboard/performance?minutes=5" "$ADM" > /dev/null
 python3 - <<'EOF' 2>/dev/null | tee -a "$REPORT"
@@ -412,8 +412,8 @@ for i in json.load(open("/tmp/smoke_body"))["indicators"]:
     print(f'live KPI {i["id"]:<20} peak {peak!s:>10} {i["unit"]:<6} objective {i["objective"]}')
 EOF
 check "Prometheus saw the load: more than 5 orders/s at the peak" "$(python3 -c 'import json;r={i["id"]:i for i in json.load(open("/tmp/smoke_body"))["indicators"]};print(max(v or 0 for v in r["orders_per_s"]["values"]) > 5)' 2>/dev/null)" True
-# the KPI query of spark-alerts runs 1 to 3 min behind on the CI runner (see the order_spike latency above):
-# the alert came 84 s after the load test in a passing run, so 120 s was too tight
+# la requête de KPI de spark-alerts a 1 à 3 min de retard sur le runner CI (voir la latence de order_spike plus haut) :
+# l'alerte est arrivée 84 s après le test de charge dans un lancement réussi, donc 120 s était trop juste
 wait_for "payment_failure alert" 300 bash -c "curl -s -H '$LOG' '$GW/v1/dashboard/alerts?type=payment_failure' | grep -q payment_failure" || {
   code GET "$GW/v1/dashboard/realtime?minutes=15" "$A" > /dev/null
   python3 -c 'import json;[print("minute %s: %d payments, %d failed" % (m["window_start"], m["payments"], m["payments_failed"])) for m in json.load(open("/tmp/smoke_body")) if m["payments"]]' 2>&1 | tee -a "$REPORT"
@@ -436,9 +436,9 @@ check "after the restart the order ends paid, without a client retry" "$(code GE
 check "one payment only" "$($PSQL -c "SELECT count(*) FROM payments.payments WHERE order_id = $O3" | tr -d '\r ')" 1
 
 log ""; log "### Catalog mutations (catalog_manager, GraphQL): create, update, archive, delete"
-# after the lake checks on purpose: they count the 198 mice. Product 18 is in 3 seed orders.
+# après les contrôles du lake exprès : ils comptent les 198 souris. Le produit 18 est dans 3 commandes du seed.
 CAT=$(login catalog@market.local "$SEED_CATALOG_MANAGER_PASSWORD")
-gq() { # header (empty = visitor) query -> answer in /tmp/smoke_body
+gq() { # en-tête (vide = visiteur) requête -> réponse dans /tmp/smoke_body
   local body; body=$(python3 -c 'import json,sys;print(json.dumps({"query": sys.argv[1]}))' "$2")
   if [ -n "$1" ]; then code POST $GW/graphql "$1" -- "$body"; else code POST $GW/graphql -- "$body"; fi > /dev/null
 }
@@ -450,7 +450,7 @@ check "createProduct as catalog_manager -> new id after the 198 mice, active" "$
 check "the new product has an empty stock line in each of the 3 warehouses" "$($PSQL -c "SELECT count(*) || ' ' || sum(quantity) FROM inventory.stock WHERE product_id = ${NP:-0}" | tr -d '\r')" "3 0"
 gq "" "{ product(productId: ${NP:-0}) { name } }"
 check "a visitor sees the new product in the shop" "$(jq_ 'd["data"]["product"]["name"]')" "Souris smoke"
-sleep 6  # the catalog keeps the stock totals 5 s
+sleep 6  # le catalogue garde les totaux de stock 5 s
 gq "" '{ product(productId: 2) { stock } }'
 check "a visitor sees the total stock of a product, from the inventory service" "$(jq_ 'd["data"]["product"]["stock"]')" "$(stock_of 2)"
 gq "$CAT" "mutation { updateProduct(productId: ${NP:-0}, input: {priceCents: 5490}) { priceCents } }"
@@ -475,7 +475,7 @@ check "5 product_updated events in Kafka (create, update, archive, archive, back
 check "no event left waiting in the MongoDB documents" "$($MONGO 'db.catalog.countDocuments({"outbox.0": {$exists: true}})' 2>&1 | tail -1 | tr -d '\r ')" 0
 
 log ""; log "### Service events in the lake: staging checks them against the contracts"
-sleep 15  # kafka_to_raw writes raw every 10 s
+sleep 15  # kafka_to_raw écrit raw toutes les 10 s
 STAGE2=$(docker compose --profile data --profile batch run --rm spark-batch sh /app/spark/submit.sh raw_to_staging 2>&1)
 echo "$STAGE2" | grep -E "^staged events" >> "$REPORT"
 for t in orders payments inventory product_updated; do
@@ -504,8 +504,8 @@ check "broker 1 back in sync" "$(echo "$KFO" | grep -c 'kafka back in sync after
 check "kafka failover test passed" "$KFO_RC" 0
 
 log ""; log "### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
-# orders through Kong for 90 s; one instance is stopped then started, the other killed then started.
-# Wider latency budget than a laptop (shared runner, client retries included); failures and integrity stay strict.
+# commandes via Kong pendant 90 s ; une instance est arrêtée puis redémarrée, l'autre tuée puis redémarrée.
+# Budget de latence plus large que sur un portable (runner partagé, nouvelles tentatives du client comprises) ; échecs et intégrité restent stricts.
 T=$SECONDS; FO=$(ORDERS_P95_MS=6000 bash ci/load/failover.sh 2>&1); FO_RC=$?
 echo "$FO" >> "$REPORT"
 log "failover test took $((SECONDS - T)) s"
@@ -517,7 +517,7 @@ check "both instances healthy again in Kong" "$(echo "$FO" | grep -c 'after: ord
 check "integrity after the failover test: 0 violations" "$(echo "$FO" | grep -oE 'integrity: [0-9]+ violations')" "integrity: 0 violations"
 check "failover test passed" "$FO_RC" 0
 
-# ---------------------------------------------------------------- summary
+# ---------------------------------------------------------------- résumé
 run "containers" $DC ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
 while IFS='|' read -r svc state status; do
   if { [ "$state" != running ] && ! [[ "$state" == exited && "$status" == *"Exited (0)"* ]]; } || [[ "$status" =~ unhealthy|Restarting ]]; then

@@ -1,6 +1,6 @@
--- EXPLAIN before / after an index (volet 1).
--- Run: docker compose exec postgres psql -U $POSTGRES_USER -d market -f /explain/01_orders_by_customer.sql
--- (or paste it in psql). Generate more rows first with scripts/bulk_orders.sql for a visible difference.
+-- EXPLAIN avant / après un index (volet 1).
+-- Lancement : docker compose exec postgres psql -U $POSTGRES_USER -d market -f /explain/01_orders_by_customer.sql
+-- (ou le coller dans psql). Générer d'abord plus de lignes avec scripts/bulk_orders.sql pour une différence visible.
 
 \echo '=== BEFORE: recent orders of one customer (tab Commandes) ==='
 EXPLAIN (ANALYZE, BUFFERS)

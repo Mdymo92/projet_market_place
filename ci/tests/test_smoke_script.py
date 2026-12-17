@@ -1,10 +1,10 @@
-"""Static checks of ci/smoke-test.sh.
+"""Contrôles statiques de ci/smoke-test.sh.
 
-The script runs with `set -o pipefail`. In `producer | grep -q pattern`, grep exits at the first
-match; when the producer has more to write it gets SIGPIPE ("echo: write error: Broken pipe"), the
-pipeline fails and the check reads "missing" although the line is there. Use a here-string
-(`grep -q pattern <<<"$VAR"`) or a grep that reads everything (`grep pattern >/dev/null`).
-Commands inside `bash -c "..."` run in a child shell without pipefail, so they are left alone.
+Le script tourne avec `set -o pipefail`. Dans `producteur | grep -q motif`, grep sort à la première
+correspondance ; si le producteur a encore à écrire, il reçoit SIGPIPE ("echo: write error: Broken pipe"), le
+pipeline échoue et le contrôle affiche "missing" alors que la ligne est là. Utiliser une here-string
+(`grep -q motif <<<"$VAR"`) ou un grep qui lit tout (`grep motif >/dev/null`).
+Les commandes dans `bash -c "..."` tournent dans un shell enfant sans pipefail, elles ne sont donc pas concernées.
 """
 
 import re

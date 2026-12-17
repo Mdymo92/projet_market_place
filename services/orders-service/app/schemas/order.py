@@ -1,4 +1,4 @@
-"""API inputs and outputs, as in contracts/openapi/orders.yaml."""
+"""Entrées et sorties de l'API, comme dans contracts/openapi/orders.yaml."""
 
 from datetime import datetime
 from typing import Literal
@@ -14,7 +14,8 @@ class OrderItemIn(BaseModel):
 
 
 class OrderCreate(BaseModel):
-    customer_id: int | None = None  # required for staff and service accounts; a customer orders for themself
+    # obligatoire pour le personnel et les comptes de service ; un client commande pour lui-même
+    customer_id: int | None = None
     items: list[OrderItemIn] = Field(min_length=1)
 
 

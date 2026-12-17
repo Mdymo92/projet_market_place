@@ -1,9 +1,10 @@
-"""Access to the MongoDB collections catalog and counters only.
+"""Accès aux collections MongoDB catalog et counters seulement.
 
-Events (product_updated) ride inside the product document, in an `outbox` array, written by the SAME
-update as the change. MongoDB runs as a single server here (no replica set, so no multi-document
-transaction), but one update of one document is atomic: the change and its event can never disagree.
-The relay (app/services/event_relay.py) sends the array to Kafka, then pulls the sent events out of it.
+Les événements (product_updated) voyagent dans le document produit, dans un tableau `outbox`, écrit par la MÊME
+mise à jour que le changement. MongoDB tourne ici en serveur unique (pas de replica set, donc pas de transaction
+multi-documents), mais une mise à jour d'un document est atomique : le changement et son événement ne peuvent jamais
+diverger.
+Le relais (app/services/event_relay.py) envoie le tableau dans Kafka, puis en retire les événements envoyés.
 """
 
 from pymongo import ReturnDocument
@@ -11,7 +12,7 @@ from pymongo.database import Database
 
 from app.models.product import ProductDocument
 
-HIDDEN = {"_id": 0, "outbox": 0}  # technical fields, never shown through GraphQL
+HIDDEN = {"_id": 0, "outbox": 0}  # champs techniques, jamais montrés via GraphQL
 
 
 class ProductRepository:
@@ -32,17 +33,19 @@ class ProductRepository:
         return sorted(self.products.distinct("category"))
 
     def next_product_id(self) -> int:
-        """Atomic counter: two catalog managers creating a product at once get different ids."""
+        """Compteur atomique : deux responsables catalogue qui créent un produit en même temps obtiennent des ids
+        différents."""
         doc = self.counters.find_one_and_update(
             {"_id": "product_id"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER
         )
         return doc["seq"]
 
     def insert(self, doc: ProductDocument) -> None:
-        self.products.insert_one(dict(doc))  # a copy: insert_one adds _id to the dict it is given
+        self.products.insert_one(dict(doc))  # une copie : insert_one ajoute _id au dict qu'on lui donne
 
     def update(self, product_id: int, fields: dict, event: dict | None) -> ProductDocument | None:
-        """$set the fields and queue the event, in one atomic update. None if the product is gone."""
+        """$set des champs et mise en file de l'événement, en une seule mise à jour atomique. None si le produit a
+        disparu."""
         change: dict = {"$set": fields} if fields else {}
         if event is not None:
             change["$push"] = {"outbox": event}
@@ -54,12 +57,13 @@ class ProductRepository:
         return self.products.delete_one({"product_id": product_id}).deleted_count == 1
 
     def delete_if_sent(self, product_id: int) -> bool:
-        """Delete only if no event waits in the document: deleting it would lose them (atomic check)."""
+        """Supprimer seulement si aucun événement n'attend dans le document : le supprimer les perdrait (vérification
+        atomique)."""
         return self.products.delete_one({"product_id": product_id, "outbox.0": {"$exists": False}}).deleted_count == 1
 
-    # ------------------------------------------------------------------ outbox (relay only)
+    # ------------------------------------------------------------------ outbox (relais seulement)
     def pending_events(self, limit: int = 100) -> list[dict]:
-        """Products with events not sent yet: [{"product_id": .., "outbox": [event, ...]}]."""
+        """Produits avec des événements pas encore envoyés : [{"product_id": .., "outbox": [événement, ...]}]."""
         return list(
             self.products.find({"outbox.0": {"$exists": True}}, {"_id": 0, "product_id": 1, "outbox": 1})
             .sort("product_id", 1)
@@ -76,6 +80,7 @@ class ProductRepository:
         return next(iter(rows), {"n": 0})["n"]
 
     def mark_sent(self, product_id: int, event_ids: list[str]) -> None:
-        """Pull the sent events; drop the empty array so the lake snapshot keeps the usual fields."""
+        """Retire les événements envoyés ; supprime le tableau vide pour que le snapshot du lake garde les champs
+        habituels."""
         self.products.update_one({"product_id": product_id}, {"$pull": {"outbox": {"event_id": {"$in": event_ids}}}})
         self.products.update_one({"product_id": product_id, "outbox": {"$size": 0}}, {"$unset": {"outbox": ""}})

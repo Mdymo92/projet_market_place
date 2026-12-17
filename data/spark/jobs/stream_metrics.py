@@ -1,15 +1,17 @@
-"""Kafka offsets processed by a streaming job, served to Prometheus, so that the lag of Spark can be measured.
+"""Offsets Kafka traités par un job de streaming, exposés à Prometheus, pour pouvoir mesurer le lag de Spark.
 
-Spark keeps the offsets it has read in its checkpoint and never commits them to Kafka, so kafka-exporter sees no
-consumer group to measure. After every micro-batch this listener records, per query, topic and partition, the next
-offset the query will read (`endOffset`), and serves it on http://<job>:9108/metrics:
+Spark garde les offsets qu'il a lus dans son checkpoint et ne les committe jamais dans Kafka, donc kafka-exporter ne
+voit aucun
+consumer group à mesurer. Après chaque micro-batch, ce listener enregistre, par requête, topic et partition, le prochain
+offset que la requête lira (`endOffset`), et l'expose sur http://<job>:9108/metrics :
 
     spark_kafka_processed_offset{query="kafka_to_raw",topic="clicks",partition="0"} 12345
 
-Prometheus subtracts it from the end of the partition (kafka_topic_partition_current_offset, kafka-exporter): that is
-the number of messages Kafka holds that the query has not read yet (query_topic:spark_kafka_lag:sum, kpis.yml).
+Prometheus le soustrait de la fin de la partition (kafka_topic_partition_current_offset, kafka-exporter) : c'est
+le nombre de messages que Kafka contient et que la requête n'a pas encore lus (query_topic:spark_kafka_lag:sum,
+kpis.yml).
 
-Usage, in main() before starting the queries: stream_metrics.install(spark)
+Utilisation, dans main() avant de démarrer les requêtes : stream_metrics.install(spark)
 """
 
 import json
@@ -20,10 +22,11 @@ PORT = 9108
 
 
 def processed_offsets(sources) -> dict[tuple[str, int], int]:
-    """(topic, partition) -> next offset to read, from the `sources` of a query progress (Kafka sources only).
+    """(topic, partition) -> prochain offset à lire, à partir des `sources` d'une progression de requête (sources Kafka
+    seulement).
 
-    Each source is a dict or a pyspark SourceProgress; its endOffset is a JSON object {"topic": {"0": 12, ...}},
-    as a string or already parsed. Other sources (rate, files) are skipped.
+    Chaque source est un dict ou un SourceProgress pyspark ; son endOffset est un objet JSON {"topic": {"0": 12, ...}},
+    en chaîne ou déjà parsé. Les autres sources (rate, fichiers) sont ignorées.
     """
     offsets: dict[tuple[str, int], int] = {}
     for source in sources or []:
@@ -38,13 +41,13 @@ def processed_offsets(sources) -> dict[tuple[str, int], int]:
                 continue
         for topic, partitions in (end or {}).items():
             for partition, offset in partitions.items():
-                if int(offset) >= 0:  # -1 / -2: latest / earliest, not a real position
+                if int(offset) >= 0:  # -1 / -2 : dernier / premier, pas une vraie position
                     offsets[(topic, int(partition))] = int(offset)
     return offsets
 
 
 class OffsetStore:
-    """Last processed offsets of every query of this job, shared by the listener and the HTTP thread."""
+    """Derniers offsets traités de chaque requête de ce job, partagés par le listener et le thread HTTP."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -56,7 +59,7 @@ class OffsetStore:
                 self._offsets[(query, topic, partition)] = offset
 
     def render(self) -> str:
-        """Prometheus text format."""
+        """Format texte de Prometheus."""
         lines = [
             "# HELP spark_kafka_processed_offset Next Kafka offset the streaming query will read (its checkpoint).",
             "# TYPE spark_kafka_processed_offset gauge",
@@ -70,7 +73,7 @@ class OffsetStore:
 
 
 def make_listener(store: OffsetStore):
-    """A StreamingQueryListener recording the offsets of every progress (pyspark imported here, not at the top)."""
+    """Un StreamingQueryListener qui enregistre les offsets de chaque progression (pyspark importé ici, pas en haut)."""
     from pyspark.sql.streaming import StreamingQueryListener
 
     class OffsetsListener(StreamingQueryListener):
@@ -91,7 +94,8 @@ def make_listener(store: OffsetStore):
 
 
 def serve(store: OffsetStore, port: int = PORT) -> ThreadingHTTPServer:
-    """Serve GET /metrics in a daemon thread; returns the server (port 0 = any free port, for the tests)."""
+    """Sert GET /metrics dans un thread démon ; renvoie le serveur (port 0 = n'importe quel port libre, pour les
+    tests)."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -105,7 +109,7 @@ def serve(store: OffsetStore, port: int = PORT) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args) -> None:  # one line per scrape every 5 s would drown the job's own logs
+        def log_message(self, *args) -> None:  # une ligne par scrape toutes les 5 s noierait les logs du job
             pass
 
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)

@@ -1,4 +1,4 @@
-"""Business errors. Services raise them; app/exceptions/handlers.py turns them into HTTP answers."""
+"""Erreurs métier. Les services les lèvent ; app/exceptions/handlers.py les transforme en réponses HTTP."""
 
 
 class AppError(Exception):
@@ -31,21 +31,22 @@ class NotImplementedYet(AppError):
 
 
 class DependencyUnavailable(AppError):
-    """Another service is down or the circuit breaker is open: answer fast instead of waiting."""
+    """Un autre service est tombé ou le circuit breaker est ouvert : répondre vite au lieu d'attendre."""
 
     status_code = 503
     code = "dependency_unavailable"
 
 
 class Forbidden(AppError):
-    """Role allowed, but not on this object (a customer reading another customer's order)."""
+    """Rôle autorisé, mais pas sur cet objet (un client qui lit la commande d'un autre client)."""
 
     status_code = 403
     code = "forbidden"
 
 
 class InvalidRequest(AppError):
-    """Body valid for the schema but not for the business rule (e.g. customer_id missing for staff)."""
+    """Corps valide pour le schéma mais pas pour la règle métier (par exemple customer_id manquant pour le
+    personnel)."""
 
     status_code = 422
     code = "invalid_request"

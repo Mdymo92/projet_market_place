@@ -1,10 +1,10 @@
-// Tab 3: the gaming specs of a product, read from its free-form MongoDB attributes (data/sources, one document
-// per mouse). Every field is optional: a product created by hand may have none of them.
+// Onglet 3 : les specs gaming d'un produit, lues dans ses attributs MongoDB libres (data/sources, un document
+// par souris). Chaque champ est optionnel : un produit créé à la main peut n'en avoir aucun.
 import type { Product } from './types'
 
 export type StockLevel = 'out' | 'low' | 'ok' | 'unknown'
 
-/** Stock badge of a card: unknown when the Stock API did not answer (stock null). */
+/** Badge de stock d'une carte : inconnu quand l'API Stock n'a pas répondu (stock null). */
 export function stockLevel(stock: number | null | undefined, low = 10): StockLevel {
   if (stock == null) return 'unknown'
   if (stock <= 0) return 'out'
@@ -59,24 +59,24 @@ export function specsOf(product: Pick<Product, 'attributes' | 'category' | 'tags
     grips: Array.isArray(a.prise_en_main) ? a.prise_en_main.filter((g): g is string => typeof g === 'string') : [],
     switches: text(a.switchs),
     dimensions: dims,
-    // only web links: the attribute is free text typed by a catalog manager
+    // seulement des liens web : l'attribut est du texte libre saisi par un responsable catalogue
     url: url && /^https?:\/\//.test(url) ? url : null,
   }
 }
 
-/** Under 60 g counts as an ultralight mouse for FPS players. */
+/** Sous 60 g, c'est une souris ultralégère pour les joueurs de FPS. */
 export function isUltralight(specs: Specs): boolean {
   return specs.weightG != null && specs.weightG < 60
 }
 
-/** Where a value sits on a gauge, 0..1 (clamped). Lighter is better for the weight: pass invert. */
+/** Où une valeur se place sur une jauge, 0..1 (borné). Plus léger est mieux pour le poids : passer invert. */
 export function gauge(value: number | null, min: number, max: number, invert = false): number | null {
   if (value == null || max <= min) return null
   const ratio = Math.min(1, Math.max(0, (value - min) / (max - min)))
   return invert ? 1 - ratio : ratio
 }
 
-/** A stable color hue per brand (or name), so the mice of one brand share their glow. */
+/** Une teinte stable par marque (ou nom), pour que les souris d'une même marque partagent leur halo. */
 export function hueOf(key: string): number {
   let hash = 0
   for (const char of key.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0

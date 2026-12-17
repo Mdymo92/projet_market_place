@@ -1,4 +1,4 @@
-"""Access to the payments schema only (role payments_svc)."""
+"""Accès au schéma payments seulement (rôle payments_svc)."""
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -19,14 +19,14 @@ class PaymentRepository:
         return list(self.session.scalars(select(Payment).where(Payment.order_id == order_id).order_by(Payment.id)))
 
     def add(self, payment: Payment, event_for) -> Payment | None:
-        """Store the payment and its event (topic payments, key order_id) in one transaction.
+        """Enregistre le paiement et son événement (topic payments, clé order_id) en une transaction.
 
-        Returns None if the same Idempotency-Key was stored in the meantime by a concurrent request
-        (UNIQUE constraint): the caller then reads that payment instead.
+        Renvoie None si la même Idempotency-Key a été enregistrée entre-temps par une requête concurrente
+        (contrainte UNIQUE) : l'appelant lit alors ce paiement à la place.
         """
         self.session.add(payment)
         try:
-            self.session.flush()  # gives payment.id, used in the event
+            self.session.flush()  # donne payment.id, utilisé dans l'événement
             add_event(self.session, "payments", payment.order_id, event_for(payment))
             self.session.commit()
         except IntegrityError:

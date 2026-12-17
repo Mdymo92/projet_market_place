@@ -1,5 +1,5 @@
-// Tab 4, Logistique: live fill rate of each warehouse (Stock API through the Dashboard API),
-// units shipped today (lake), low stock with a chosen threshold, and the live logistics alerts.
+// Onglet 4, Logistique : taux de remplissage en direct de chaque entrepôt (API Stock via la Dashboard API),
+// unités expédiées aujourd'hui (lake), stock bas avec un seuil choisi, et les alertes logistiques en direct.
 import { useState } from 'react'
 import { AlertList, StreamBadge } from '../components/AlertList'
 import { Kpi } from '../components/Kpi'

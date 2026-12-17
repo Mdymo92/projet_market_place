@@ -20,7 +20,7 @@ node_modules/
 dist/
 .vite/
 
-# Spark / local data
+# Spark / données locales
 spark-warehouse/
 metastore_db/
 derby.log
@@ -33,9 +33,9 @@ backups/*.archive
 .vscode/
 .DS_Store
 
-# local test report
+# rapport de test local
 smoke-report.txt
 ci/load/results/
 
-# Raw downloads of scripts/fetch_mouse_photos.py (the chosen photos go to ui/public/mice/)
+# Téléchargements bruts de scripts/fetch_mouse_photos.py (les photos retenues vont dans ui/public/mice/)
 ui/mouse-photos-raw*

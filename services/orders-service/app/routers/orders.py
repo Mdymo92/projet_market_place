@@ -1,4 +1,4 @@
-"""REST endpoints /v1/orders (contract: contracts/openapi/orders.yaml)."""
+"""Routes REST /v1/orders (contrat : contracts/openapi/orders.yaml)."""
 
 from datetime import datetime
 
@@ -50,5 +50,5 @@ async def create_order(
 ):
     order, created = await service.place_order(principal, body, idempotency_key)
     if not created:
-        response.status_code = 200  # same key again: the existing order, nothing created
+        response.status_code = 200  # même clé à nouveau : la commande existante, rien de créé
     return order

@@ -1,4 +1,4 @@
-"""Product names and status from the catalog service (GraphQL), to label the lake's product ids."""
+"""Noms et statut des produits depuis le service catalogue (GraphQL), pour nommer les ids produits du lake."""
 
 import time
 
@@ -9,7 +9,8 @@ QUERY = "query($offset: Int) { products(limit: 100, offset: $offset) { total ite
 
 
 class CatalogClient:
-    """Names change rarely: one load of the whole catalog (2 pages of 100) every `cache_s` seconds."""
+    """Les noms changent rarement : un chargement de tout le catalogue (2 pages de 100) toutes les `cache_s`
+    secondes."""
 
     def __init__(self, http: ResilientClient | None = None, cache_s: float = 300.0):
         s = get_settings()
@@ -38,7 +39,7 @@ class CatalogClient:
         return names
 
     async def archived(self, token: str) -> set[int]:
-        """Products archived in the catalog (the lake may be a batch behind). A customer's token only sees
-        active products: then an archived one is simply missing from names()."""
+        """Produits archivés dans le catalogue (le lake peut avoir un batch de retard). Le token d'un client ne voit
+        que les produits actifs : un produit archivé manque alors simplement dans names()."""
         await self.names(token)
         return self._archived

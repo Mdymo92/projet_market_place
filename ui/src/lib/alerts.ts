@@ -1,8 +1,8 @@
 import type { Alert, AlertType } from './types'
 
 /**
- * Add alerts to a list: an alert_id already there is dropped (the history and the live stream overlap,
- * and Kafka can deliver one twice on replay), the result is newest first and capped at `max`.
+ * Ajoute des alertes à une liste : un alert_id déjà présent est écarté (l'historique et le flux en direct se chevauchent,
+ * et Kafka peut en livrer une deux fois lors d'un rejeu), le résultat est trié du plus récent au plus ancien et limité à `max`.
  */
 export function mergeAlerts(current: Alert[], incoming: Alert[], max = 50): Alert[] {
   const seen = new Set(current.map((alert) => alert.alert_id))
@@ -15,7 +15,7 @@ export function mergeAlerts(current: Alert[], incoming: Alert[], max = 50): Aler
   return [...added, ...current].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, max)
 }
 
-/** Parse the `data:` of an `event: alert`; null if it is not an alert of the wanted types. */
+/** Parse le `data:` d'un `event: alert` ; null si ce n'est pas une alerte des types voulus. */
 export function parseAlert(data: string, types?: readonly AlertType[]): Alert | null {
   try {
     const alert = JSON.parse(data) as Alert
@@ -29,20 +29,20 @@ export function parseAlert(data: string, types?: readonly AlertType[]): Alert | 
 
 const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warning: 1, info: 2 }
 
-/** For display: critical first, then warning, then info; newest first inside each level. */
+/** Pour l'affichage : critical d'abord, puis warning, puis info ; les plus récentes d'abord dans chaque niveau. */
 export function bySeverity(alerts: readonly Alert[]): Alert[] {
   return [...alerts].sort(
     (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || Date.parse(b.at) - Date.parse(a.at),
   )
 }
 
-/** Alerts that are counted instead of listed (one line for many): how many arrived live, and the newest. */
+/** Alertes comptées au lieu d'être listées (une ligne pour beaucoup) : combien sont arrivées en direct, et la plus récente. */
 export interface AlertCount {
   live: number
   last?: Alert
 }
 
-/** Count one alert: `live` only grows for alerts received on the stream, `last` keeps the newest. */
+/** Compte une alerte : `live` ne grandit que pour les alertes reçues sur le flux, `last` garde la plus récente. */
 export function countAlert(current: AlertCount | undefined, alert: Alert, live: boolean): AlertCount {
   const count = current ?? { live: 0 }
   const newer = !count.last || Date.parse(alert.at) >= Date.parse(count.last.at)
@@ -58,17 +58,17 @@ export const ALERT_LABELS: Record<AlertType, string> = {
   warehouse_saturation: 'Entrepôt saturé',
 }
 
-/** Next wait before reconnecting the stream: doubles from `base`, at most 30 s. */
+/** Prochaine attente avant de reconnecter le flux : double à partir de `base`, 30 s au plus. */
 export function backoff(attempt: number, base = 1000): number {
   return Math.min(30_000, base * 2 ** attempt)
 }
 
-/** For display: newest first (the logistics tab reads its alerts as a log). */
+/** Pour l'affichage : les plus récentes d'abord (l'onglet logistique lit ses alertes comme un journal). */
 export function byDate(alerts: readonly Alert[]): Alert[] {
   return [...alerts].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
 
-/** Names the alert text can use: products from the catalog, warehouses from the Stock API. */
+/** Noms que le texte d'une alerte peut utiliser : produits du catalogue, entrepôts de l'API Stock. */
 export interface AlertNames {
   product?: (id: number) => string | undefined
   warehouse?: (id: number) => string | undefined
@@ -81,7 +81,7 @@ function num(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
-// alerts written before the messages were in French (they stay in the lake): same facts, French words
+// alertes écrites avant que les messages soient en français (elles restent dans le lake) : mêmes faits, mots français
 const LEGACY: [RegExp, (...m: string[]) => string][] = [
   [/^(.+) is (\d+) % full$/, (name, p) => `${name} est plein à ${p} %`],
   [/^Customer (\d+) left (\d+) product\(s\) in the cart$/, (c, n) => `Le client ${c} a laissé ${n} produit(s) dans son panier`],
@@ -91,9 +91,9 @@ const LEGACY: [RegExp, (...m: string[]) => string][] = [
 ]
 
 /**
- * The text of an alert in French, with the product and warehouse names when they are known.
- * Stock and warehouse alerts are rebuilt from their context (ids, quantities); the others keep the
- * message of spark-alerts, translated if it is an old English one.
+ * Le texte d'une alerte en français, avec les noms du produit et de l'entrepôt quand ils sont connus.
+ * Les alertes de stock et d'entrepôt sont reconstruites à partir de leur contexte (ids, quantités) ; les autres gardent le
+ * message de spark-alerts, traduit si c'est un ancien message en anglais.
  */
 export function alertText(alert: Alert, names: AlertNames = {}): string {
   const ctx = alert.context ?? {}

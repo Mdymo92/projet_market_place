@@ -1,4 +1,4 @@
-"""GET /v1/warehouses: fill rate of each warehouse (tab Logistique)."""
+"""GET /v1/warehouses : taux de remplissage de chaque entrepôt (onglet Logistique)."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

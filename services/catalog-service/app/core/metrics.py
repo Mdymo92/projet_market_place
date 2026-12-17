@@ -1,10 +1,11 @@
-"""Prometheus metrics of the catalog team (catalog_manager role in the streaming table of the brief).
+"""Métriques Prometheus de l'équipe catalogue (rôle catalog_manager dans le tableau streaming du sujet).
 
-The brief asks two indicators for this role: the 4xx and 5xx errors of the mutations, and how long a price
-change takes to be taken into account (target < 1 min). GraphQL answers 200 even when a mutation fails, so the
-HTTP metrics cannot see those errors: each mutation counts its own outcome. A change reaches the other teams
-through its product_updated event (Kafka, then the lake): the relay measures the time from the change to the
-event acknowledged by Kafka.
+Le sujet demande deux indicateurs pour ce rôle : les erreurs 4xx et 5xx des mutations, et le temps que met un changement
+de prix à être pris en compte (cible < 1 min). GraphQL répond 200 même quand une mutation échoue, donc les
+métriques HTTP ne voient pas ces erreurs : chaque mutation compte son propre résultat. Un changement atteint les
+autres équipes
+par son événement product_updated (Kafka, puis le lake) : le relais mesure le temps entre le changement et
+l'événement acquitté par Kafka.
 """
 
 from prometheus_client import Counter, Histogram
@@ -14,7 +15,8 @@ MUTATIONS = Counter(
     "Catalog GraphQL mutations by outcome: ok, 4xx (the caller's fault) or 5xx (a service down, a bug)",
     ["mutation", "outcome"],
 )
-CLIENT_ERRORS = {"UNAUTHENTICATED", "FORBIDDEN", "BAD_USER_INPUT", "NOT_FOUND", "CONFLICT"}  # the caller's fault: 4xx
+# la faute de l'appelant : 4xx
+CLIENT_ERRORS = {"UNAUTHENTICATED", "FORBIDDEN", "BAD_USER_INPUT", "NOT_FOUND", "CONFLICT"}
 
 EVENT_DELAY = Histogram(
     "catalog_product_event_delay_seconds",
@@ -24,7 +26,7 @@ EVENT_DELAY = Histogram(
 
 
 def outcome(error: Exception | None) -> str:
-    """ok, 4xx when the caller is at fault (GraphQL code in CLIENT_ERRORS), 5xx otherwise."""
+    """ok, 4xx quand l'appelant est en faute (code GraphQL dans CLIENT_ERRORS), 5xx sinon."""
     if error is None:
         return "ok"
     code = (getattr(error, "extensions", None) or {}).get("code")

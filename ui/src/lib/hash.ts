@@ -1,5 +1,5 @@
-// The page lives in the URL hash (#logistics, #produit-12, #panier). navigate() changes it with pushState, so
-// opening a product or the cart does not scroll the page to the top, and the browser's back button closes it.
+// La page vit dans le hash de l'URL (#logistics, #produit-12, #panier). navigate() le change avec pushState, donc
+// ouvrir un produit ou le panier ne fait pas remonter la page en haut, et le bouton retour du navigateur le ferme.
 import { useSyncExternalStore } from 'react'
 
 const EVENT = 'clic-frag-navigate'

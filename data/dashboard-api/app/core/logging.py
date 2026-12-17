@@ -1,4 +1,4 @@
-"""JSON logs on stdout (readable in docker logs, shipped to Loki through OpenTelemetry)."""
+"""Logs JSON sur stdout (lisibles dans docker logs, envoyés à Loki via OpenTelemetry)."""
 
 import json
 import logging

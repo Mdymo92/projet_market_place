@@ -4,8 +4,8 @@ import type { Role } from './types'
 
 const tabs = (...roles: Role[]) => tabsFor(roles).map((t) => t.number)
 
-// docs/rbac.md: dashboard KPIs (tab 1) for staff, alerts and logistics (tabs 1, 4) for admin, analyst,
-// logistics, services health (tab 5) and users and roles (tab 6) for admin only.
+// docs/rbac.md : KPI du dashboard (onglet 1) pour le personnel, alertes et logistique (onglets 1, 4) pour admin, analyst,
+// logistics, santé des services (onglet 5) et utilisateurs et rôles (onglet 6) pour admin seulement.
 describe('tabsFor', () => {
   it('gives every tab to admin', () => expect(tabs('admin')).toEqual([1, 2, 3, 4, 5, 6]))
   it('analyst', () => expect(tabs('analyst')).toEqual([1, 2, 3, 4]))

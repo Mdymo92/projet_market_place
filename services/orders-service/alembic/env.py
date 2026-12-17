@@ -1,4 +1,4 @@
-"""Alembic runs with this service's own role: it can only create tables in its own schema."""
+"""Alembic tourne avec le rôle propre à ce service : il ne peut créer des tables que dans son propre schéma."""
 
 from alembic import context
 from sqlalchemy import create_engine
@@ -15,7 +15,7 @@ def run_migrations() -> None:
         context.configure(
             connection=connection,
             target_metadata=Base.metadata,
-            version_table_schema=SCHEMA,  # alembic_version lives in our schema, not in public
+            version_table_schema=SCHEMA,  # alembic_version vit dans notre schéma, pas dans public
             include_schemas=True,
         )
         with context.begin_transaction():

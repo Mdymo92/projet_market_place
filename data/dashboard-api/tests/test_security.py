@@ -3,7 +3,7 @@ def test_summary_needs_a_token(client):
 
 
 def test_catalog_manager_sees_kpis_but_not_alerts(client, token, lake):
-    assert client.get("/v1/dashboard/summary", headers=token("catalog_manager")).status_code == 200  # RBAC passed
+    assert client.get("/v1/dashboard/summary", headers=token("catalog_manager")).status_code == 200  # RBAC passé
     assert client.get("/v1/dashboard/alerts", headers=token("catalog_manager")).status_code == 403
 
 

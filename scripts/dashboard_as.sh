@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Demo of the role check: log in, then show the raw response of the Dashboard API through Kong.
-# Usage: scripts/dashboard_as.sh <email> <password variable in .env>
+# Démo du contrôle des rôles : se connecter, puis montrer la réponse brute de la Dashboard API via Kong.
+# Utilisation : scripts/dashboard_as.sh <email> <variable du mot de passe dans .env>
 set -a; . ./.env; set +a
 PASSWORD=${!2}
 

@@ -1,9 +1,9 @@
-// Incremental Server-Sent Events parser (https://html.spec.whatwg.org/multipage/server-sent-events.html).
-// The browser EventSource cannot send an Authorization header, and Kong wants the JWT there,
-// so the alert stream is read with fetch() and its chunks go through this parser.
+// Parseur incrémental de Server-Sent Events (https://html.spec.whatwg.org/multipage/server-sent-events.html).
+// L'EventSource du navigateur ne peut pas envoyer d'en-tête Authorization, et Kong veut le JWT là,
+// donc le flux d'alertes est lu avec fetch() et ses morceaux passent par ce parseur.
 
 export interface SseEvent {
-  event: string // "message" when the server gives no `event:` line
+  event: string // "message" quand le serveur ne donne pas de ligne `event:`
   data: string
   id?: string
 }
@@ -13,14 +13,14 @@ export class SseParser {
   private dataLines: string[] = []
   private eventName = ''
   private lastId: string | undefined
-  /** Milliseconds the server asked to wait before reconnecting (`retry:` line), if any. */
+  /** Millisecondes que le serveur a demandé d'attendre avant de se reconnecter (ligne `retry:`), s'il y en a. */
   retryMs: number | undefined
 
-  /** Feed a chunk of text; returns the events completed by it. */
+  /** Donne un morceau de texte ; renvoie les événements qu'il termine. */
   push(chunk: string): SseEvent[] {
     this.buffer += chunk
     const events: SseEvent[] = []
-    // a line ends with \r\n, \n or \r; keep an unfinished last line (and a lone trailing \r) for the next chunk
+    // une ligne finit par \r\n, \n ou \r ; garder une dernière ligne pas finie (et un \r seul à la fin) pour le morceau suivant
     let match: RegExpExecArray | null
     const lineEnd = /\r\n|\n|\r(?!$)/g
     let start = 0
@@ -36,7 +36,7 @@ export class SseParser {
 
   private line(line: string): SseEvent | null {
     if (line === '') return this.dispatch()
-    if (line.startsWith(':')) return null // comment, e.g. ": keep-alive"
+    if (line.startsWith(':')) return null // commentaire, par exemple ": keep-alive\"
     const colon = line.indexOf(':')
     const field = colon === -1 ? line : line.slice(0, colon)
     let value = colon === -1 ? '' : line.slice(colon + 1)

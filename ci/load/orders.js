@@ -1,23 +1,23 @@
-// Load test of the order Saga and its databases (criterion 4: integrity and performance under load).
+// Test de charge du Saga de commande et de ses bases (critère 4 : intégrité et performance sous charge).
 //
-// Run (stack up, `make seed` done):   make load
+// Lancement (stack démarrée, `make seed` fait) :   make load
 //   = docker compose --profile load run --rm k6 run /scripts/orders.js
-// Then ci/load/integrity.sql checks, in PostgreSQL, that nothing was lost, duplicated or oversold.
+// Ensuite ci/load/integrity.sql vérifie, dans PostgreSQL, que rien n'a été perdu, dupliqué ou survendu.
 //
-// Scenarios:
-//   quota    first, alone: through Kong, 1300 order lists in a few seconds: the gateway must answer 429
-//            above its quota of 600 calls per minute. Kong counts per clock minute (fixed window): a burst
-//            that straddles hh:mm:59 is split in two windows, so 700 calls passed as at most 378 per minute without
-//            a single 429. 1300 = more than twice the quota: one of the two windows always gets over 600.
-//   orders   RATE orders per second (12 = the checkout rate of the black friday demo, 750 per minute)
-//            for DURATION, straight to the orders service (not through Kong: its
-//            quota of 600 calls per minute is a protection we test separately, not the capacity we measure).
-//            Mix: 60 % ordinary carts, 25 % carts above 200 EUR (payment refused -> Saga compensation),
-//            15 % one unit of the HOT product, whose stock is set low before the test: buyers compete for
-//            the last units (SELECT ... FOR UPDATE), the late ones get 409. 5 % of the calls are sent twice
-//            with the same Idempotency-Key and must return the same order (200).
-//   reads    READ_RATE reads per second at the same time: order list (PostgreSQL) and stock of a product.
-// Higher rates find the limit of the platform: RATE=25 make load (see docs/performance.md).
+// Scénarios :
+//   quota    d'abord, seul : via Kong, 1300 listes de commandes en quelques secondes : la passerelle doit répondre 429
+//            au-delà de son quota de 600 appels par minute. Kong compte par minute d'horloge (fenêtre fixe) : une rafale
+//            à cheval sur hh:mm:59 est coupée en deux fenêtres, donc 700 appels passaient à 378 par minute au plus sans
+//            un seul 429. 1300 = plus de deux fois le quota : une des deux fenêtres dépasse toujours 600.
+//   orders   RATE commandes par seconde (12 = le rythme de passage en caisse de la démo black friday, 750 par minute)
+//            pendant DURATION, directement au service commandes (pas via Kong : son
+//            quota de 600 appels par minute est une protection testée à part, pas la capacité qu'on mesure).
+//            Mélange : 60 % de paniers ordinaires, 25 % au-dessus de 200 EUR (paiement refusé -> compensation du Saga),
+//            15 % d'une unité du produit HOT, dont le stock est mis bas avant le test : les acheteurs se disputent
+//            les dernières unités (SELECT ... FOR UPDATE), les retardataires reçoivent 409. 5 % des appels sont envoyés deux fois
+//            avec la même Idempotency-Key et doivent renvoyer la même commande (200).
+//   reads    READ_RATE lectures par seconde en même temps : liste des commandes (PostgreSQL) et stock d'un produit.
+// Des rythmes plus élevés trouvent la limite de la plateforme : RATE=25 make load (voir docs/performance.md).
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
@@ -29,14 +29,14 @@ const RATE = parseInt(__ENV.RATE || '12', 10);
 const READ_RATE = parseInt(__ENV.READ_RATE || '15', 10);
 const DURATION = __ENV.DURATION || '60s';
 const HOT = parseInt(__ENV.HOT_PRODUCT || '42', 10);
-const QUOTA_CALLS = 1300;  // more than twice Kong's 600 per minute: see the quota scenario above
-// latency budgets (p95, ms). Defaults are for a machine of its own (laptop: orders p95 about 130 ms).
-// The smoke test passes wider ones: on the shared GitHub runner Spark, Kafka and the whole stack share
-// 4 cores and the p95 moves from 0.3 to 5.2 s from one run to the next; errors and integrity stay strict.
+const QUOTA_CALLS = 1300;  // plus de deux fois les 600 par minute de Kong : voir le scénario quota plus haut
+// budgets de latence (p95, ms). Les valeurs par défaut sont pour une machine dédiée (portable : p95 des commandes vers 130 ms).
+// Le smoke test en passe de plus larges : sur le runner GitHub partagé, Spark, Kafka et toute la stack se partagent
+// 4 cœurs et le p95 passe de 0,3 à 5,2 s d'un lancement à l'autre ; les erreurs et l'intégrité restent strictes.
 const ORDERS_P95_MS = parseInt(__ENV.ORDERS_P95_MS || '1000', 10);
 const READS_P95_MS = parseInt(__ENV.READS_P95_MS || '500', 10);
 
-// mice between 89.99 and 159.99 EUR: 3 of them cost more than 200 EUR, the payment is refused
+// souris entre 89,99 et 159,99 EUR : 3 d'entre elles coûtent plus de 200 EUR, le paiement est refusé
 const EXPENSIVE = [11, 63, 147, 172];
 
 http.setResponseCallback(http.expectedStatuses(200, 201, 409, 429));
@@ -48,11 +48,11 @@ const outOfStock = new Counter('orders_out_of_stock');
 const replays = new Counter('orders_replayed');
 const unexpected = new Counter('unexpected_responses');
 const quota429 = new Counter('gateway_429');
-const quotaLeft = new Trend('gateway_quota_remaining');  // X-RateLimit-Remaining-Minute sent by Kong
+const quotaLeft = new Trend('gateway_quota_remaining');  // X-RateLimit-Remaining-Minute envoyé par Kong
 
 export const options = {
   scenarios: {
-    // first, alone: under load the calls would be too slow to reach 600 in a minute
+    // d'abord, seul : sous charge, les appels seraient trop lents pour atteindre 600 en une minute
     quota: { executor: 'shared-iterations', exec: 'quota', vus: 50, iterations: QUOTA_CALLS, maxDuration: '25s' },
     orders: {
       executor: 'constant-arrival-rate', exec: 'order', rate: RATE, timeUnit: '1s', duration: DURATION,
@@ -64,13 +64,13 @@ export const options = {
     },
   },
   thresholds: {
-    'unexpected_responses': ['count==0'],          // only 200, 201 or 409 (out of stock) from the Saga
+    'unexpected_responses': ['count==0'],          // seulement 200, 201 ou 409 (rupture de stock) venant du Saga
     'http_req_failed{scenario:orders}': ['rate<0.01'],
     'http_req_failed{scenario:reads}': ['rate<0.01'],
     'http_req_duration{scenario:orders}': [`p(95)<${ORDERS_P95_MS}`],
     'http_req_duration{scenario:reads}': [`p(95)<${READS_P95_MS}`],
-    'orders_out_of_stock': ['count>0'],           // the hot product did sell out
-    'gateway_429': ['count>0'],                   // Kong quota enforced
+    'orders_out_of_stock': ['count>0'],           // le produit disputé a bien été épuisé
+    'gateway_429': ['count>0'],                   // quota Kong appliqué
   },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
@@ -115,7 +115,7 @@ export function order(data) {
     console.error(`POST /v1/orders -> ${res.status} ${res.body}`);
   }
 
-  if (res.status === 201 && Math.random() < 0.05) {  // the client did not get the answer and retries
+  if (res.status === 201 && Math.random() < 0.05) {  // le client n'a pas reçu la réponse et réessaie
     const again = http.post(`${ORDERS}/v1/orders`, body, headers(data.token, key));
     replays.add(1);
     if (!check(again, { 'same key -> same order (200)': (a) => a.status === 200 && a.json('id') === res.json('id') })) {

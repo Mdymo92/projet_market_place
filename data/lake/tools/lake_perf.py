@@ -1,14 +1,14 @@
-"""Print the transfer indicators of the lake (docs/performance.md), from what the jobs measured themselves.
+"""Affiche les indicateurs de transfert du lake (docs/performance.md), à partir de ce que les jobs ont mesuré eux-mêmes.
 
-- batch: rows, seconds and rows per second of each extraction (raw/postgres/_runs, raw/mongo/_runs) and of each
-  staging dataset (staging/_runs), last run and median over the last 10 runs
-- real time: event to Kafka latency (consumption/realtime_kpis) and event to alert latency per type
-  (consumption/alerts), over the last 24 hours
-- freshness: how old the newest row of each consumption table is
+- batch : lignes, secondes et lignes par seconde de chaque extraction (raw/postgres/_runs, raw/mongo/_runs) et de chaque
+  jeu de données staging (staging/_runs), dernier lancement et médiane des 10 derniers lancements
+- temps réel : latence de l'événement à Kafka (consumption/realtime_kpis) et de l'événement à l'alerte par type
+  (consumption/alerts), sur les dernières 24 heures
+- fraîcheur : âge de la ligne la plus récente de chaque table consumption
 
-Runs in the dashboard-api container, which has deltalake and the MinIO keys:
+Tourne dans le conteneur dashboard-api, qui a deltalake et les clés MinIO :
   docker compose exec -T dashboard-api python - < data/lake/tools/lake_perf.py
-PowerShell:
+PowerShell :
   Get-Content data/lake/tools/lake_perf.py | docker compose exec -T dashboard-api python -
 """
 
@@ -33,7 +33,7 @@ LAST_RUNS = 10
 def rows(path: str) -> list[dict]:
     try:
         return DeltaTable(f"s3://{path}", storage_options=OPTIONS).to_pyarrow_table().to_pylist()
-    except Exception:  # not written yet
+    except Exception:  # pas encore écrite
         return []
 
 
@@ -72,7 +72,7 @@ runs_table(
 )
 runs_table("raw -> staging (staging/_runs)", rows("staging/_runs"), "run_at", lambda r: r["dataset"], "rows_read")
 
-now = datetime.now(UTC).replace(tzinfo=None)  # the lake stores UTC timestamps without zone
+now = datetime.now(UTC).replace(tzinfo=None)  # le lake stocke des timestamps UTC sans fuseau
 since = now - timedelta(hours=24)
 print("\nReal time, last 24 hours")
 minutes = [m for m in rows("consumption/realtime_kpis") if m["window_start"] >= since]

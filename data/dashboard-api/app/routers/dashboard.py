@@ -1,4 +1,4 @@
-"""/v1/dashboard endpoints (contract: contracts/openapi/dashboard.yaml)."""
+"""Routes /v1/dashboard (contrat : contracts/openapi/dashboard.yaml)."""
 
 from datetime import date
 from functools import lru_cache
@@ -31,7 +31,7 @@ router = APIRouter(prefix="/v1/dashboard", tags=["dashboard"])
 
 @lru_cache
 def _shared() -> tuple:
-    # one of each for the whole process: their caches and circuit breakers last between requests
+    # un seul de chaque pour tout le processus : leurs caches et circuit breakers durent d'une requête à l'autre
     return LakeRepository(), StockClient(), CatalogClient(), PrometheusClient()
 
 
@@ -88,7 +88,7 @@ async def top_products(
 async def similar_products(
     product_id: int = Path(ge=1),
     limit: int = Query(4, ge=1, le=6),
-    principal: Principal = Depends(require("catalog:read")),  # the shop (customers) shows them too
+    principal: Principal = Depends(require("catalog:read")),  # la boutique (clients) les montre aussi
     service: DashboardService = Depends(get_dashboard_service),
 ):
     return await service.similar_products(principal.token, product_id, limit)
