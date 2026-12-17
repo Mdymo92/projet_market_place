@@ -1,24 +1,27 @@
-"""Data quality report of the lake (docs/qualite-donnees.md), in Markdown, from what the staging job recorded.
+"""Rapport qualité des données du lake (docs/qualite-donnees.md), en Markdown, à partir de ce que le job staging a
+enregistré.
 
-- objectives: no row lost (read = valid + quarantined + duplicates), every source staged, rejection rate per
-  table under 5 %, last staging run under 24 h old, no email or name in staging or quarantine
-- last run of raw_to_staging: rows read, valid, written, quarantined and duplicates of each table (staging/_runs)
-- reasons for rejection: rows per failed check in each quarantine table, with an example
-- trend over the last 10 runs
+- objectifs : aucune ligne perdue (lues = valides + en quarantaine + doublons), chaque source passée en staging,
+  taux de rejet par
+  table sous 5 %, dernier lancement de staging de moins de 24 h, ni email ni nom dans staging ou quarantine
+- dernier lancement de raw_to_staging : lignes lues, valides, écrites, en quarantaine et doublons de chaque table
+  (staging/_runs)
+- raisons de rejet : lignes par contrôle échoué dans chaque table de quarantaine, avec un exemple
+- tendance sur les 10 derniers lancements
 
-Runs in the dashboard-api container, which has deltalake and the MinIO keys:
+Tourne dans le conteneur dashboard-api, qui a deltalake et les clés MinIO :
   docker compose exec -T dashboard-api python - < data/lake/tools/lake_quality.py > rapport-qualite.md
-PowerShell:
+PowerShell :
   Get-Content data/lake/tools/lake_quality.py | docker compose exec -T dashboard-api python - |
     Out-File -Encoding utf8 rapport-qualite.md
-With --check (smoke test) it exits 1 when an objective is missed.
+Avec --check (smoke test), sort en 1 quand un objectif est manqué.
 """
 
 import sys
 from collections import Counter
 from datetime import UTC, datetime
 
-# the datasets raw_to_staging.py writes (ci/tests/test_lake_quality.py checks this list against the job)
+# les jeux de données écrits par raw_to_staging.py (ci/tests/test_lake_quality.py compare cette liste au job)
 TOPICS = ["clicks", "orders", "payments", "inventory", "shipments", "product_updated"]
 TABLES = [
     "orders/customers",
@@ -31,25 +34,26 @@ TABLES = [
     "payments/payments",
 ]
 DATASETS = [f"events/{t}" for t in TOPICS] + [f"postgres/{t}" for t in TABLES] + ["mongo/catalog"]
-MAX_REJECT_RATE = 0.05  # above this, a source is broken (contract changed, bug), not an isolated bad row
-MAX_AGE_HOURS = 24  # the batch chain runs once a day
+MAX_REJECT_RATE = 0.05  # au-delà, une source est cassée (contrat changé, bug), ce n'est plus une mauvaise ligne isolée
+MAX_AGE_HOURS = 24  # la chaîne batch tourne une fois par jour
 LAST_RUNS = 10
-# personal data stays in raw: these tables must hold email_hash, never the email or the name
+# les données personnelles restent dans raw : ces tables doivent contenir email_hash, jamais l'email ni le nom
 PII_TABLES = ["staging/postgres/orders/customers", "quarantine/postgres/orders/customers"]
 PII_FORBIDDEN = {"email", "name"}
 EXAMPLE_CHARS = 90
 
 
-# ---------------------------------------------------------------- pure functions (tested in ci/tests)
+# ---------------------------------------------------------------- fonctions pures (testées dans ci/tests)
 
 
 def naive_utc(t: datetime) -> datetime:
-    """deltalake gives Delta `timestamp` columns with their UTC zone: drop it to compare with naive UTC times."""
+    """deltalake donne les colonnes Delta `timestamp` avec leur fuseau UTC : le retirer pour comparer avec des heures
+    UTC naïves."""
     return t.astimezone(UTC).replace(tzinfo=None) if t.tzinfo else t
 
 
 def latest_run(runs: list[dict]) -> list[dict]:
-    """Rows of the newest run of staging/_runs, in the order of DATASETS."""
+    """Lignes du lancement le plus récent de staging/_runs, dans l'ordre de DATASETS."""
     if not runs:
         return []
     newest = max(runs, key=lambda r: r["run_at"])["run_id"]
@@ -63,12 +67,12 @@ def reject_rate(read: int, quarantined: int) -> float:
 
 
 def balanced(r: dict) -> bool:
-    """No row lost: every row read is valid, in quarantine or a dropped duplicate."""
+    """Aucune ligne perdue : chaque ligne lue est valide, en quarantaine ou un doublon écarté."""
     return r["rows_read"] == r["rows_valid"] + r["rows_quarantined"] + (r["duplicates_dropped"] or 0)
 
 
 def example(row: dict) -> str:
-    """What a person needs to find the row again: the Kafka message, the Mongo document, or the keys."""
+    """Ce qu'il faut à une personne pour retrouver la ligne : le message Kafka, le document Mongo, ou les clés."""
     if row.get("value") is not None:
         text = row["value"]
     elif row.get("document") is not None:
@@ -82,25 +86,29 @@ def example(row: dict) -> str:
 
 
 def reasons_of(dataset: str, rows: list[dict]) -> list[tuple[str, int, str]]:
-    """(failed check, rows, example) per reason, most frequent first. Event quarantines keep every rejected
-    message once (MERGE on its Kafka position); snapshot quarantines keep one copy a day: only the newest counts."""
+    """(contrôle échoué, lignes, exemple) par raison, les plus fréquentes d'abord. Les quarantaines d'événements
+    gardent chaque message
+    rejeté une fois (MERGE sur sa position Kafka) ; les quarantaines de snapshots gardent une copie par jour : seule
+    la plus récente compte."""
     if rows and not dataset.startswith("events/") and "snapshot_date" in rows[0]:
         newest = max(r["snapshot_date"] for r in rows)
         rows = [r for r in rows if r["snapshot_date"] == newest]
     counts: Counter = Counter()
-    examples: dict[str, tuple[int, str]] = {}  # reason -> (failed checks of the example, example)
+    examples: dict[str, tuple[int, str]] = {}  # raison -> (contrôles échoués de l'exemple, exemple)
     for r in rows:
         reasons = r.get("reasons") or []
         for reason in reasons:
             counts[reason] += 1
-            # the clearest example fails this check and as few others as possible (a cut JSON fails them all)
+            # l'exemple le plus clair échoue à ce contrôle et au moins d'autres possible (un JSON tronqué les échoue
+            # tous)
             if reason not in examples or len(reasons) < examples[reason][0]:
                 examples[reason] = (len(reasons), example(r))
     return [(reason, n, examples[reason][1]) for reason, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
 def objectives(last: list[dict], now: datetime, pii_columns: dict[str, list[str] | None]) -> list[tuple]:
-    """(number, objective, met, detail). `now` and the run times are naive UTC, as stored in the lake."""
+    """(numéro, objectif, atteint, détail). `now` et les heures de lancement sont en UTC naïf, comme stockées dans le
+    lake."""
     result = []
     lost = [r["dataset"] for r in last if not balanced(r)]
     result.append(
@@ -143,7 +151,7 @@ def objectives(last: list[dict], now: datetime, pii_columns: dict[str, list[str]
     leaks = []
     for table, cols in pii_columns.items():
         if cols is None:
-            continue  # table not written yet (an empty quarantine is never created)
+            continue  # table pas encore écrite (une quarantaine vide n'est jamais créée)
         leaks += [f"{table}.{c}" for c in sorted(PII_FORBIDDEN & set(cols))]
         if table.startswith("staging/") and "email_hash" not in cols:
             leaks.append(f"{table} sans email_hash")
@@ -169,7 +177,7 @@ def num(n: int | None) -> str:
 
 
 def render(runs: list[dict], quarantine: dict[str, list], pii_columns: dict, now: datetime, tz) -> tuple[str, bool]:
-    """The whole report in Markdown, and whether every objective is met."""
+    """Tout le rapport en Markdown, et si chaque objectif est atteint."""
 
     def local(t: datetime) -> str:
         return t.replace(tzinfo=UTC).astimezone(tz).strftime("%d/%m/%Y %H:%M")
@@ -264,7 +272,7 @@ def render(runs: list[dict], quarantine: dict[str, list], pii_columns: dict, now
     return "\n".join(out), met == len(goals)
 
 
-# ---------------------------------------------------------------- IO (Delta on MinIO)
+# ---------------------------------------------------------------- E/S (Delta sur MinIO)
 
 
 def main(argv: list[str]) -> int:
@@ -286,7 +294,7 @@ def main(argv: list[str]) -> int:
     def table(path: str):
         try:
             return DeltaTable(f"s3://{path}", storage_options=options)
-        except Exception:  # not written yet
+        except Exception:  # pas encore écrite
             return None
 
     def rows(path: str) -> list[dict]:
@@ -300,7 +308,7 @@ def main(argv: list[str]) -> int:
     runs = rows("staging/_runs")
     quarantine = {d: rows(f"quarantine/{d}") for d in DATASETS}
     pii = {p: columns(p) for p in PII_TABLES}
-    now = datetime.now(UTC).replace(tzinfo=None)  # the lake stores UTC timestamps without zone
+    now = datetime.now(UTC).replace(tzinfo=None)  # le lake stocke des timestamps UTC sans fuseau
     report, ok = render(runs, quarantine, pii, now, ZoneInfo(s.lake_tz))
     print(report)
     return 0 if ok or "--check" not in argv else 1

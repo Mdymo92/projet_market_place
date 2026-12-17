@@ -1,14 +1,18 @@
-"""Reads the Delta tables of the lake consumption zone (owner: Ilyes), without Spark (deltalake / delta-rs).
+"""Lit les tables Delta de la zone consumption du lake (responsable : Ilyes), sans Spark (deltalake / delta-rs).
 
-The tables are written by data/spark/jobs/curated_to_consumption.py (`make lake`), partitioned by `day`.
-A table that does not exist yet (lake never run) reads as empty: the dashboard shows zeros, not an error.
-Each table is opened at most every `cache_s` seconds: the lake is a batch, a fresher read would change nothing.
-The two tables the streaming job writes (alerts, realtime_kpis) are re-read every 5 s.
+Les tables sont écrites par data/spark/jobs/curated_to_consumption.py (`make lake`), partitionnées par `day`.
+Une table qui n'existe pas encore (lake jamais lancé) se lit vide : le dashboard montre des zéros, pas une erreur.
+Chaque table est ouverte au plus toutes les `cache_s` secondes : le lake est un batch, une lecture plus fraîche ne
+changerait rien.
+Les deux tables écrites par le job de streaming (alerts, realtime_kpis) sont relues toutes les 5 s.
 
-A table is read by one request at a time (a lock per table): a page opens with ~10 calls at once, and each reading
-the whole table on its own made the service go over its memory limit (256 MB) and get killed. The alerts table
-grows all day (one abandoned cart alert per session) and stays in Arrow, its compact columnar form: only the
-alerts asked for become Python objects.
+Une table est lue par une seule requête à la fois (un verrou par table) : une page s'ouvre avec ~10 appels en même
+temps, et chacun
+lisant toute la table de son côté faisait dépasser au service sa limite mémoire (256 Mo) et il était tué. La table
+des alertes
+grossit toute la journée (une alerte de panier abandonné par session) et reste en Arrow, sa forme en colonnes
+compacte : seules les
+alertes demandées deviennent des objets Python.
 """
 
 import json
@@ -34,7 +38,7 @@ class LakeRepository:
                 "AWS_ACCESS_KEY_ID": s.s3_access_key,
                 "AWS_SECRET_ACCESS_KEY": s.s3_secret_key,
                 "AWS_REGION": "us-east-1",
-                "AWS_ALLOW_HTTP": "true",  # MinIO inside the Docker network
+                "AWS_ALLOW_HTTP": "true",  # MinIO dans le réseau Docker
             }
         )
         self.cache_s = cache_s
@@ -42,12 +46,12 @@ class LakeRepository:
         self._locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 
     def _arrow(self, table: str):
-        """The whole table as a pyarrow Table (empty when the table does not exist yet), cached."""
+        """Toute la table en Table pyarrow (vide quand la table n'existe pas encore), en cache."""
         cached = self._cache.get(table)
         ttl = min(self.cache_s, 5.0) if table in self.STREAMED else self.cache_s
         if cached and time.monotonic() - cached[0] < ttl:
             return cached[1]
-        with self._locks[table]:  # the other requests wait for this read instead of each doing their own
+        with self._locks[table]:  # les autres requêtes attendent cette lecture au lieu de faire chacune la leur
             cached = self._cache.get(table)
             if cached and time.monotonic() - cached[0] < ttl:
                 return cached[1]
@@ -63,9 +67,11 @@ class LakeRepository:
             return data
 
     def file_stats(self, table: str) -> tuple[int, int] | None:
-        """(number of data files, total bytes) of the table's current version, None if it does not exist yet.
+        """(nombre de fichiers de données, octets au total) de la version courante de la table, None si elle n'existe
+        pas encore.
 
-        Reads the Delta log only (no data). Cached 60 s: small files pile up over hours, not seconds.
+        Lit seulement le log Delta (pas les données). En cache 60 s : les petits fichiers s'accumulent en heures,
+        pas en secondes.
         """
         key = f"files:{table}"
         cached = self._cache.get(key)
@@ -101,7 +107,8 @@ class LakeRepository:
         return sorted(rows, key=lambda r: r["rank"])
 
     def similar_products(self, product_id: int) -> list[dict]:
-        """The "souris similaires" of one product (consumption/product_similarity, rebuilt each batch), best first."""
+        """Les "souris similaires" d'un produit (consumption/product_similarity, reconstruite à chaque batch), les
+        meilleures d'abord."""
         import pyarrow.compute as pc
 
         data = self._arrow("product_similarity")
@@ -121,7 +128,8 @@ class LakeRepository:
             return []
         import pyarrow as pa
 
-        # pick the newest rows on the 3 small columns only, then copy just those rows: no copy of the whole table
+        # choisir les lignes les plus récentes sur les 3 petites colonnes seulement, puis copier juste ces lignes :
+        # pas de copie de toute la table
         keys = pa.table({"row": pa.array(range(data.num_rows)), "at": data["at"], "alert_id": data["alert_id"]})
         if alert_type is not None:
             keys = keys.filter(pc.equal(data["type"], alert_type))
@@ -131,7 +139,8 @@ class LakeRepository:
             keys, k=min(limit, keys.num_rows), sort_keys=[("at", "descending"), ("alert_id", "descending")]
         )
         rows = data.take(pc.take(keys["row"], newest)).to_pylist()
-        rows.sort(key=lambda r: (r["at"], r["alert_id"]), reverse=True)  # select_k gives the k newest, unordered
+        # select_k donne les k plus récentes, sans ordre
+        rows.sort(key=lambda r: (r["at"], r["alert_id"]), reverse=True)
         return [r | {"context": json.loads(r["context"]) if r.get("context") else None} for r in rows]
 
     def realtime(self, since: datetime) -> list[dict]:

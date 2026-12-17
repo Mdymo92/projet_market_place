@@ -1,5 +1,5 @@
-// The one HTTP client of the app. Every call goes to Kong, with the JWT in the Authorization header.
-// On 401 it tries the refresh token once, then sends the user back to the login page.
+// L'unique client HTTP de l'application. Chaque appel va à Kong, avec le JWT dans l'en-tête Authorization.
+// Sur un 401, il essaie le refresh token une fois, puis renvoie l'utilisateur à la page de login.
 import { SseParser, type SseEvent } from './lib/sse'
 import { getSession, sessionFromTokens, setSession } from './lib/session'
 import type { TokenPair } from './lib/types'
@@ -18,11 +18,11 @@ async function errorOf(response: Response): Promise<ApiError> {
   let detail = response.statusText
   try {
     const body = (await response.json()) as { detail?: unknown; message?: unknown }
-    // FastAPI answers { detail }, Kong answers { message }
+    // FastAPI répond { detail }, Kong répond { message }
     const text = body.detail ?? body.message
     if (typeof text === 'string') detail = text
   } catch {
-    // not JSON: keep the status text
+    // pas du JSON : garder le texte du statut
   }
   return new ApiError(response.status, detail || `HTTP ${response.status}`)
 }
@@ -38,7 +38,7 @@ export async function login(email: string, password: string): Promise<void> {
   setSession(sessionFromTokens(email, tokens.access_token, tokens.refresh_token))
 }
 
-/** Customer sign-up (POST /v1/auth/register, public): the answer carries tokens, so the customer is logged in. */
+/** Inscription client (POST /v1/auth/register, public) : la réponse contient les tokens, donc le client est connecté. */
 export async function register(name: string, email: string, password: string): Promise<void> {
   const response = await fetch(`${API_URL}/v1/auth/register`, {
     method: 'POST',
@@ -54,7 +54,7 @@ export function logout(): void {
   setSession(null)
 }
 
-// several calls can get a 401 at the same time: they share one refresh
+// plusieurs appels peuvent recevoir un 401 en même temps : ils partagent un seul refresh
 let refreshing: Promise<boolean> | null = null
 
 async function refresh(): Promise<boolean> {
@@ -80,7 +80,7 @@ async function refresh(): Promise<boolean> {
   return refreshing
 }
 
-/** fetch() through Kong with the token; a 401 refreshes once, a second 401 logs out. */
+/** fetch() via Kong avec le token ; un 401 fait un refresh une fois, un deuxième 401 déconnecte. */
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const send = () => {
     const headers = new Headers(init.headers)
@@ -100,7 +100,7 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   return (await response.json()) as T
 }
 
-/** POST a JSON body. Returns the parsed answer and its status (201 created, 200 replayed by an Idempotency-Key). */
+/** POST d'un corps JSON. Renvoie la réponse parsée et son statut (201 créé, 200 rejoué grâce à une Idempotency-Key). */
 export async function postJson<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: T }> {
   const response = await authFetch(path, {
     method: 'POST',
@@ -111,17 +111,17 @@ export async function postJson<T>(path: string, body: unknown, headers: Record<s
   return { status: response.status, data: (await response.json()) as T }
 }
 
-/** A GraphQL error of the catalog: `code` is errors[].extensions.code (FORBIDDEN, NOT_FOUND, BAD_USER_INPUT...). */
+/** Une erreur GraphQL du catalogue : `code` est errors[].extensions.code (FORBIDDEN, NOT_FOUND, BAD_USER_INPUT...). */
 export class GraphqlError extends ApiError {
   readonly code: string
   constructor(code: string, message: string) {
-    // FORBIDDEN is shown like a REST 403 by <ErrorText>
+    // FORBIDDEN est affiché comme un 403 REST par <ErrorText>
     super(code === 'FORBIDDEN' ? 403 : code === 'UNAUTHENTICATED' ? 401 : 200, message)
     this.code = code
   }
 }
 
-/** POST /graphql (catalog service). GraphQL answers 200 with `errors`: the first one is thrown as a GraphqlError. */
+/** POST /graphql (service catalogue). GraphQL répond 200 avec `errors` : la première est levée en GraphqlError. */
 export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
   const response = await authFetch('/graphql', {
     method: 'POST',
@@ -137,8 +137,8 @@ export async function graphql<T>(query: string, variables: Record<string, unknow
 }
 
 /**
- * Read a Server-Sent Events route until it ends or `signal` aborts. Resolves when the server closes the stream;
- * returns the `retry:` delay the server asked for, if any.
+ * Lit une route Server-Sent Events jusqu'à sa fin ou jusqu'à ce que `signal` l'interrompe. Se résout quand le serveur ferme le flux ;
+ * renvoie le délai `retry:` demandé par le serveur, s'il y en a un.
  */
 export async function readSse(
   path: string,

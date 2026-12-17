@@ -1,12 +1,12 @@
-"""Spark Structured Streaming: every Kafka topic -> Delta table in the lake raw zone (volet 2 + 4).
+"""Spark Structured Streaming : chaque topic Kafka -> table Delta dans la zone raw du lake (volets 2 + 4).
 
-- keeps the original JSON untouched (raw zone rule: never modified), plus Kafka metadata
-- partitioned by topic and ingestion date
-- checkpoint on MinIO: kill the job, restart it, it resumes from the last committed offsets
-- Delta sink + checkpoint = exactly-once into the lake (see ADR on delivery guarantees)
+- garde le JSON d'origine intact (règle de la zone raw : jamais modifié), plus les métadonnées Kafka
+- partitionné par topic et date d'ingestion
+- checkpoint sur MinIO : tuer le job, le relancer, il reprend aux derniers offsets committés
+- sink Delta + checkpoint = exactly-once dans le lake (voir l'ADR sur les garanties de livraison)
 
-Next jobs (owner: Ilyes): raw -> staging (typing, dedup on event_id, email hashing),
-windows + watermark for KPIs and alerts -> consumption + topic alerts.
+Jobs suivants (responsable : Ilyes) : raw -> staging (typage, dédoublonnage sur event_id, hash de l'email),
+fenêtres + watermark pour les KPI et les alertes -> consumption + topic alerts.
 """
 
 import os
@@ -15,7 +15,7 @@ import sys
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the other modules of data/spark/jobs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # les autres modules de data/spark/jobs
 import stream_metrics  # noqa: E402
 
 TOPICS = "clicks,orders,payments,inventory,shipments,product_updated"
@@ -26,18 +26,21 @@ CHECKPOINT = "s3a://checkpoints/kafka_to_raw"
 def main() -> None:
     spark = SparkSession.builder.appName("kafka_to_raw").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
-    stream_metrics.install(spark)  # offsets read, for the Kafka lag in Prometheus
+    stream_metrics.install(spark)  # offsets lus, pour le lag Kafka dans Prometheus
 
     stream = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", os.getenv("KAFKA_BOOTSTRAP", "kafka:9092"))
         .option("subscribe", TOPICS)
         .option("startingOffsets", "earliest")
-        .option("maxOffsetsPerTrigger", 50_000)  # back-pressure during Black Friday mode
-        # Kafka emptied (volume removed) while the checkpoint on MinIO kept the old offsets: without this the query
-        # stops on "offset was changed from 524 to 0" at every restart and the raw zone is no longer fed (seen on
-        # the PC: 121 restarts). With it Spark logs the gap and goes on from the new offsets; staging drops
-        # duplicates on event_id
+        .option("maxOffsetsPerTrigger", 50_000)  # contre-pression pendant le mode Black Friday
+        # Kafka vidé (volume supprimé) alors que le checkpoint sur MinIO gardait les anciens offsets : sans ceci la
+        # requête
+        # s'arrête sur "offset was changed from 524 to 0" à chaque redémarrage et la zone raw n'est plus alimentée (vu
+        # sur
+        # le PC : 121 redémarrages). Avec, Spark logge le trou et continue depuis les nouveaux offsets ; staging
+        # écarte les
+        # doublons sur event_id
         .option("failOnDataLoss", "false")
         .load()
     )

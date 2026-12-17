@@ -1,6 +1,7 @@
-"""outbox: order events written in the same transaction as the order, published to Kafka by a relay
+"""outbox : événements de commande écrits dans la même transaction que la commande, publiés dans Kafka par un relais
 
-See app/core/events.py. Also an index to find the orders whose Saga stopped half way (status pending).
+Voir app/core/events.py. Aussi un index pour trouver les commandes dont le Saga s'est arrêté à mi-chemin (statut
+pending).
 
 Revision ID: 0003
 Revises: 0002

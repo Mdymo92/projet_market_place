@@ -60,9 +60,9 @@ describe('checkout Idempotency-Key', () => {
 
   it('survives closing the cart until the order gets an answer', () => {
     const first = checkoutKey(lines, makeKey)
-    expect(checkoutKey(lines, makeKey)).toBe(first) // drawer closed and opened again after an error
+    expect(checkoutKey(lines, makeKey)).toBe(first) // tiroir fermé puis rouvert après une erreur
     forgetCheckoutKey()
-    expect(checkoutKey(lines, makeKey)).not.toBe(first) // answered: the next order is a new one
+    expect(checkoutKey(lines, makeKey)).not.toBe(first) // réponse reçue : la prochaine commande est une nouvelle commande
     forgetCheckoutKey()
   })
 })

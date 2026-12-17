@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup PostgreSQL (custom format) and MongoDB (archive) into ./backups (volet 1).
+# Sauvegarde PostgreSQL (format custom) et MongoDB (archive) dans ./backups (volet 1).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; source .env; set +a

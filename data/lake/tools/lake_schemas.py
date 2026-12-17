@@ -1,8 +1,8 @@
-"""Print the columns of every lake table, to compare with the data catalog (data/lake/catalogue).
+"""Affiche les colonnes de chaque table du lake, pour comparer avec le catalogue de données (data/lake/catalogue).
 
-Runs in the dashboard-api container, which has deltalake and the MinIO keys:
+Tourne dans le conteneur dashboard-api, qui a deltalake et les clés MinIO :
   docker compose exec -T dashboard-api python - < data/lake/tools/lake_schemas.py
-PowerShell:
+PowerShell :
   Get-Content data/lake/tools/lake_schemas.py | docker compose exec -T dashboard-api python -
 """
 
@@ -57,7 +57,7 @@ found = 0
 for path in TABLES:
     try:
         table = DeltaTable(f"s3://{path}", storage_options=options)
-    except Exception:  # not written yet (empty topic, no rejected row, lake never run)
+    except Exception:  # pas encore écrite (topic vide, aucune ligne rejetée, lake jamais lancé)
         print(f"{path}: missing")
         continue
     found += 1

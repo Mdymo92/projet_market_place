@@ -1,4 +1,4 @@
-"""GraphQL contract and security, without MongoDB (the checks happen before any query)."""
+"""Contrat GraphQL et sécurité, sans MongoDB (les vérifications ont lieu avant toute requête)."""
 
 
 def test_schema_follows_the_contract():
@@ -18,7 +18,7 @@ def test_a_sent_token_must_be_valid(client, token):
 
 def test_visitor_without_token_cannot_write(client):
     r = client.post("/graphql", json={"query": "mutation { archiveProduct(productId: 1) { productId } }"})
-    assert r.status_code == 200  # no redirect to /graphql/, GraphQL answers with an error
+    assert r.status_code == 200  # pas de redirection vers /graphql/, GraphQL répond avec une erreur
     assert r.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
 
 
@@ -71,7 +71,8 @@ def test_mongo_filter():
 
 
 def test_dates_are_sent_with_their_utc_offset():
-    # MongoDB gives back naive UTC datetimes: without +00:00 the web app showed them as French time (1 h early)
+    # MongoDB renvoie des datetimes UTC naïfs : sans +00:00 l'application web les affichait en heure française (1 h
+    # trop tôt)
     from datetime import UTC, datetime, timedelta, timezone
 
     from app.routers.graphql import _serialize_dt

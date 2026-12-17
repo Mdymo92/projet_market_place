@@ -8,13 +8,13 @@ describe('format', () => {
   })
 
   it('shows the milliseconds of a time, in French time', () => {
-    // the API sends microseconds (timestamptz): the browser keeps the ms
+    // l'API envoie des microsecondes (timestamptz) : le navigateur garde les ms
     expect(formatTimeMs('2026-12-14T13:05:56.040123+00:00')).toBe('14:05:56.040')
     expect(formatTimeMs(null)).toBe('–')
   })
 
   it('gives the French day, not the UTC one', () => {
-    // 23:30 UTC on 3 December is already 4 December in Paris (UTC+1)
+    // 23:30 UTC le 3 décembre, c'est déjà le 4 décembre à Paris (UTC+1)
     expect(todayInParis(new Date('2026-12-03T23:30:00Z'))).toBe('2026-12-04')
   })
 })

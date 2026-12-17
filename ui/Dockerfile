@@ -1,5 +1,5 @@
-# Market web app: built with Vite, served as static files by nginx on port 5173.
-# The browser calls Kong directly (VITE_API_URL, baked in at build time), never this container.
+# Application web Market : construite avec Vite, servie en fichiers statiques par nginx sur le port 5173.
+# Le navigateur appelle Kong directement (VITE_API_URL, figé au build), jamais ce conteneur.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

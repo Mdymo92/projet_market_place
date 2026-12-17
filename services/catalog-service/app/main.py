@@ -1,4 +1,4 @@
-"""Catalog service: GraphQL over MongoDB (contract first: contracts/graphql/schema.graphql)."""
+"""Service catalogue : GraphQL sur MongoDB (contrat d'abord : contracts/graphql/schema.graphql)."""
 
 from fastapi import FastAPI
 
@@ -15,9 +15,9 @@ settings = get_settings()
 relay = MongoOutboxRelay(
     lambda: ProductRepository(get_database()), settings.kafka_bootstrap, settings.outbox_interval_s
 )
-# background task while the app is up: product_updated events from MongoDB to Kafka
+# tâche de fond tant que l'application tourne : événements product_updated de MongoDB vers Kafka
 app = FastAPI(title="Market Catalog GraphQL", version="1.0.0", lifespan=background(relay.run))
 setup_observability(app, "catalog-service", settings.log_format, settings.otel_exporter_otlp_endpoint)
 register_exception_handlers(app)
-# a route, not a mount: a mount would redirect /graphql to /graphql/ with the internal host name behind Kong
+# une route, pas un mount : un mount redirigerait /graphql vers /graphql/ avec le nom d'hôte interne derrière Kong
 app.add_route("/graphql", graphql_app, methods=["GET", "POST"])

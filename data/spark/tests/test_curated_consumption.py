@@ -1,11 +1,12 @@
-"""staging -> curated -> consumption on a local Spark, with numbers computed by hand.
+"""staging -> curated -> consumption sur un Spark local, avec des nombres calculés à la main.
 
-Day 1 (2026-12-01, Paris time):
-  order 1  paid       2 x 1000 + 1 x 500 = 2500   customer 36
-  order 2  delivered  1 x 4000           = 4000   customer 7
-  order 3  payment_failed                 = 9000   (not revenue)
-  order 4  placed at 23:30 UTC on 11-30 = 00:30 in Paris on 12-01: counts on 12-01
-Stock day 1: Paris 90 + 10 units for 100 capacity (fill 1.0), Lyon 0 + 20 units for 100 (fill 0.2)
+Jour 1 (2026-12-01, heure de Paris) :
+  commande 1  paid       2 x 1000 + 1 x 500 = 2500   client 36
+  commande 2  delivered  1 x 4000           = 4000   client 7
+  commande 3  payment_failed                 = 9000   (pas du chiffre d'affaires)
+  commande 4  passée à 23:30 UTC le 11-30 = 00:30 à Paris le 12-01 : compte le 12-01
+Stock jour 1 : Paris 90 + 10 unités pour 100 de capacité (remplissage 1.0), Lyon 0 + 20 unités pour 100 (remplissage
+0.2)
 """
 
 from datetime import date, datetime
@@ -27,7 +28,7 @@ def staged(spark):
             (2, 7, "delivered", 4000, datetime(2026, 12, 1, 9, 45), D1),
             (3, 7, "payment_failed", 9000, datetime(2026, 12, 1, 14, 0), D1),
             (4, 36, "preparing", 1000, datetime(2026, 11, 30, 23, 30), D1),
-            (1, 36, "pending", 2500, datetime(2026, 12, 1, 9, 15), D0),  # older snapshot: ignored
+            (1, 36, "pending", 2500, datetime(2026, 12, 1, 9, 15), D0),  # snapshot plus ancien : ignoré
         ],
         "id long, customer_id int, status string, total_cents int, created_at timestamp, snapshot_date date",
     )
@@ -49,7 +50,7 @@ def staged(spark):
             ("s1", "product_view", 36, "mobile", t),
             ("s1", "add_to_cart", 36, "mobile", t),
             ("s1", "checkout_started", 36, "mobile", t),
-            ("s2", "add_to_cart", None, "desktop", t),  # abandoned cart
+            ("s2", "add_to_cart", None, "desktop", t),  # panier abandonné
             ("s3", "product_view", None, "tablet", t),
             ("s4", "product_view", None, "tablet", t),
         ],
@@ -90,7 +91,7 @@ def test_curated_orders_use_the_latest_snapshot_and_paris_days(curated):
     rows = {r.order_id: r for r in curated["orders"].collect()}
     assert rows[1].status == "paid" and rows[1].units == 3 and rows[1].customer_hash == "h36"
     assert rows[3].is_revenue is False
-    assert rows[4].order_date == D1  # 23:30 UTC on 11-30 is 00:30 in Paris on 12-01
+    assert rows[4].order_date == D1  # 23:30 UTC le 11-30 est 00:30 à Paris le 12-01
     assert rows[1].order_hour == datetime(2026, 12, 1, 10, 0)  # 09:15 UTC -> 10:00 Paris
 
 
@@ -113,9 +114,9 @@ def test_kpis_daily(curated):
     assert k.revenue_cents == 2500 + 4000 + 1000
     assert k.average_basket_cents == 2500  # 7500 / 3
     assert k.failed_payments == 1
-    assert k.stockout_rate == 0.25  # 1 line at 0 out of 4
+    assert k.stockout_rate == 0.25  # 1 ligne à 0 sur 4
     assert k.sessions == 4 and k.abandoned_carts == 1
-    assert k.conversion_rate == 0.25  # 1 checkout / 4 sessions
+    assert k.conversion_rate == 0.25  # 1 passage en caisse / 4 sessions
 
 
 def test_kpis_without_click_data(curated):
@@ -125,18 +126,19 @@ def test_kpis_without_click_data(curated):
 
 def test_orders_hourly(curated):
     hours = {r.hour: (r.orders, r.revenue_cents) for r in con.build_orders_hourly(curated["orders"]).collect()}
-    assert hours[datetime(2026, 12, 1, 10, 0)] == (2, 6500)  # orders 1 and 2
-    assert hours[datetime(2026, 12, 1, 15, 0)] == (0, 0)  # the failed payment
+    assert hours[datetime(2026, 12, 1, 10, 0)] == (2, 6500)  # commandes 1 et 2
+    assert hours[datetime(2026, 12, 1, 15, 0)] == (0, 0)  # le paiement échoué
 
 
 def test_warehouse_fill_and_saturation(curated):
     w = {r.warehouse: r for r in con.build_warehouse_fill_daily(curated["stock"], curated["shipments"]).collect()}
     assert w["Paris"].units == 100 and w["Paris"].fill_rate == 1.0 and w["Paris"].near_saturation
     assert w["Lyon"].fill_rate == 0.2 and not w["Lyon"].near_saturation
-    assert w["Paris"].units_shipped == 3  # the prepared shipment does not count
+    assert w["Paris"].units_shipped == 3  # l'expédition préparée ne compte pas
     assert w["Lyon"].units_shipped == 2
 
 
 def test_top_products_only_count_revenue(curated):
     top = con.build_top_products_daily(curated["lines"], top_n=2).orderBy("rank").collect()
-    assert [(r.product_id, r.revenue_cents) for r in top] == [(3, 4000), (1, 2000)]  # order 3 (failed) left out
+    # commande 3 (échouée) laissée de côté
+    assert [(r.product_id, r.revenue_cents) for r in top] == [(3, 4000), (1, 2000)]

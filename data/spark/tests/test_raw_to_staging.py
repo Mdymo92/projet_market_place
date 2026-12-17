@@ -1,4 +1,4 @@
-"""raw -> staging on a local Spark: these tests fail if a check, the dedup or the hashing is removed."""
+"""raw -> staging sur un Spark local : ces tests échouent si un contrôle, le dédoublonnage ou le hash est retiré."""
 
 import json
 from datetime import date, datetime
@@ -53,7 +53,7 @@ def test_valid_event_is_typed(spark, order_contract):
     assert quarantine.count() == 0
     assert row.order_id == 1 and row.total_cents == 5999
     assert row.occurred_at == datetime(2026, 12, 1, 9, 59) and row.event_date == date(2026, 12, 1)
-    assert json.loads(row["items"]) == [{"product_id": 1}]  # arrays kept as JSON text
+    assert json.loads(row["items"]) == [{"product_id": 1}]  # tableaux gardés en texte JSON
 
 
 def test_duplicates_are_dropped_keeping_the_first(spark, order_contract):
@@ -61,7 +61,7 @@ def test_duplicates_are_dropped_keeping_the_first(spark, order_contract):
     staged, _ = job.stage_events(raw_events(spark, values), order_contract, "orders")
     rows = {r.event_id: r for r in staged.collect()}
     assert sorted(rows) == ["e1", "e2"]
-    assert rows["e1"].total_cents == 5999  # offset 0 wins over the later copy
+    assert rows["e1"].total_cents == 5999  # l'offset 0 l'emporte sur la copie suivante
 
 
 @pytest.mark.parametrize(
@@ -80,7 +80,7 @@ def test_bad_events_go_to_quarantine_with_the_reason(spark, order_contract, valu
     assert [r.event_id for r in staged.collect()] == ["ok"]
     bad = quarantine.collect()
     assert len(bad) == 1 and reason in bad[0].reasons
-    assert bad[0].value == value  # the raw text is kept to replay it once fixed
+    assert bad[0].value == value  # le texte brut est gardé pour le rejouer une fois corrigé
 
 
 def test_contract_minimum_and_enum_are_checked(spark):

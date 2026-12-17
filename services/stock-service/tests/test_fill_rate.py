@@ -1,4 +1,4 @@
-"""Fill rate = stock / capacity, alert above 90 % (slide Logistique)."""
+"""Taux de remplissage = stock / capacité, alerte au-dessus de 90 % (slide Logistique)."""
 
 from types import SimpleNamespace
 

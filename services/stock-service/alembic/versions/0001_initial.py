@@ -1,4 +1,4 @@
-"""inventory schema: warehouses, stock per product and warehouse, reservations
+"""schéma inventory : entrepôts, stock par produit et entrepôt, réservations
 
 Revision ID: 0001
 Revises:

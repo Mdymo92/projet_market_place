@@ -4,7 +4,7 @@ interface KpiProps {
   label: string
   value: string
   hint?: string
-  badge?: ReactNode // e.g. whether the value is within its objective (tab 5)
+  badge?: ReactNode // par exemple si la valeur respecte son objectif (onglet 5)
 }
 
 export function Kpi({ label, value, hint, badge }: KpiProps) {

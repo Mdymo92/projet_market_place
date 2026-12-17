@@ -1,16 +1,20 @@
-"""Business logic of the catalog: reads, and the writes of the catalog manager.
+"""Logique métier du catalogue : lectures, et écritures du responsable catalogue.
 
-create  = check, product_id from the counter, insert, then an empty stock line in each warehouse
-          (PUT /v1/inventory/{id} on the stock service). Stock service down: the product is removed again,
-          so a retry never leaves a half-made product (DEPENDENCY_UNAVAILABLE, nothing created).
-update  = $set the fields that really change + a product_updated event, in one atomic MongoDB update
-          (the lake keeps the price history from these events)
-archive = update to status inactive: hidden from the shop, kept in past orders
-delete  = ask the orders service if the product was ever ordered: yes -> archive, no -> delete, once the
-          relay has sent the product's last events (they live in the document, a delete would lose them)
+create  = vérifier, product_id depuis le compteur, insérer, puis une ligne de stock vide dans chaque entrepôt
+          (PUT /v1/inventory/{id} sur le service stock). Service stock tombé : le produit est retiré à nouveau,
+          pour qu'une nouvelle tentative ne laisse jamais un produit à moitié créé (DEPENDENCY_UNAVAILABLE, rien de
+          créé).
+update  = $set des champs qui changent vraiment + un événement product_updated, en une seule mise à jour MongoDB
+atomique
+          (le lake garde l'historique des prix à partir de ces événements)
+archive = mise à jour au statut inactive : caché de la boutique, gardé dans les commandes passées
+delete  = demander au service commandes si le produit a déjà été commandé : oui -> archiver, non -> supprimer, une
+fois que le
+          relais a envoyé les derniers événements du produit (ils vivent dans le document, une suppression les perdrait)
 
-Calls to the stock and orders services use the catalog's own service_account token: the catalog_manager
-role may edit products, not stock or orders (docs/rbac.md).
+Les appels aux services stock et commandes utilisent le token service_account propre au catalogue : le rôle
+catalog_manager
+peut modifier les produits, pas le stock ni les commandes (docs/rbac.md).
 """
 
 import asyncio
@@ -33,7 +37,7 @@ from app.repositories.product_repository import ProductRepository
 from app.schemas.product import to_graphql, to_mongo_fields, to_mongo_filter
 
 log = logging.getLogger("catalog")
-DOWN = (CircuitOpen, RetryableStatus, httpx.HTTPError)  # a dependency that is down, too slow or refusing
+DOWN = (CircuitOpen, RetryableStatus, httpx.HTTPError)  # une dépendance tombée, trop lente ou qui refuse
 
 
 @dataclass
@@ -45,16 +49,16 @@ class CatalogClients:
 
 @lru_cache
 def default_clients() -> CatalogClients:
-    """One set per process: the circuit breakers and the cached service token must be shared."""
+    """Un seul jeu par processus : les circuit breakers et le token de service en cache doivent être partagés."""
     return CatalogClients(AuthClient(), StockClient(), OrdersClient())
 
 
 class StockTotals:
-    """Total units per product, summed from the stock lines of the inventory service.
+    """Total des unités par produit, additionné à partir des lignes de stock du service inventory.
 
-    One call for the whole catalog, kept TTL_S seconds and shared by every request of the process, so a page
-    of 20 products (or a burst of visitors) costs at most one call. The inventory service down or refusing:
-    None, the catalog still answers (the stock is shown as unknown), and the next try waits RETRY_S seconds.
+    Un seul appel pour tout le catalogue, gardé TTL_S secondes et partagé par chaque requête du processus, donc une page
+    de 20 produits (ou une rafale de visiteurs) coûte au plus un appel. Service inventory tombé ou qui refuse :
+    None, le catalogue répond quand même (le stock est affiché inconnu), et l'essai suivant attend RETRY_S secondes.
     """
 
     TTL_S, RETRY_S = 5.0, 15.0
@@ -73,7 +77,7 @@ class StockTotals:
     async def _current(self) -> dict[int, int] | None:
         if self._clock() < self._until:
             return self._totals
-        async with self._lock:  # the 20 products of a page resolve together: only the first one calls
+        async with self._lock:  # les 20 produits d'une page se résolvent ensemble : seul le premier appelle
             if self._clock() < self._until:
                 return self._totals
             clients = self._clients_factory()
@@ -95,7 +99,7 @@ def stock_totals() -> StockTotals:
 
 
 def validate(fields: dict) -> None:
-    """Rules the GraphQL types cannot say. Raises InvalidRequest (BAD_USER_INPUT)."""
+    """Règles que les types GraphQL ne peuvent pas exprimer. Lève InvalidRequest (BAD_USER_INPUT)."""
     if "name" in fields and not fields["name"]:
         raise InvalidRequest("name must not be empty")
     if "category" in fields and not fields["category"]:
@@ -107,13 +111,14 @@ def validate(fields: dict) -> None:
 
 
 def product_updated(product_id: int, changed: list[str], price_cents: int) -> dict:
-    """contracts/events/product_updated.json; the current price always travels, for the lake price history."""
+    """contracts/events/product_updated.json ; le prix courant voyage toujours, pour l'historique des prix du lake."""
     payload = {"product_id": product_id, "changed_fields": sorted(changed), "price_cents": price_cents}
     return new_event("product_updated", "catalog", payload)
 
 
 class ProductService:
-    # a delete waits for the relay to send the product's last events (it runs every 0.5 s): 6 x 0.5 s
+    # une suppression attend que le relais envoie les derniers événements du produit (il tourne toutes les 0,5 s) : 6
+    # x 0,5 s
     DELETE_TRIES, DELETE_WAIT_S = 6, 0.5
 
     def __init__(self, repository: ProductRepository, clients: CatalogClients | None = None):
@@ -122,14 +127,14 @@ class ProductService:
 
     @property
     def clients(self) -> CatalogClients:
-        if self._clients is None:  # built on the first write only: reads never need them
+        if self._clients is None:  # construit à la première écriture seulement : les lectures n'en ont jamais besoin
             self._clients = default_clients()
         return self._clients
 
-    # ------------------------------------------------------------------ reads
+    # ------------------------------------------------------------------ lectures
     def list_products(self, filter: dict | None, limit: int, offset: int, active_only: bool = False) -> dict:
         query = to_mongo_filter(filter)
-        if active_only:  # shop view: an archived product is not for sale
+        if active_only:  # vue boutique : un produit archivé n'est pas en vente
             query["status"] = "active"
         docs = self.repository.find(query, min(limit, 100), offset)
         return {"items": [to_graphql(d) for d in docs], "total": self.repository.count(query)}
@@ -143,12 +148,12 @@ class ProductService:
     def categories(self) -> list[str]:
         return self.repository.categories()
 
-    # ------------------------------------------------------------------ writes
+    # ------------------------------------------------------------------ écritures
     async def service_token(self) -> str:
         try:
             return await self.clients.auth.service_token()
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code in (401, 403):  # auth is up but does not know this service account
+            if exc.response.status_code in (401, 403):  # auth tourne mais ne connaît pas ce compte de service
                 raise DependencyUnavailable(
                     "the auth service refused the catalog-service account: set CATALOG_SERVICE_API_KEY in .env, "
                     "recreate auth-service and catalog-service, then run make seed"
@@ -162,7 +167,7 @@ class ProductService:
         fields.setdefault("status", "active")
         fields.setdefault("tags", [])
         validate(fields)
-        token = await self.service_token()  # before the insert: auth down = nothing created
+        token = await self.service_token()  # avant l'insertion : auth tombé = rien de créé
         product_id = self.repository.next_product_id()
         doc = {"product_id": product_id, **fields, "indexed_at": datetime.now(UTC)}
         self.repository.insert(doc)
@@ -170,11 +175,11 @@ class ProductService:
             for warehouse_id in get_settings().new_product_warehouse_ids:
                 resp = await self.clients.stock.set_stock(product_id, warehouse_id, 0, token)
                 resp.raise_for_status()
-        except DOWN as exc:  # compensation: no product without its stock lines
+        except DOWN as exc:  # compensation : pas de produit sans ses lignes de stock
             self.repository.delete(product_id)
             log.warning("create product %s: stock service failed (%s), product removed", product_id, exc)
             raise DependencyUnavailable("stock service unavailable, product not created, retry later") from exc
-        # the event only once the product is complete (a removed product never reaches the lake)
+        # l'événement seulement une fois le produit complet (un produit retiré n'atteint jamais le lake)
         created = self.repository.update(product_id, {}, product_updated(product_id, list(fields), doc["price_cents"]))
         log.info("product %s created", product_id, extra={"product_id": product_id})
         return to_graphql(created)
@@ -186,12 +191,12 @@ class ProductService:
         fields = to_mongo_fields(data)
         validate(fields)
         changed = {k: v for k, v in fields.items() if doc.get(k) != v}
-        if not changed:  # nothing new: no write, no event
+        if not changed:  # rien de nouveau : pas d'écriture, pas d'événement
             return to_graphql(doc)
         price = changed.get("price_cents", doc["price_cents"])
         event = product_updated(product_id, list(changed), price)
         updated = self.repository.update(product_id, {**changed, "indexed_at": datetime.now(UTC)}, event)
-        if updated is None:  # deleted in between
+        if updated is None:  # supprimé entre-temps
             raise NotFound(f"product {product_id} not found")
         log.info("product %s updated: %s", product_id, ",".join(sorted(changed)), extra={"product_id": product_id})
         return to_graphql(updated)
@@ -205,7 +210,7 @@ class ProductService:
         token = await self.service_token()
         try:
             ordered = await self.clients.orders.was_ordered(product_id, token)
-        except DOWN as exc:  # never delete blindly: an ordered product must stay readable
+        except DOWN as exc:  # ne jamais supprimer à l'aveugle : un produit commandé doit rester lisible
             raise DependencyUnavailable("orders service unavailable, product kept, retry later") from exc
         if ordered:
             archived = self.archive_product(product_id)
@@ -215,12 +220,13 @@ class ProductService:
                 break
             if not self.repository.get(product_id):
                 raise NotFound(f"product {product_id} not found")
-            await asyncio.sleep(self.DELETE_WAIT_S)  # its events are still in the document
-        else:  # Kafka down: deleting now would lose the events of the product
+            await asyncio.sleep(self.DELETE_WAIT_S)  # ses événements sont encore dans le document
+        else:  # Kafka tombé : supprimer maintenant perdrait les événements du produit
             raise DependencyUnavailable("events of this product not yet sent to Kafka, product kept, retry later")
         log.info("product %s deleted (never ordered)", product_id, extra={"product_id": product_id})
-        # its empty stock lines go too, else they stay in the low stock list without a name. The product is
-        # already gone: a refusal or a stock service down only leaves lines at 0, so it is logged, not raised
+        # ses lignes de stock vides partent aussi, sinon elles restent dans la liste de stock bas sans nom. Le produit
+        # est
+        # déjà parti : un refus ou un service stock tombé laisse seulement des lignes à 0, donc c'est loggé, pas levé
         try:
             resp = await self.clients.stock.remove_product(product_id, token)
             resp.raise_for_status()

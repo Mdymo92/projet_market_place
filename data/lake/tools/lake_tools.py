@@ -1,7 +1,7 @@
-"""S3 helper for the lake (MinIO).
+"""Outil S3 pour le lake (MinIO).
 
-lake_tools.py init          wait for MinIO, then create the zone buckets (idempotent)
-lake_tools.py ls <bucket>   list the objects of a bucket, one key per line
+lake_tools.py init          attend MinIO, puis crée les buckets des zones (idempotent)
+lake_tools.py ls <bucket>   liste les objets d'un bucket, une clé par ligne
 """
 
 import os

@@ -1,9 +1,11 @@
-"""Business logic of the dashboard (owner: Ilyes): assembles lake, Stock API, catalog and Prometheus data.
+"""Logique métier du dashboard (responsable : Ilyes) : assemble les données du lake, de l'API Stock, du catalogue et de
+Prometheus.
 
-- KPIs, hours, top products: lake consumption zone (batch, `data_as_of` says how fresh)
-- low stock, warehouse fill: Stock API, live (slide 6: never the stock tables), called with the caller's token
-- product names: catalog; if it is down the figures are still shown, without names
-- services health: Prometheus
+- KPI, heures, top produits : zone consumption du lake (batch, `data_as_of` dit la fraîcheur)
+- stock bas, remplissage des entrepôts : API Stock, en direct (slide 6 : jamais les tables de stock), appelée avec
+  le token de l'appelant
+- noms des produits : catalogue ; s'il est tombé, les chiffres restent affichés, sans les noms
+- santé des services : Prometheus
 """
 
 import asyncio
@@ -38,26 +40,27 @@ from app.schemas.dashboard import (
 )
 
 DOWN_ERRORS = (CircuitOpen, httpx.HTTPError)
-DEGRADED_ERROR_RATE = 0.05  # more than 5 % of answers in 5xx
+DEGRADED_ERROR_RATE = 0.05  # plus de 5 % des réponses en 5xx
 DEGRADED_P95_MS = 1000.0
 KEEP_ALIVE_S = 15.0
 
 
 @dataclass(frozen=True)
 class KpiDefinition:
-    """One performance KPI of tab 5: a recording rule of observability/prometheus/kpis.yml and its objective."""
+    """Un KPI de performance de l'onglet 5 : une règle d'enregistrement de observability/prometheus/kpis.yml et son
+    objectif."""
 
     id: str
     label: str
-    group: str  # throughput, latency, health
-    unit: str  # per_s, ms, s, count, ratio
+    group: str  # débit, latence, santé
+    unit: str  # par_s, ms, s, nombre, ratio
     expr: str
-    objective: float | None = None  # highest value allowed; None = followed without a threshold
-    # no value = no request in the minute (a p95 or a ratio of nothing is NaN in Prometheus): shown as 0
+    objective: float | None = None  # valeur maximale autorisée ; None = suivi sans seuil
+    # pas de valeur = aucune requête dans la minute (un p95 ou un ratio de rien vaut NaN dans Prometheus) : affiché 0
     zero_when_idle: bool = False
 
 
-# Objectives and their reasons: docs/performance.md, section "Suivi en direct".
+# Objectifs et leurs raisons : docs/performance.md, section "Suivi en direct".
 PERFORMANCE_KPIS = [
     KpiDefinition(
         "gateway_rps", "Requêtes par seconde à travers Kong", "throughput", "per_s", "market:gateway_requests:rate1m"
@@ -98,7 +101,7 @@ PERFORMANCE_KPIS = [
         0.01,
         zero_when_idle=True,
     ),
-    # messages not read yet, in seconds of traffic (consumer groups and Spark queries, see kpis.yml)
+    # messages pas encore lus, en secondes de trafic (consumer groups et requêtes Spark, voir kpis.yml)
     KpiDefinition("kafka_lag", "Retard des consommateurs Kafka", "health", "s", "market:kafka_lag_seconds:max", 60),
     KpiDefinition(
         "outbox_pending", "Événements en attente dans les outbox", "health", "count", "market:outbox_pending:sum"
@@ -119,7 +122,7 @@ def _round(value: float | None) -> float | None:
 
 
 def wall_clock(ts: datetime) -> datetime:
-    """The lake stores Paris wall-clock hours in a UTC-typed column: read back the wall clock as is."""
+    """Le lake stocke les heures de Paris dans une colonne typée UTC : relire l'heure telle quelle."""
     return ts.replace(tzinfo=None)
 
 
@@ -145,7 +148,7 @@ class DashboardService:
     # ------------------------------------------------------------ lake
 
     def _summary(self, day: date, row: dict | None) -> Summary:
-        if row is None:  # no order that day, or the lake has not run yet
+        if row is None:  # aucune commande ce jour-là, ou le lake n'a pas encore tourné
             return Summary(
                 day=day, orders_today=0, revenue_today_cents=0, average_basket_cents=0, computed_at=self.now()
             )
@@ -172,7 +175,7 @@ class DashboardService:
         return [self._summary(r["day"], r) for r in self.lake.kpis_history(self.today(), days)]
 
     def hourly_orders(self, day: date | None = None) -> list[HourPoint]:
-        """Always 24 points (0 for hours without orders), so the chart has no holes."""
+        """Toujours 24 points (0 pour les heures sans commande), pour que le graphique n'ait pas de trous."""
         day = day or self.today()
         found = {wall_clock(r["hour"]).hour: r for r in self.lake.orders_hourly(day)}
         start = datetime(day.year, day.month, day.day, tzinfo=self.tz)
@@ -191,7 +194,7 @@ class DashboardService:
         try:
             return await self.catalog.names(token)
         except (*DOWN_ERRORS, KeyError, TypeError):
-            return {}  # figures without names rather than no figures
+            return {}  # des chiffres sans noms plutôt que pas de chiffres
 
     async def top_products(self, token: str, day: date | None = None, limit: int = 10) -> list[TopProduct]:
         rows = self.lake.top_products(day or self.today(), limit)
@@ -205,8 +208,8 @@ class DashboardService:
         ]
 
     async def similar_products(self, token: str, product_id: int, limit: int = 4) -> SimilarProducts:
-        """The "souris similaires" of the lake, minus the products archived since the last batch (live catalog).
-        If the catalog cannot be reached the lake's list is shown as is: a suggestion, not a sale."""
+        """Les "souris similaires" du lake, moins les produits archivés depuis le dernier batch (catalogue en direct).
+        Si le catalogue est injoignable, la liste du lake est montrée telle quelle : une suggestion, pas une vente."""
         rows = self.lake.similar_products(product_id)
         if rows and self.catalog is not None:
             try:
@@ -237,7 +240,7 @@ class DashboardService:
             product_id=product_id, items=items, data_as_of=max((r["computed_at"] for r in rows), default=None)
         )
 
-    # ------------------------------------------------------------ Stock API (live)
+    # ------------------------------------------------------------ API Stock (en direct)
 
     async def _stock_call(self, call):
         try:
@@ -307,9 +310,10 @@ class DashboardService:
         return out
 
     async def performance(self, minutes: int) -> Performance:
-        """The KPIs of PERFORMANCE_KPIS over the last `minutes`, on one time grid (about 120 points)."""
+        """Les KPI de PERFORMANCE_KPIS sur les `minutes` dernières, sur une même grille de temps (environ 120
+        points)."""
         step = max(15, minutes * 60 // 120)
-        end = int(self.now().timestamp())  # the last point is now: the value shown is the current one
+        end = int(self.now().timestamp())  # le dernier point est maintenant : la valeur affichée est la valeur actuelle
         start = end - minutes * 60
         grid = list(range(start, end + 1, step))
         as_dt = [datetime.fromtimestamp(t, timezone.utc) for t in grid]  # noqa: UP017
@@ -351,14 +355,15 @@ class DashboardService:
 
     @staticmethod
     async def sse(alerts: AsyncIterator[dict], keep_alive_s: float = KEEP_ALIVE_S) -> AsyncIterator[str]:
-        """Alerts -> Server-Sent Events. Same alert_id twice is sent once; a comment keeps idle proxies open."""
+        """Alertes -> Server-Sent Events. Un même alert_id reçu deux fois est envoyé une fois ; un commentaire garde
+        ouverts les proxys inactifs."""
         seen: set[str] = set()
         iterator = alerts.__aiter__()
         yield "retry: 3000\n\n"
         pending = None
         try:
             while True:
-                # wait for the next alert without cancelling it (a cancelled Kafka read would close the consumer)
+                # attendre la prochaine alerte sans l'annuler (une lecture Kafka annulée fermerait le consumer)
                 pending = pending or asyncio.ensure_future(iterator.__anext__())
                 done, _ = await asyncio.wait({pending}, timeout=keep_alive_s)
                 if not done:
@@ -373,7 +378,7 @@ class DashboardService:
                     continue
                 seen.add(alert["alert_id"])
                 yield f"event: alert\ndata: {json.dumps(alert)}\n\n"
-        finally:  # the browser left: stop the pending read first, then close the Kafka consumer
+        finally:  # le navigateur est parti : arrêter d'abord la lecture en cours, puis fermer le consumer Kafka
             if pending is not None:
                 pending.cancel()
                 await asyncio.gather(pending, return_exceptions=True)

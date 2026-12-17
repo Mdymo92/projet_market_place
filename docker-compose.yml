@@ -1,11 +1,11 @@
-# Market platform: one command start (see Makefile)
-#   make up        -> core + data + obs (everything)
-#   make up-core   -> databases, Kafka, gateway, services only
-# Profiles: (none) = core, "data" = Spark + lake + generator, "obs" = observability.
+# Plateforme Market : démarrage en une commande (voir Makefile)
+#   make up        -> core + data + obs (tout)
+#   make up-core   -> bases, Kafka, passerelle, services seulement
+# Profils : (aucun) = core, "data" = Spark + lake + générateur, "obs" = observabilité.
 
 name: market
 
-# Each service has its own Dockerfile (services/<name>/Dockerfile); the build context is the repo root.
+# Chaque service a son propre Dockerfile (services/<nom>/Dockerfile) ; le contexte de build est la racine du dépôt.
 x-service: &service
   restart: unless-stopped
   mem_limit: 256m
@@ -25,7 +25,7 @@ x-service-env: &service-env
   LOG_FORMAT: json
 
 services:
-  # ---------------------------------------------------------------- storage
+  # ---------------------------------------------------------------- stockage
   postgres:
     image: postgres:16.4
     restart: unless-stopped
@@ -42,7 +42,7 @@ services:
     ports: ["5432:5432"]
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ./db/postgres/init:/docker-entrypoint-initdb.d:ro   # roles and schemas only; tables come from each service (Alembic)
+      - ./db/postgres/init:/docker-entrypoint-initdb.d:ro   # rôles et schémas seulement ; les tables viennent de chaque service (Alembic)
       - ./db/postgres/explain:/explain:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -58,7 +58,7 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
       MONGO_INITDB_DATABASE: market
-      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}   # read-only user of the lake batch (02_analytics_reader.js)
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}   # utilisateur en lecture seule du batch du lake (02_analytics_reader.js)
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
     ports: ["27017:27017"]
     volumes:
@@ -70,8 +70,8 @@ services:
       retries: 20
     networks: [market]
 
-  # (re)creates the read-only user analytics_reader on every start: the initdb scripts only run on a
-  # fresh volume, so an older volume or a password changed in .env would make the catalog batch fail
+  # (re)crée l'utilisateur en lecture seule analytics_reader à chaque démarrage : les scripts initdb ne tournent que sur un
+  # volume neuf, donc un volume plus ancien ou un mot de passe changé dans .env ferait échouer le batch du catalogue
   mongo-users:
     image: mongo:7.0.14
     restart: "no"
@@ -88,16 +88,16 @@ services:
     networks: [market]
 
   # ---------------------------------------------------------------- streaming
-  # Kafka cluster of 3 brokers (KRaft: each node is broker and controller, no ZooKeeper).
-  # Topics have 3 replicas and min.insync.replicas=2, producers use acks=all: one broker can stop
-  # (docker compose stop kafka-2) and orders, payments and events keep flowing (make kafka-failover,
-  # docs/haute-disponibilite.md). The first broker keeps the name "kafka" (same commands as before).
+  # Cluster Kafka de 3 brokers (KRaft : chaque nœud est broker et contrôleur, pas de ZooKeeper).
+  # Les topics ont 3 réplicas et min.insync.replicas=2, les producteurs utilisent acks=all : un broker peut s'arrêter
+  # (docker compose stop kafka-2) et les commandes, paiements et événements continuent (make kafka-failover,
+  # docs/haute-disponibilite.md). Le premier broker garde le nom "kafka" (mêmes commandes qu'avant).
   kafka: &kafka-broker
     image: apache/kafka:3.8.0
     restart: unless-stopped
     mem_limit: 768m
     environment: &kafka-env
-      CLUSTER_ID: W-SHc6dFS_aODllQEXemow   # same id on the 3 nodes, formats the volumes on first start
+      CLUSTER_ID: W-SHc6dFS_aODllQEXemow   # même id sur les 3 nœuds, formate les volumes au premier démarrage
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
@@ -146,7 +146,7 @@ services:
     volumes:
       - kafka-3-data:/var/lib/kafka/data
 
-  # creates the topics (3 replicas each) once the 3 brokers answer
+  # crée les topics (3 réplicas chacun) dès que les 3 brokers répondent
   kafka-init:
     image: apache/kafka:3.8.0
     depends_on:
@@ -176,7 +176,7 @@ services:
     ports: ["8080:8080"]
     networks: [market]
 
-  # ---------------------------------------------------------------- gateway
+  # ---------------------------------------------------------------- passerelle
   kong-config:
     image: alpine:3.20
     env_file: .env
@@ -203,11 +203,11 @@ services:
       KONG_STATUS_LISTEN: 0.0.0.0:8100
       KONG_PROXY_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
-      # Docker DNS answers with a 600 s TTL: a recreated service gets a new IP that Kong would not see
-      # for 10 minutes (502). Re-resolve every 5 s and never serve a stale address.
+      # le DNS de Docker répond avec un TTL de 600 s : un service recréé a une nouvelle IP que Kong ne verrait pas
+      # pendant 10 minutes (502). Résoudre à nouveau toutes les 5 s et ne jamais servir une adresse périmée.
       KONG_DNS_VALID_TTL: "5"
-      # one worker per CPU by default: on a 16+ core laptop they no longer fit in mem_limit and are
-      # killed in a loop (signal 9), every request is cut. Two workers are plenty for a demo.
+      # un worker par CPU par défaut : sur un portable de 16 cœurs ou plus ils ne tiennent plus dans mem_limit et sont
+      # tués en boucle (signal 9), chaque requête est coupée. Deux workers suffisent largement pour une démo.
       KONG_NGINX_WORKER_PROCESSES: "2"
       KONG_DNS_STALE_TTL: "0"
     ports:
@@ -217,8 +217,8 @@ services:
       - kong-config:/kong:ro
     networks: [market]
 
-  # ---------------------------------------------------------------- services (only reachable through Kong)
-  # at start each SQL service runs its Alembic migrations, then loads its demo data if empty (start.sh)
+  # ---------------------------------------------------------------- services (joignables seulement via Kong)
+  # au démarrage, chaque service SQL lance ses migrations Alembic, puis charge ses données de démo si vide (start.sh)
   auth-service:
     <<: *service
     build: { context: ., dockerfile: services/auth-service/Dockerfile }
@@ -227,31 +227,31 @@ services:
       OTEL_SERVICE_NAME: auth-service
       DATABASE_URL: postgresql+psycopg://auth_svc:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
 
-  # orders-service runs twice (high availability): Kong spreads the calls over both instances and stops
-  # sending to one that fails its health check (gateway/kong.yml.tmpl, upstream orders-upstream).
-  # Both share the database; Saga recovery and the outbox relay are safe with several instances
-  # (docs/haute-disponibilite.md). Test: make failover (ci/load/failover.sh).
+  # orders-service tourne deux fois (haute disponibilité) : Kong répartit les appels sur les deux instances et arrête
+  # d'envoyer à celle qui échoue à son health check (gateway/kong.yml.tmpl, upstream orders-upstream).
+  # Les deux partagent la base ; la reprise des Sagas et le relais outbox sont sûrs avec plusieurs instances
+  # (docs/haute-disponibilite.md). Test : make failover (ci/load/failover.sh).
   orders-service: &orders-service
     <<: *service
     build: { context: ., dockerfile: services/orders-service/Dockerfile }
-    image: market-orders-service   # same image for both instances (same build, cached the second time)
+    image: market-orders-service   # même image pour les deux instances (même build, en cache la deuxième fois)
     environment: &orders-env
       <<: *service-env
       OTEL_SERVICE_NAME: orders-service
       OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-1
-      INSTANCE_ID: orders-1                # X-Instance header: which instance answered
+      INSTANCE_ID: orders-1                # en-tête X-Instance : quelle instance a répondu
       DATABASE_URL: postgresql+psycopg://orders_svc:${ORDERS_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
       AUTH_URL: http://auth-service:8000
       CATALOG_URL: http://catalog-service:8000
       STOCK_URL: http://stock-service:8000
       PAYMENT_URL: http://payment-service:8000
-    # fixed address: Kong's upstream targets are IPs, not names. A stopped container leaves Docker's DNS,
-    # and Kong 3.7 asks again for a failed name only every 30 s (REQUERY_INTERVAL, not configurable):
-    # a restarted instance stayed out of the rotation 20 to 45 s. With an IP, the health checks alone decide.
+    # adresse fixe : les cibles de l'upstream de Kong sont des IP, pas des noms. Un conteneur arrêté sort du DNS de Docker,
+    # et Kong 3.7 ne redemande un nom en échec que toutes les 30 s (REQUERY_INTERVAL, non configurable) :
+    # une instance redémarrée restait hors de la rotation 20 à 45 s. Avec une IP, seuls les health checks décident.
     networks:
       market: { ipv4_address: 10.213.200.11 }
 
-  # second instance: starts once the first is healthy, so only one runs the migrations and the demo seed
+  # deuxième instance : démarre quand la première est saine, pour qu'une seule lance les migrations et le seed de démo
   orders-service-2:
     <<: *orders-service
     depends_on:
@@ -292,14 +292,14 @@ services:
       <<: *service-env
       OTEL_SERVICE_NAME: catalog-service
       MONGO_URL: mongodb://catalog_svc:${CATALOG_DB_PASSWORD}@mongo:27017/market?authSource=market
-      AUTH_URL: http://auth-service:8000            # service_account token (CATALOG_SERVICE_API_KEY from .env)
+      AUTH_URL: http://auth-service:8000            # token service_account (CATALOG_SERVICE_API_KEY depuis .env)
       STOCK_URL: http://stock-service:8000
       ORDERS_URL: http://orders-service:8000
 
   dashboard-api:
     <<: *service
     build: { context: ., dockerfile: data/dashboard-api/Dockerfile }
-    # reads the lake tables in memory (pyarrow + delta-rs): 256 MB was too little once the alerts table had grown
+    # lit les tables du lake en mémoire (pyarrow + delta-rs) : 256 Mo ne suffisaient plus une fois la table des alertes grossie
     mem_limit: 512m
     depends_on:
       kafka-init:
@@ -314,15 +314,15 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       PROMETHEUS_URL: http://prometheus:9090
 
-  # ---------------------------------------------------------------- data profile: lake + Spark + generator
+  # ---------------------------------------------------------------- profil data : lake + Spark + générateur
   minio:
-    # minio/minio was removed from Docker Hub and quay.io in September 2026 (project archived).
-    # Chainguard rebuilds MinIO from source for free; only the "latest" tag is free (see ADR-004).
+    # minio/minio a été retiré de Docker Hub et de quay.io en septembre 2026 (projet archivé).
+    # Chainguard reconstruit MinIO depuis les sources gratuitement ; seul le tag "latest" est gratuit (voir ADR-004).
     image: cgr.dev/chainguard/minio:latest
     profiles: [data]
     restart: unless-stopped
     mem_limit: 512m
-    user: "0"   # the image runs as uid 65532 by default; root avoids volume permission issues locally
+    user: "0"   # l'image tourne en uid 65532 par défaut ; root évite les problèmes de permissions des volumes en local
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
@@ -333,7 +333,7 @@ services:
       - minio-data:/data
     networks: [market]
 
-  # creates the zone buckets once MinIO answers (also used to list a bucket: see scripts/smoke-test.sh)
+  # crée les buckets des zones dès que MinIO répond (sert aussi à lister un bucket : voir scripts/smoke-test.sh)
   minio-init:
     build: ./data/lake/tools
     profiles: [data]
@@ -369,7 +369,7 @@ services:
       - ivy-cache:/root/.ivy2
     networks: [market]
 
-  # KPIs per minute and alerts, straight from Kafka (data/spark/jobs/streaming_alerts.py)
+  # KPI par minute et alertes, directement depuis Kafka (data/spark/jobs/streaming_alerts.py)
   spark-alerts:
     image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
     profiles: [data]
@@ -396,10 +396,10 @@ services:
     volumes:
       - ./data/spark:/app/spark:ro
       - ./contracts:/app/contracts:ro
-      - ivy-cache-alerts:/root/.ivy2   # own cache: two Spark apps downloading into one Ivy cache can corrupt it
+      - ivy-cache-alerts:/root/.ivy2   # cache à lui : deux applications Spark qui téléchargent dans un même cache Ivy peuvent le corrompre
     networks: [market]
 
-  # load test of the order Saga (profile load, not started by `up`): make load, see ci/load/orders.js
+  # test de charge du Saga de commande (profil load, pas démarré par `up`) : make load, voir ci/load/orders.js
   k6:
     image: grafana/k6:0.54.0
     profiles: [load]
@@ -412,7 +412,7 @@ services:
       - ./ci/load/results:/results
     networks: [market]
 
-  # one-shot batch jobs, not started by `up` (profile batch): make lake-extract, make lake-staging
+  # jobs batch ponctuels, pas démarrés par `up` (profil batch) : make lake-extract, make lake-staging
   spark-batch:
     image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
     profiles: [batch]
@@ -438,7 +438,7 @@ services:
     command: ["sh", "/app/spark/submit.sh", "batch_postgres_to_raw"]
     volumes:
       - ./data/spark:/app/spark:ro
-      - ./contracts:/app/contracts:ro       # raw_to_staging reads the event schemas from the contracts
+      - ./contracts:/app/contracts:ro       # raw_to_staging lit les schémas d'événements dans les contrats
       - ivy-cache:/root/.ivy2
     networks: [market]
 
@@ -456,8 +456,8 @@ services:
       MODE: normal   # normal | black_friday
     networks: [market]
 
-  # ---------------------------------------------------------------- ui profile: the web app (ui/)
-  # static build served by nginx; the browser calls Kong on localhost:8000 (CORS allowed for :5173)
+  # ---------------------------------------------------------------- profil ui : l'application web (ui/)
+  # build statique servi par nginx ; le navigateur appelle Kong sur localhost:8000 (CORS autorisé pour :5173)
   ui:
     build: ./ui
     profiles: [ui]
@@ -468,7 +468,7 @@ services:
       - "5173:5173"
     networks: [market]
 
-  # ---------------------------------------------------------------- obs profile
+  # ---------------------------------------------------------------- profil obs
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.111.0
     profiles: [obs]
@@ -539,9 +539,9 @@ services:
 
 networks:
   market:
-    # fixed subnet for the two fixed orders-service addresses (10.213.200.x, outside the range given to
-    # the other containers). After pulling this change, an existing stack needs `make down` once (all profiles)
-    # (volumes kept) so that the network is created again with this subnet.
+    # sous-réseau fixe pour les deux adresses fixes d'orders-service (10.213.200.x, hors de la plage donnée
+    # aux autres conteneurs). Après avoir récupéré ce changement, une stack existante a besoin d'un `make down` une fois (tous les profils)
+    # (volumes gardés) pour que le réseau soit recréé avec ce sous-réseau.
     ipam:
       config:
         - subnet: 10.213.0.0/16

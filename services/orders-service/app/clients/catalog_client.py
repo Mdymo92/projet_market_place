@@ -1,4 +1,4 @@
-"""Saga step 1: read the current price of each product from the catalog (GraphQL)."""
+"""Étape 1 du Saga : lire le prix actuel de chaque produit dans le catalogue (GraphQL)."""
 
 from app.clients.resilience import ResilientClient
 from app.core.config import get_settings

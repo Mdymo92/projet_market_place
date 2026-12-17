@@ -1,4 +1,4 @@
-"""Access to the auth schema only (role auth_svc)."""
+"""Accès au schéma auth seulement (rôle auth_svc)."""
 
 from datetime import UTC, datetime
 
@@ -43,7 +43,8 @@ class TokenRepository:
         self.session.add(RefreshToken(user_id=user_id, token_hash=token_hash, expires_at=expires_at))
 
     def consume(self, token_hash: str) -> int | None:
-        """One-time use: revoke the token and return its user id, or None if unknown, used or expired."""
+        """Usage unique : révoque le token et renvoie l'id de son utilisateur, ou None s'il est inconnu, déjà utilisé
+        ou expiré."""
         token = self.session.scalars(
             select(RefreshToken)
             .where(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every test suite: each service on its own (each has its own `app` package), then the cross-service checks.
+# Lance toutes les suites de tests : chaque service séparément (chacun a son propre paquet `app`), puis les contrôles transverses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 status=0

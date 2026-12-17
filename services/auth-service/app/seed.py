@@ -1,7 +1,7 @@
-"""Container start (start.sh): create the test accounts if they are missing, before serving.
+"""Démarrage du conteneur (start.sh) : crée les comptes de test s'ils manquent, avant de servir.
 
-Same code as `make seed` (app/seed_users.py), idempotent, so a fresh stack (`make up` after `make clean`)
-can be logged into without a second command.
+Même code que `make seed` (app/seed_users.py), idempotent, pour qu'on puisse se connecter à une stack neuve
+(`make up` après `make clean`) sans deuxième commande.
 """
 
 from app.seed_users import main

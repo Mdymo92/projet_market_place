@@ -9,15 +9,15 @@ export interface ApiState<T> {
 }
 
 /**
- * Load data with `fetcher` (null key = skip). Refetches when the key changes and every `refreshMs` if given;
- * the last data of the same key stays on screen while a refresh runs. The key says what is asked: the fetcher
- * of the latest render is used, but only a new key (or reload) starts a new request.
+ * Charge des données avec `fetcher` (clé null = ignorer). Recharge quand la clé change et toutes les `refreshMs` si donné ;
+ * les dernières données de la même clé restent à l'écran pendant un rechargement. La clé dit ce qui est demandé : le fetcher
+ * du dernier rendu est utilisé, mais seule une nouvelle clé (ou reload) lance une nouvelle requête.
  */
 export function useQuery<T>(key: string | null, fetcher: (signal: AbortSignal) => Promise<T>, refreshMs?: number): ApiState<T> {
-  // answers are kept with their key: after a change of key (another day) the old figures are not shown
+  // les réponses sont gardées avec leur clé : après un changement de clé (un autre jour), les anciens chiffres ne sont pas montrés
   const [result, setResult] = useState<{ key: string; data?: T; error?: Error }>()
   const [tick, setTick] = useState(0)
-  // the request (key + tick) whose answer arrived last: loading while it differs from the current one
+  // la requête (clé + tick) dont la réponse est arrivée en dernier : chargement tant qu'elle diffère de la requête courante
   const [doneKey, setDoneKey] = useState<string>()
   const fetcherRef = useRef(fetcher)
   useEffect(() => {
@@ -35,7 +35,7 @@ export function useQuery<T>(key: string | null, fetcher: (signal: AbortSignal) =
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         const error = err instanceof Error ? err : new Error(String(err))
-        // a failed refresh keeps the last figures of the same key on screen, with the error
+        // un rechargement en échec garde à l'écran les derniers chiffres de la même clé, avec l'erreur
         setResult((last) => ({ key, data: last?.key === key ? last.data : undefined, error }))
       })
       .finally(() => {
@@ -54,12 +54,12 @@ export function useQuery<T>(key: string | null, fetcher: (signal: AbortSignal) =
   return { data: current?.data, error: current?.error, loading: key !== null && doneKey !== requestKey, reload }
 }
 
-/** GET a REST route of the API (null path = skip). */
+/** GET d'une route REST de l'API (chemin null = ignorer). */
 export function useApi<T>(path: string | null, refreshMs?: number): ApiState<T> {
   return useQuery<T>(path, (signal) => getJson<T>(path ?? '', signal), refreshMs)
 }
 
-/** A GraphQL query of the catalog; refetched when the query or its variables change. */
+/** Une requête GraphQL du catalogue ; rechargée quand la requête ou ses variables changent. */
 export function useGraphql<T>(query: string | null, variables: Record<string, unknown> = {}, refreshMs?: number): ApiState<T> {
   const key = query === null ? null : `${query}|${JSON.stringify(variables)}`
   return useQuery<T>(key, (signal) => graphql<T>(query ?? '', variables, signal), refreshMs)

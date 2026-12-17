@@ -2,23 +2,23 @@ import { useState } from 'react'
 
 export interface Series {
   name: string
-  className: string // series-1, series-2, series-3 (colors in styles.css)
-  values: (number | null)[] // null = no data: the line is cut there
+  className: string // series-1, series-2, series-3 (couleurs dans styles.css)
+  values: (number | null)[] // null = pas de donnée : la ligne est coupée là
 }
 
 interface LineChartProps {
-  labels: string[] // one per point (x axis, shown in the tooltip)
+  labels: string[] // un par point (axe x, affiché dans l'infobulle)
   series: Series[]
   height?: number
   ariaLabel: string
-  format?: (value: number) => string // values in the tooltip and on the y axis
-  threshold?: { value: number; label: string } // dashed line, e.g. an objective
+  format?: (value: number) => string // valeurs dans l'infobulle et sur l'axe y
+  threshold?: { value: number; label: string } // ligne pointillée, par exemple un objectif
 }
 
 const W = 640
 const PAD = { top: 12, right: 80, bottom: 22, left: 8 }
 
-/** Runs of consecutive known points: a gap (null) cuts the line instead of dropping it to zero. */
+/** Suites de points connus consécutifs : un trou (null) coupe la ligne au lieu de la faire tomber à zéro. */
 function segments(values: (number | null)[]): { i: number; v: number }[][] {
   const out: { i: number; v: number }[][] = []
   let run: { i: number; v: number }[] = []
@@ -37,7 +37,7 @@ function lastKnown(values: (number | null)[]): number {
   return 0
 }
 
-/** Lines on one shared y axis, legend + direct labels at the line ends, crosshair tooltip. */
+/** Lignes sur un même axe y, légende + étiquettes directes au bout des lignes, infobulle en réticule. */
 export function LineChart({ labels, series, height = 180, ariaLabel, format = String, threshold }: LineChartProps) {
   const [hover, setHover] = useState<number | null>(null)
   const n = labels.length
@@ -48,7 +48,7 @@ export function LineChart({ labels, series, height = 180, ariaLabel, format = St
   const x = (i: number) => PAD.left + (n <= 1 ? innerW : (i / (n - 1)) * innerW)
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH
 
-  // direct labels at the line ends, pushed apart when two end values are close
+  // étiquettes directes au bout des lignes, écartées quand deux valeurs finales sont proches
   const labelY = new Map<string, number>()
   const ends = series.map((s) => ({ name: s.name, y: y(lastKnown(s.values)) + 4 })).sort((a, b) => a.y - b.y)
   ends.forEach((end, i) => labelY.set(end.name, i > 0 ? Math.max(end.y, (labelY.get(ends[i - 1].name) ?? 0) + 13) : end.y))

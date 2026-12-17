@@ -1,4 +1,4 @@
-"""Contract first: every path of contracts/openapi/dashboard.yaml exists in this service."""
+"""Contrat d'abord : chaque chemin de contracts/openapi/dashboard.yaml existe dans ce service."""
 
 import yaml
 

@@ -1,16 +1,16 @@
-"""Resilience for calls to other services (volet 3): timeout, retry, circuit breaker, bulkhead.
+"""Résilience des appels aux autres services (volet 3) : timeout, retry, circuit breaker, bulkhead.
 
-One ResilientClient per dependency, e.g. in the orders service:
+Un ResilientClient par dépendance, par exemple dans le service commandes :
     stock = ResilientClient("stock", settings.stock_url)
     resp = await stock.post("/v1/inventory/reservations", json=..., headers=...)
 
-- timeout: every call gives up after `timeout_s` (default 2 s)
-- retry: up to 3 attempts with exponential backoff, only on network errors and 502/503/504
-- circuit breaker: after 5 failures in a row the circuit opens for 30 s and calls fail fast
-  with CircuitOpen (the API answers 503 instead of hanging); after 30 s one trial call goes through
-  (half-open): a success closes the circuit, a failure opens it for 30 s more
-- bulkhead: at most `max_concurrent` calls in flight to this dependency, so a slow service
-  cannot use up all the workers of the caller
+- timeout : chaque appel abandonne après `timeout_s` (2 s par défaut)
+- retry : jusqu'à 3 tentatives avec un délai exponentiel, seulement sur erreur réseau et 502/503/504
+- circuit breaker : après 5 échecs d'affilée le circuit s'ouvre pendant 30 s et les appels échouent tout de suite
+  avec CircuitOpen (l'API répond 503 au lieu de rester bloquée) ; après 30 s un appel d'essai passe
+  (semi-ouvert) : un succès ferme le circuit, un échec le rouvre pour 30 s de plus
+- bulkhead : au plus `max_concurrent` appels en cours vers cette dépendance, pour qu'un service lent
+  ne puisse pas occuper tous les workers de l'appelant
 """
 
 import asyncio
@@ -25,7 +25,7 @@ log = logging.getLogger("resilience")
 
 
 class CircuitOpen(Exception):
-    """The dependency is considered down; fail fast."""
+    """La dépendance est considérée comme tombée ; échouer tout de suite."""
 
 
 class RetryableStatus(Exception):
@@ -43,7 +43,7 @@ class ResilientClient:
         max_concurrent: int = 10,
         fail_max: int = 5,
         reset_timeout_s: int = 30,
-        transport: httpx.AsyncBaseTransport | None = None,  # tests inject a fake transport
+        transport: httpx.AsyncBaseTransport | None = None,  # les tests injectent un faux transport
     ):
         self.name = name
         self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
@@ -81,14 +81,16 @@ class ResilientClient:
         return await self.request("PUT", url, **kwargs)
 
     def _allowed(self) -> bool:
-        """Closed: yes. Open: no, until reset_timeout has passed; then half-open, one trial call goes through.
+        """Fermé : oui. Ouvert : non, jusqu'à ce que reset_timeout soit passé ; ensuite semi-ouvert, un appel d'essai
+        passe.
 
-        pybreaker only leaves the open state inside breaker.call(): checking current_state alone would keep
-        the circuit open forever (found by the fault injection test: payment back, orders still refused).
+        pybreaker ne quitte l'état ouvert que dans breaker.call() : regarder current_state seul garderait
+        le circuit ouvert pour toujours (trouvé par le test d'injection de pannes : paiement revenu, commandes
+        toujours refusées).
         """
         if self.breaker.current_state != pybreaker.STATE_OPEN:
             return True
-        opened_at = self.breaker._state_storage.opened_at  # naive UTC, as pybreaker writes it
+        opened_at = self.breaker._state_storage.opened_at  # UTC naïf, comme pybreaker l'écrit
         now = datetime.now(UTC).replace(tzinfo=None)
         if opened_at and now < opened_at + timedelta(seconds=self.breaker.reset_timeout):
             return False

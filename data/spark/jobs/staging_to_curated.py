@@ -1,18 +1,19 @@
-"""Spark batch: lake staging zone -> curated zone (volet 2).
+"""Batch Spark : zone staging du lake -> zone curated (volet 2).
 
-Curated = the business entities, clean and joined, ready to be aggregated:
-  orders        one row per order, with its customer hash, units, and whether it counts as revenue
-  order_lines   one row per order line, with its amount
-  stock_daily   stock of each product in each warehouse, per day, with the warehouse name and capacity
-  sessions      one row per visitor session (from the click events): views, cart, checkout, abandoned cart
-  session_products  one row per session and product it looked at or put in the cart (for "souris similaires")
-  shipments     shipment events, one row each
-  products      the product catalog from MongoDB, one row per product (its latest staged snapshot), with
-                the typed attributes (brand, connection, weight, DPI, ...) and the others as JSON text
-Days and hours are counted in Europe/Paris (LAKE_TZ): "today" on the dashboard is the French day.
-Each table is rebuilt from staging on every run (small volumes), partitioned by date.
+Curated = les entités métier, propres et jointes, prêtes à être agrégées :
+  orders        une ligne par commande, avec le hash de son client, les unités, et si elle compte dans le chiffre
+  d'affaires
+  order_lines   une ligne par ligne de commande, avec son montant
+  stock_daily   stock de chaque produit dans chaque entrepôt, par jour, avec le nom et la capacité de l'entrepôt
+  sessions      une ligne par session visiteur (à partir des clics) : vues, panier, passage en caisse, panier abandonné
+  session_products  une ligne par session et produit regardé ou mis au panier (pour les "souris similaires")
+  shipments     événements d'expédition, une ligne chacun
+  products      le catalogue produits de MongoDB, une ligne par produit (son dernier snapshot en staging), avec
+                les attributs typés (marque, connexion, poids, DPI, ...) et les autres en texte JSON
+Les jours et heures sont comptés en Europe/Paris (LAKE_TZ) : "aujourd'hui" sur le dashboard est le jour français.
+Chaque table est reconstruite depuis staging à chaque lancement (petits volumes), partitionnée par date.
 
-Run: make lake-curated   (after make lake-staging)
+Lancement : make lake-curated   (après make lake-staging)
 """
 
 import os
@@ -22,7 +23,7 @@ STAGING = "s3a://staging"
 CURATED = "s3a://curated"
 LAKE_TZ = os.getenv("LAKE_TZ", "Europe/Paris")
 
-# statuses of an order whose money is earned (contracts/openapi/orders.yaml OrderStatus)
+# statuts d'une commande dont l'argent est acquis (contracts/openapi/orders.yaml OrderStatus)
 REVENUE_STATUSES = ["paid", "preparing", "delivered"]
 NOT_REVENUE_STATUSES = ["pending", "payment_failed", "cancelled"]
 
@@ -38,21 +39,22 @@ TABLES = {
 
 
 def local(column: str):
-    """UTC timestamp -> Europe/Paris wall clock (the day and hour people see)."""
+    """Timestamp UTC -> heure locale Europe/Paris (le jour et l'heure que les gens voient)."""
     from pyspark.sql import functions as F
 
     return F.from_utc_timestamp(F.col(column), LAKE_TZ)
 
 
 def latest_snapshot(df):
-    """The current state of a PostgreSQL table: its most recent staged snapshot."""
+    """L'état actuel d'une table PostgreSQL : son snapshot le plus récent en staging."""
     from pyspark.sql import functions as F
 
     last = df.agg(F.max("snapshot_date")).first()[0]
     return df.where(F.col("snapshot_date") == F.lit(last))
 
 
-# ---------------------------------------------------------------- transforms (DataFrame in, DataFrame out)
+# ---------------------------------------------------------------- transformations (DataFrame en entrée, DataFrame en
+# sortie)
 
 
 def build_orders(orders, items, customers):
@@ -89,7 +91,7 @@ def build_order_lines(items, curated_orders):
     items = latest_snapshot(items).withColumn("order_id", F.col("order_id").cast("long"))
     header = curated_orders.select(
         F.col("order_id").alias("o_order_id"), "status", "is_revenue", "order_date"
-    )  # a line without its order (should not happen) is left out
+    )  # une ligne sans sa commande (ne devrait pas arriver) est laissée de côté
     return items.join(header, items["order_id"] == header["o_order_id"]).select(
         "order_id",
         F.col("product_id").cast("long").alias("product_id"),
@@ -103,7 +105,7 @@ def build_order_lines(items, curated_orders):
 
 
 def build_stock_daily(stock, warehouses):
-    """Every day that has a snapshot keeps its own stock: the history of the logistics tab."""
+    """Chaque jour qui a un snapshot garde son propre stock : l'historique de l'onglet logistique."""
     from pyspark.sql import functions as F
 
     w = warehouses.select(
@@ -125,7 +127,7 @@ def build_stock_daily(stock, warehouses):
 
 
 def build_sessions(clicks):
-    """One row per session_id. Abandoned cart: something added, no checkout started."""
+    """Une ligne par session_id. Panier abandonné : quelque chose ajouté, aucun passage en caisse commencé."""
     from pyspark.sql import functions as F
 
     def count_type(event_type):
@@ -146,8 +148,9 @@ def build_sessions(clicks):
 
 
 def build_session_products(clicks):
-    """One row per (session, product) the visitor looked at or added to the cart. A visitor comparing mice opens
-    several of them in one session: the consumption job counts these pairs (co-views) for the recommendations."""
+    """Une ligne par (session, produit) que le visiteur a regardé ou ajouté au panier. Un visiteur qui compare des
+    souris en ouvre
+    plusieurs dans une session : le job consumption compte ces paires (vues communes) pour les recommandations."""
     from pyspark.sql import functions as F
 
     looked = clicks.where(F.col("product_id").isNotNull() & F.col("event_type").isin("product_view", "add_to_cart"))
@@ -177,7 +180,7 @@ def build_shipments(events):
 
 
 def build_products(catalog):
-    """Current state of the catalog: the last staged snapshot, one row per product."""
+    """État actuel du catalogue : le dernier snapshot en staging, une ligne par produit."""
     from pyspark.sql import functions as F
 
     catalog = latest_snapshot(catalog)

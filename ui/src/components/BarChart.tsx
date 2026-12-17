@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 export interface Bar {
   key: string
-  label: string // axis label
+  label: string // étiquette d'axe
   value: number
   tooltip: string
 }
@@ -10,7 +10,7 @@ export interface Bar {
 interface BarChartProps {
   bars: Bar[]
   height?: number
-  /** show one axis label every n bars */
+  /** afficher une étiquette d'axe toutes les n barres */
   labelEvery?: number
   ariaLabel: string
 }
@@ -18,14 +18,14 @@ interface BarChartProps {
 const W = 640
 const PAD = { top: 12, right: 8, bottom: 22, left: 8 }
 
-/** Single-series vertical bars (one color, the title names the series), hover tooltip per bar. */
+/** Barres verticales à une seule série (une couleur, le titre nomme la série), infobulle au survol par barre. */
 export function BarChart({ bars, height = 180, labelEvery = 1, ariaLabel }: BarChartProps) {
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(1, ...bars.map((b) => b.value))
   const innerW = W - PAD.left - PAD.right
   const innerH = height - PAD.top - PAD.bottom
   const slot = innerW / Math.max(1, bars.length)
-  const barW = Math.max(2, Math.min(28, slot - 2)) // 2px gap between bars
+  const barW = Math.max(2, Math.min(28, slot - 2)) // 2px d'écart entre les barres
   const active = hover === null ? null : bars[hover]
 
   return (
@@ -39,7 +39,7 @@ export function BarChart({ bars, height = 180, labelEvery = 1, ariaLabel }: BarC
           const r = Math.min(4, barW / 2, h)
           return (
             <g key={bar.key} onMouseEnter={() => setHover(i)}>
-              {/* hit target: the whole column, bigger than the bar */}
+              {/* zone de survol : toute la colonne, plus grande que la barre */}
               <rect x={PAD.left + i * slot} y={PAD.top} width={slot} height={innerH} fill="transparent" />
               {h > 0 && (
                 <path

@@ -1,5 +1,5 @@
-"""Auth service: short service_account token for calls to the other services (slide 11),
-and the profile of a customer, read with the customer's own token."""
+"""Service auth : token service_account court pour les appels aux autres services (slide 11),
+et le profil d'un client, lu avec le token du client lui-même."""
 
 import time
 
@@ -29,7 +29,7 @@ class AuthClient:
         return self._token
 
     async def me(self, user_token: str) -> dict:
-        """GET /v1/auth/me with the caller's token: {id, email, name, roles}."""
+        """GET /v1/auth/me avec le token de l'appelant : {id, email, name, roles}."""
         resp = await self._http.get("/v1/auth/me", headers={"Authorization": f"Bearer {user_token}"})
         resp.raise_for_status()
         return resp.json()

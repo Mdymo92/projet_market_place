@@ -1,4 +1,4 @@
-"""Calls to the stock service: create the stock lines of a new product, read them, remove them on delete."""
+"""Appels au service stock : créer les lignes de stock d'un nouveau produit, les lire, les retirer à la suppression."""
 
 import httpx
 
@@ -19,12 +19,14 @@ class StockClient:
         )
 
     async def stock_lines(self, token: str) -> list[dict]:
-        """Every stock line (product_id, warehouse_id, quantity): about 600 rows, one call for the whole catalog."""
+        """Chaque ligne de stock (product_id, warehouse_id, quantity) : environ 600 lignes, un seul appel pour tout le
+        catalogue."""
         resp = await self._http.get("/v1/inventory/stock", headers={"Authorization": f"Bearer {token}"})
         resp.raise_for_status()
         return resp.json()
 
     async def remove_product(self, product_id: int, token: str) -> httpx.Response:
-        """Drop the empty stock lines of a deleted product (204; 409 if units or reservations are left)."""
+        """Retire les lignes de stock vides d'un produit supprimé (204 ; 409 s'il reste des unités ou des
+        réservations)."""
         headers = {"Authorization": f"Bearer {token}"}
         return await self._http.request("DELETE", f"/v1/inventory/{product_id}", headers=headers)

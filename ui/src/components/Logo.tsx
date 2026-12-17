@@ -1,5 +1,5 @@
-// The Clic & Frag mark: a gaming mouse seen from above, its wheel in the brand green, inside a crosshair.
-// Inline SVG (no image file), colors from the CSS variables so it follows the theme.
+// Le logo Clic & Frag : une souris gamer vue de dessus, sa molette dans le vert de la marque, dans un réticule.
+// SVG en ligne (pas de fichier image), couleurs tirées des variables CSS pour suivre le thème.
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg className="logo-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -11,7 +11,7 @@ export function LogoMark({ size = 28 }: { size?: number }) {
   )
 }
 
-/** Mark + wordmark "CLIC & FRAG"; the ampersand carries the accent. */
+/** Logo + logotype "CLIC & FRAG" ; l'esperluette porte l'accent. */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <span className="logo">

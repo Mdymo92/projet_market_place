@@ -1,4 +1,4 @@
-"""Payment: stored even when refused, idempotent on the key, one event per new payment, contract kept."""
+"""Paiement : enregistré même refusé, idempotent sur la clé, un événement par nouveau paiement, contrat respecté."""
 
 import json
 from pathlib import Path

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Creates the Kafka topics used by the platform (auto-create is disabled on purpose).
-# Partitioning: inventory and shipments are keyed by warehouse_id (see ADR on Kafka partitioning).
-# High availability: 3 replicas per partition (one on each broker) and min.insync.replicas=2, so with
-# acks=all a write is confirmed by 2 brokers at least and the cluster keeps working with one broker down.
+# Crée les topics Kafka utilisés par la plateforme (la création automatique est désactivée exprès).
+# Partitionnement : inventory et shipments ont pour clé warehouse_id (voir l'ADR sur le partitionnement Kafka).
+# Haute disponibilité : 3 réplicas par partition (un sur chaque broker) et min.insync.replicas=2, donc avec
+# acks=all une écriture est confirmée par 2 brokers au moins et le cluster continue de fonctionner avec un broker tombé.
 set -euo pipefail
 
 BOOTSTRAP="${KAFKA_BOOTSTRAP:-kafka:9092,kafka-2:9092,kafka-3:9092}"

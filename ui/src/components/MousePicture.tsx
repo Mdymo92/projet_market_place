@@ -1,5 +1,5 @@
-// The picture of a product: its real photo when the catalog seed has one (lib/photos.ts), otherwise, or if the
-// file fails to load, the mouse drawn from its specs (MouseVisual).
+// L'image d'un produit : sa vraie photo quand le seed du catalogue en a une (lib/photos.ts), sinon, ou si le
+// fichier ne se charge pas, la souris dessinée à partir de ses specs (MouseVisual).
 import { useState } from 'react'
 import { photoUrl } from '../lib/photos'
 import { MouseVisual } from './MouseVisual'

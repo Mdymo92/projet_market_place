@@ -1,6 +1,6 @@
-"""Product.stock: total units per product, from the inventory service, one call for a whole page.
+"""Product.stock : total des unités par produit, depuis le service inventory, un seul appel pour toute une page.
 
-The stock and auth services are fakes; the clock is a fake too, so the 5 s cache is checked without waiting.
+Les services stock et auth sont des faux ; l'horloge aussi, donc le cache de 5 s est vérifié sans attendre.
 """
 
 import asyncio
@@ -29,11 +29,11 @@ class FakeStock:
         self.down = False
 
     async def stock_lines(self, token):
-        assert token == "svc-token"  # the catalog's own account, never the visitor's token
+        assert token == "svc-token"  # le compte propre au catalogue, jamais le token du visiteur
         self.calls += 1
         if self.down:
             raise httpx.ConnectError("stock service down")
-        await asyncio.sleep(0)  # let the other resolvers of the page run meanwhile
+        await asyncio.sleep(0)  # laisser tourner les autres resolvers de la page pendant ce temps
         return LINES
 
 
@@ -74,7 +74,7 @@ def test_a_page_of_products_costs_one_call_then_the_cache_holds_5_s(totals, stoc
     totals._clock.now += 4
     run(totals.of(1))
     assert stock.calls == 1
-    totals._clock.now += 2  # past 5 s: asked again
+    totals._clock.now += 2  # au-delà de 5 s : redemandé
     run(totals.of(1))
     assert stock.calls == 2
 
@@ -84,9 +84,9 @@ def test_stock_service_down_gives_null_and_waits_before_asking_again(totals, sto
     assert run(totals.of(1)) is None
     totals._clock.now += 10
     assert run(totals.of(1)) is None
-    assert stock.calls == 1  # not hammered while it is down
+    assert stock.calls == 1  # pas martelé tant qu'il est tombé
     stock.down = False
-    totals._clock.now += 6  # 16 s after the failure
+    totals._clock.now += 6  # 16 s après l'échec
     assert run(totals.of(1)) == 15
 
 

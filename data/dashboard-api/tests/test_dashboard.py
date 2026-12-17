@@ -1,4 +1,4 @@
-"""The dashboard endpoints on a small Delta lake written on disk (same tables and types as the Spark job)."""
+"""Les routes du dashboard sur un petit lake Delta écrit sur disque (mêmes tables et types que le job Spark)."""
 
 from datetime import date
 
@@ -47,14 +47,14 @@ def test_low_stock_from_the_stock_api_with_names(client, token, lake):
         "warehouse_id": 1,
         "warehouse": "Paris Nord - Gonesse",
         "quantity": 0,
-    }  # most urgent first
+    }  # les plus urgents d'abord
     assert r[1]["warehouse"] == "Marseille Vitrolles"
 
 
 def test_warehouses_live_fill_and_units_shipped_today(client, token, lake):
     r = {w["warehouse"]: w for w in client.get("/v1/dashboard/warehouses", headers=token("logistics")).json()}
     assert r["Marseille Vitrolles"]["near_saturation"] is True
-    assert r["Paris Nord - Gonesse"]["stored_units"] == 120  # live value, not the lake's 100
+    assert r["Paris Nord - Gonesse"]["stored_units"] == 120  # valeur en direct, pas le 100 du lake
     assert r["Paris Nord - Gonesse"]["units_shipped_today"] == 12
 
 
@@ -104,7 +104,7 @@ def test_services_health_status_rules():
     assert health["auth-service"].status == "ok" and health["auth-service"].p95_latency_ms == 42.0
     assert health["orders-service"].status == "degraded" and health["orders-service"].error_rate == 0.5
     assert health["stock-service"].status == "down"
-    assert health["payment-service"].status == "down"  # no metrics at all
+    assert health["payment-service"].status == "down"  # aucune métrique
 
 
 def test_alerts_newest_first_with_context(client, token, lake):
@@ -117,7 +117,7 @@ def test_alerts_newest_first_with_context(client, token, lake):
 
 
 def test_realtime_last_minutes(client, token, lake):
-    # "now" is 11:00 UTC: the last 15 minutes hold the 10:50 and 10:59 windows
+    # "maintenant" est 11:00 UTC : les 15 dernières minutes contiennent les fenêtres de 10:50 et 10:59
     r = client.get("/v1/dashboard/realtime?minutes=15", headers=token("catalog_manager")).json()
     assert [m["window_start"][11:16] for m in r] == ["10:50", "10:59"]
     assert r[0]["max_ingest_latency_ms"] == 51.0
@@ -145,7 +145,7 @@ def test_alert_stream_sends_each_alert_once(client, token, lake):
             body = "".join(r.iter_text())
     finally:
         app.dependency_overrides.pop(get_alert_stream, None)
-    assert body.count("event: alert") == 2  # the duplicate is dropped
+    assert body.count("event: alert") == 2  # le doublon est écarté
     assert '"alert_id": "abandoned_cart:s9"' in body
 
 
@@ -199,7 +199,8 @@ def test_kafka_alert_event_maps_to_the_dashboard_alert():
 
 
 def test_concurrent_requests_read_a_table_once(lake_root, monkeypatch):
-    # a page opens with ~10 calls at once: each reading the whole alerts table went over the 256 MB of the service
+    # une page s'ouvre avec ~10 appels en même temps : chacun lisant toute la table des alertes dépassait les 256 Mo
+    # du service
     import threading
 
     import deltalake
@@ -211,7 +212,7 @@ def test_concurrent_requests_read_a_table_once(lake_root, monkeypatch):
 
     def slow_table(*args, **kwargs):
         opened.append(args[0])
-        threading.Event().wait(0.2)  # a slow MinIO read: the other requests arrive meanwhile
+        threading.Event().wait(0.2)  # une lecture MinIO lente : les autres requêtes arrivent pendant ce temps
         return real(*args, **kwargs)
 
     monkeypatch.setattr(deltalake, "DeltaTable", slow_table)
@@ -228,13 +229,13 @@ def test_concurrent_requests_read_a_table_once(lake_root, monkeypatch):
 
 def test_similar_products_best_first_without_archived_ones(client, token, lake):
     r = client.get("/v1/dashboard/products/1/similar", headers=token("customer"))
-    assert r.status_code == 200  # the shop shows them: every role that reads the catalog
+    assert r.status_code == 200  # la boutique les montre : chaque rôle qui lit le catalogue
     body = r.json()
     assert body["product_id"] == 1 and body["data_as_of"].startswith("2026-12-02T11:00")
-    # 7 was archived after the batch: left out, and the ranks close up
+    # 7 a été archivé après le batch : écarté, et les rangs se resserrent
     assert [(p["rank"], p["product_id"]) for p in body["items"]] == [(1, 2), (2, 3)]
     first = body["items"][0]
-    assert first["name"] == "Razer Viper V3 Pro"  # live catalog name over the lake's
+    assert first["name"] == "Razer Viper V3 Pro"  # le nom du catalogue en direct plutôt que celui du lake
     assert first["reasons"] == ["même connexion", "vues ensemble dans 12 sessions"]
     assert (first["score"], first["co_views"], first["co_purchases"]) == (0.82, 12, 2)
     assert body["items"][1]["reasons"] == []
@@ -266,5 +267,5 @@ def test_similar_products_when_the_catalog_is_down(lake_root):
 
     service = DashboardService(LakeRepository(root=str(lake_root), storage_options={}), catalog=DownCatalog())
     r = asyncio.run(service.similar_products("t", 1))
-    assert [p.product_id for p in r.items] == [2, 7, 3]  # the lake's list as is
+    assert [p.product_id for p in r.items] == [2, 7, 3]  # la liste du lake telle quelle
     assert r.items[0].name == "old name of 2"

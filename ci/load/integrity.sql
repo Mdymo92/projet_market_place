@@ -1,9 +1,9 @@
--- Integrity after a load test: every rule below must give 0 violations.
+-- Intégrité après un test de charge : chaque règle ci-dessous doit donner 0 violation.
 --
--- Run as the PostgreSQL admin (a test tool reads the three schemas; the services never do, see CONTRIBUTING.md):
---   psql -v since=<last order id before the test> -v hot=<hot product> -v hot_initial=<its stock before>
+-- À lancer en admin PostgreSQL (un outil de test lit les trois schémas ; les services jamais, voir CONTRIBUTING.md) :
+--   psql -v since=<dernier id de commande avant le test> -v hot=<produit disputé> -v hot_initial=<son stock avant>
 --        -f ci/load/integrity.sql
--- Only the orders placed by the test (id > :since) are checked; the seed orders have no Saga.
+-- Seules les commandes passées par le test (id > :since) sont vérifiées ; les commandes du seed n'ont pas de Saga.
 
 \set ON_ERROR_STOP on
 \pset footer off
@@ -75,5 +75,5 @@ checks(rule, violations) AS (
 )
 SELECT rule, violations FROM checks ORDER BY rule COLLATE "C";
 
--- what the test did, for the report
+-- ce qu'a fait le test, pour le rapport
 SELECT status, count(*) AS orders, sum(total_cents) AS total_cents FROM orders.orders WHERE id > :since GROUP BY 1 ORDER BY 1;

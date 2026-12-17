@@ -1,4 +1,4 @@
-"""/v1/inventory: stock lines and reservations (contract: contracts/openapi/stock.yaml)."""
+"""/v1/inventory : lignes de stock et réservations (contrat : contracts/openapi/stock.yaml)."""
 
 from fastapi import APIRouter, Depends, Header, Response
 
@@ -50,7 +50,7 @@ def reserve(
 ):
     reservations, created = service.reserve(body, idempotency_key)
     if not created:
-        response.status_code = 200  # same key again: same reservations, nothing changed
+        response.status_code = 200  # même clé à nouveau : mêmes réservations, rien de changé
     return reservations
 
 

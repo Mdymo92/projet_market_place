@@ -26,7 +26,7 @@ export function StreamBadge({ status }: { status: StreamStatus }) {
   )
 }
 
-/** One line for alerts that come by the dozen (abandoned carts): how many arrived live, and the last one. */
+/** Une ligne pour les alertes qui arrivent par dizaines (paniers abandonnés) : combien sont arrivées en direct, et la dernière. */
 export function AlertCountLine({ label, count }: { label: string; count: AlertCount | undefined }) {
   if (!count?.last) return null
   return (
@@ -40,7 +40,7 @@ export function AlertCountLine({ label, count }: { label: string; count: AlertCo
   )
 }
 
-/** Product names (catalog) and warehouse names (Stock API) of the stock alerts listed. */
+/** Noms des produits (catalogue) et des entrepôts (API Stock) des alertes de stock listées. */
 function useAlertNames(alerts: Alert[]): AlertNames {
   const ids = alerts.filter((a) => a.type === 'low_stock').map((a) => Number(a.context?.product_id))
   const products = useGraphql<Record<string, { name: string } | null>>(productNamesQuery(ids))
@@ -53,8 +53,8 @@ function useAlertNames(alerts: Alert[]): AlertNames {
 }
 
 /**
- * order "severity": critical alerts first, then warnings, then info; newest first inside each level.
- * order "date": newest first. Each line shows its day and time in French time.
+ * ordre "severity" : alertes critiques d'abord, puis avertissements, puis info ; les plus récentes d'abord dans chaque niveau.
+ * ordre "date" : les plus récentes d'abord. Chaque ligne montre son jour et son heure en heure française.
  */
 export function AlertList({ alerts, liveIds, order = 'severity' }: { alerts: Alert[]; liveIds: ReadonlySet<string>; order?: 'severity' | 'date' }) {
   const names = useAlertNames(alerts)

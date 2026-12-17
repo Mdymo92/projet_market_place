@@ -1,7 +1,7 @@
-// Tab 3, Catalogue: the products of the catalog service (POST /graphql), searched and filtered, with the
-// category-specific attributes of each one. Roles with catalog:write (admin, catalog_manager) also create,
-// edit, archive and delete products. Customers see the shop: active products only (the service filters).
-// Each sheet ends with "Souris similaires", computed by the lake (Spark) from the specs, clicks and orders.
+// Onglet 3, Catalogue : les produits du service catalogue (POST /graphql), recherchés et filtrés, avec les
+// attributs propres à la catégorie de chacun. Les rôles avec catalog:write (admin, catalog_manager) peuvent aussi créer,
+// modifier, archiver et supprimer des produits. Les clients voient la boutique : produits actifs seulement (le service filtre).
+// Chaque fiche finit par "Souris similaires", calculées par le lake (Spark) à partir des specs, des clics et des commandes.
 import { useEffect, useState, type ReactNode } from 'react'
 import { graphql } from '../api'
 import { MousePicture } from '../components/MousePicture'
@@ -37,7 +37,7 @@ type Editing = { mode: 'create' } | { mode: 'edit'; product: Product } | null
 
 export function Catalogue({ roles }: { roles: Role[] }) {
   const writer = can(roles, 'catalog:write')
-  // staff also see archived products; the shop view (customer) only gets active ones from the service
+  // le personnel voit aussi les produits archivés ; la vue boutique (client) ne reçoit du service que les actifs
   const staff = roles.some((r) => r !== 'customer')
   const [filters, setFilters] = useState<CatalogFilters>({ search: '', category: '', status: '', maxPrice: '' })
   const [offset, setOffset] = useState(0)
@@ -46,7 +46,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
   const [notice, setNotice] = useState<string>()
   const [view, setView] = useState<'grid' | 'list'>('grid')
 
-  // the search box asks the service 300 ms after the last key, not at every key
+  // la zone de recherche interroge le service 300 ms après la dernière touche, pas à chaque touche
   const [search, setSearch] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -66,7 +66,7 @@ export function Catalogue({ roles }: { roles: Role[] }) {
     setOffset(0)
   }
 
-  // a "souris similaire" may be on another page of the list: ask the catalog for it
+  // une "souris similaire" peut être sur une autre page de la liste : la demander au catalogue
   const openProduct = async (productId: number) => {
     try {
       const { product } = await graphql<{ product: Product | null }>(PRODUCT_QUERY, { id: productId })
@@ -257,7 +257,7 @@ function StockBadge({ stock }: { stock: number | null | undefined }) {
   )
 }
 
-/** One product of the grid: photo (or drawn visual), brand, name, three key specs, price and stock. */
+/** Un produit de la grille : photo (ou visuel dessiné), marque, nom, trois specs clés, prix et stock. */
 function ProductTile({ product, selected, onSelect }: { product: Product; selected: boolean; onSelect: () => void }) {
   const specs = specsOf(product)
   const archived = product.status === 'inactive'
@@ -346,7 +346,7 @@ function ProductCard({
       const { deleteProduct: r } = await graphql<{ deleteProduct: { productId: number; deleted: boolean; status: ProductStatus } }>(DELETE_PRODUCT, {
         id: product.productId,
       })
-      // a product already ordered is archived instead of deleted (orders keep their lines)
+      // un produit déjà commandé est archivé au lieu d'être supprimé (les commandes gardent leurs lignes)
       if (r.deleted) onChanged(null, `${product.name} supprimé.`)
       else onChanged({ ...product, status: r.status }, `${product.name} a déjà été commandé : archivé au lieu d'être supprimé.`)
     })
@@ -464,13 +464,13 @@ function ProductCard({
   )
 }
 
-/** "Souris similaires": the lake's suggestions for this product (Spark batch), most similar first. */
+/** "Souris similaires" : les suggestions du lake pour ce produit (batch Spark), les plus similaires d'abord. */
 function SimilarMice({ productId, onOpen }: { productId: number; onOpen: (productId: number) => void }) {
   const similar = useApi<SimilarProducts>(similarPath(productId))
   const items = similar.data?.items ?? []
   if (similar.loading && !similar.data) return <p className="muted small similar-wait">Recherche des souris similaires…</p>
   if (similar.error) return <p className="muted small">Souris similaires indisponibles pour le moment.</p>
-  if (items.length === 0) return null // lake not run yet: nothing to suggest
+  if (items.length === 0) return null // lake pas encore lancé : rien à suggérer
   return (
     <section className="similar" aria-label="Souris similaires">
       <div className="similar-head">

@@ -14,7 +14,7 @@ const mouse = (productId: number, name: string, priceCents: number, attrs: Recor
   ...extra,
 })
 
-// ids 1 to 3 have a photo in mouse-photos.json; 9999 has none
+// les ids 1 à 3 ont une photo dans mouse-photos.json ; 9999 n'en a pas
 const products = [
   mouse(1, 'AORUS M2', 3999, { marque: 'AORUS', connexion: 'filaire', poids_g: 76, capteur: 'PixArt PMW3327' }),
   mouse(2, 'Zéphyr Air', 8999, { marque: 'Zéphyr', connexion: 'sans fil', poids_g: 49 }),

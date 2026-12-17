@@ -1,7 +1,8 @@
-"""Live alerts for the Server-Sent Events route: a Kafka consumer on topic `alerts` (contracts/events/alert.json).
+"""Alertes en direct pour la route Server-Sent Events : un consumer Kafka sur le topic `alerts`
+(contracts/events/alert.json).
 
-Each SSE client gets its own consumer, without a consumer group, starting at the latest offset: it only sees
-alerts raised after it connected (the history is GET /v1/dashboard/alerts).
+Chaque client SSE a son propre consumer, sans consumer group, qui part du dernier offset : il ne voit que
+les alertes levées après sa connexion (l'historique est GET /v1/dashboard/alerts).
 """
 
 import asyncio
@@ -16,7 +17,7 @@ RECONNECT_S = 5.0
 
 
 def to_alert(message: dict) -> dict:
-    """Kafka alert event -> the Alert of the dashboard contract."""
+    """Événement d'alerte Kafka -> l'Alert du contrat du dashboard."""
     payload = message["payload"]
     return {
         "alert_id": payload["alert_id"],
@@ -35,7 +36,8 @@ class AlertStream:
         self.bootstrap = bootstrap or get_settings().kafka_bootstrap
 
     async def alerts(self) -> AsyncIterator[dict]:
-        """Never ends on a Kafka error: it reconnects every 5 s (the browser keeps its keep-alives meanwhile)."""
+        """Ne s'arrête jamais sur une erreur Kafka : se reconnecte toutes les 5 s (le navigateur garde ses keep-alives
+        pendant ce temps)."""
         from aiokafka import AIOKafkaConsumer
         from aiokafka.errors import KafkaError
 
@@ -47,7 +49,7 @@ class AlertStream:
                     try:
                         yield to_alert(json.loads(record.value))
                     except (ValueError, KeyError, TypeError):
-                        continue  # a message that is not an alert event is skipped, the stream goes on
+                        continue  # un message qui n'est pas un événement d'alerte est ignoré, le flux continue
             except KafkaError as exc:
                 log.warning("alert stream: kafka unavailable (%s), retry in %.0f s", exc, RECONNECT_S)
             finally:

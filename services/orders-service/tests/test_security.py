@@ -1,4 +1,4 @@
-"""The four cases the jury checks: 401 no token, 401 expired, 403 wrong role, OK right role."""
+"""Les quatre cas que le jury vérifie : 401 sans token, 401 expiré, 403 mauvais rôle, OK bon rôle."""
 
 ORDER = {"customer_id": 1, "items": [{"product_id": 1, "quantity": 1}]}
 KEY = {"Idempotency-Key": "test-key-0001"}
@@ -27,7 +27,7 @@ def test_analyst_cannot_create_order(client, token):
 
 
 def test_service_account_passes_rbac(client, token):
-    # authentication and RBAC pass, the Saga runs (database and services replaced by fakes)
+    # authentification et RBAC passent, le Saga tourne (base et services remplacés par des faux)
     from app.main import app
     from app.routers.orders import get_order_service
     from app.services.order_service import OrderService, SagaClients

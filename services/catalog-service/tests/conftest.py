@@ -1,4 +1,5 @@
-"""Test setup for the catalog-service: env vars, a token factory and an HTTP test client."""
+"""Préparation des tests de catalog-service : variables d'environnement, une fabrique de tokens et un client HTTP de
+test."""
 
 import os
 import sys
@@ -36,7 +37,8 @@ def client():
 
 
 class NoStock:
-    """Default for every test: the inventory service is not asked (tests that check the stock set their own)."""
+    """Par défaut pour chaque test : le service inventory n'est pas interrogé (les tests qui vérifient le stock posent
+    le leur)."""
 
     async def of(self, product_id):
         return None

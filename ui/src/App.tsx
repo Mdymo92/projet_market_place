@@ -1,5 +1,5 @@
-// Shell: visitors and customers get the shop (pages/Shop.tsx); staff log in and get the tabs their role may open
-// (src/lib/rbac.ts, from docs/rbac.md).
+// Coquille : visiteurs et clients ont la boutique (pages/Shop.tsx) ; le personnel se connecte et a les onglets que son rôle peut ouvrir
+// (src/lib/rbac.ts, d'après docs/rbac.md).
 import { useEffect } from 'react'
 import { logout } from './api'
 import { ROLE_LABELS, tabsFor } from './lib/rbac'
@@ -23,7 +23,7 @@ export default function App() {
   const hash = useHash()
   const theme = useTheme()
 
-  // once logged in from the shop, leave the login page: back to the cart if it holds something
+  // une fois connecté depuis la boutique, quitter la page de login : retour au panier s'il contient quelque chose
   const onLoginPage = hash === 'connexion' || hash === 'inscription'
   useEffect(() => {
     if (session && onLoginPage) navigate(isShopper(session.roles) && getCart().length > 0 ? 'panier' : '')

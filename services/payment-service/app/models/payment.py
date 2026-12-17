@@ -14,7 +14,8 @@ class Payment(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    order_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)  # link to orders, checked by code
+    # lien avec les commandes, vérifié par le code
+    order_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
     failure_reason: Mapped[str | None] = mapped_column(String)

@@ -1,6 +1,6 @@
-"""Each service carries its own copy of the shared building blocks (one service = one folder, see ADR-007).
+"""Chaque service porte sa propre copie des briques partagées (un service = un dossier, voir ADR-007).
 
-This test keeps the copies identical: change one, run `python scripts/sync_service_kit.py`, commit.
+Ce test garde les copies identiques : en changer une, lancer `python scripts/sync_service_kit.py`, committer.
 """
 
 from conftest import ROOT, SERVICES

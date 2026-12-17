@@ -1,4 +1,5 @@
-"""Test setup for the orders-service: env vars, a token factory and an HTTP test client."""
+"""Préparation des tests d'orders-service : variables d'environnement, une fabrique de tokens et un client HTTP de
+test."""
 
 import os
 import sys

@@ -1,10 +1,10 @@
-"""Depth limit: a query nested too deep is refused before any resolver runs."""
+"""Limite de profondeur : une requête imbriquée trop profond est refusée avant qu'aucun resolver ne tourne."""
 
 from graphql import build_schema, parse, validate
 
 from app.routers.depth_limit import depth_limit
 
-# a recursive type, so a query can be as deep as we want (the catalog schema is flat)
+# un type récursif, pour qu'une requête puisse être aussi profonde qu'on veut (le schéma du catalogue est plat)
 TREE = build_schema("type Query { node: Node } type Node { child: Node, id: Int }")
 
 
@@ -43,7 +43,7 @@ def test_the_screens_queries_pass_on_the_real_schema():
 
 
 def test_the_endpoint_refuses_a_deep_query(client):
-    # unknown fields also fail, but the depth error must be among the errors, before any resolver
+    # les champs inconnus échouent aussi, mais l'erreur de profondeur doit être parmi les erreurs, avant tout resolver
     deep = "{ products { items { a { b { c { d } } } } } }"
     response = client.post("/graphql", json={"query": deep})
     codes = [e.get("extensions", {}).get("code") for e in response.json()["errors"]]

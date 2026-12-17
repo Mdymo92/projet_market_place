@@ -1,4 +1,4 @@
-"""/v1/auth: login, refresh, service tokens, current user (contract: contracts/openapi/auth.yaml)."""
+"""/v1/auth : login, refresh, tokens de service, utilisateur courant (contrat : contracts/openapi/auth.yaml)."""
 
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
