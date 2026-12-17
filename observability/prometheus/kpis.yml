@@ -44,7 +44,7 @@ groups:
 
       # commandes passées (tout le Saga : catalogue, réservation du stock, paiement, confirmation), répondues en 2xx.
       # La série de POST /v1/orders ne naît qu'avec la première commande après le démarrage d'orders-service, et rate()
-      # ne voit aucune hausse entre "pas de série" et 1 : une première commande seule restait à 0 (PC d'Ilyes, 2026-12-15). Donc chaque
+      # ne voit aucune hausse entre "pas de série" et 1 : une première commande seule restait à 0 (PC de test, 2026-12-15). Donc chaque
       # série ajoute, pendant la minute qui suit sa naissance, sa première valeur (min_over_time) comme si elle partait de 0 ;
       # "unless ... offset 1m" ne garde que les séries qui n'existaient pas il y a une minute. Trois cas par série :
       # née cette minute avec d'autres commandes ensuite (rate + première valeur), plus ancienne (rate), née avec un seul échantillon

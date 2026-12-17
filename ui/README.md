@@ -1,6 +1,6 @@
 # Market web app
 
-React + Vite + TypeScript, rebuilt from the maquette. The shell (login, tabs per role, API client) and the 5 tabs are done.
+React + Vite + TypeScript, rebuilt from the maquette. The shell (login, tabs per role, API client) and the 6 tabs (plus the shop) are done.
 
 ## Run
 

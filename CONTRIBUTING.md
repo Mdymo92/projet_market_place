@@ -1,6 +1,6 @@
 # Market platform: conventions
 
-EFREI final project, two people: Ilyes (data track: lake, Kafka, Spark, dashboard API, tabs 1 and 4) and Philip (platform track: PostgreSQL, MongoDB, services, Kong, tabs 2 and 3).
+EFREI final project: a data track (lake, Kafka, Spark, dashboard API, tabs 1, 4 and 5) and a platform track (PostgreSQL, MongoDB, services, Kong, tabs 2, 3 and 6).
 
 ## Stack (do not change without an ADR)
 
@@ -65,4 +65,4 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 
 - Branches from `develop`, PR into `develop`, reviewed by the other person. `main` = what we present.
 - Commit messages in English, imperative: `Add stock reservation endpoint`.
-- Commits are authored by the person (Ilyes: GitHub `Mdymo92`).
+- Commits are authored by the person who wrote the change.

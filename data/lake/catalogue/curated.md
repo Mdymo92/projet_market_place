@@ -6,7 +6,7 @@ Les entités métier, propres et jointes, prêtes à être agrégées. Les règl
 | --- | --- |
 | Écrites par | `staging_to_curated.py` (`make lake-curated`, troisième job de `make lake`) |
 | Mode | Réécriture complète de chaque table à chaque lancement, à partir de staging (petits volumes) |
-| Responsable | Ilyes |
+| Responsable | équipe data |
 | Si une source manque | Sans les copies PostgreSQL en staging, le job s'arrête en erreur. Sans clics, sans expéditions ou sans catalogue MongoDB, `sessions` et `session_products`, `shipments` ou `products` ne sont simplement pas construites |
 
 ## `curated/orders`

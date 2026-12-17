@@ -1,5 +1,5 @@
 # Test unitaire des KPI de commande (kpis.yml) : une commande seule doit apparaître dans l'onglet 5, lancé en CI (ci.yml) comme errors_test.yml.
-# Ce qui s'est passé sur le PC d'Ilyes (2026-12-15) : la stack avait redémarré, un client a passé une commande (Saga 146 ms),
+# Ce qui s'est passé sur le PC de test (2026-12-15) : la stack avait redémarré, un client a passé une commande (Saga 146 ms),
 # et "Commandes passées par seconde" et "Commande (Saga complet), p95" sont restés à 0. La série du compteur de
 # POST /v1/orders ne naît qu'avec la première commande après un redémarrage : rate() a besoin de deux échantillons et ne voit aucune hausse
 # entre "pas de série" et 1, donc une première commande ne comptait jamais.

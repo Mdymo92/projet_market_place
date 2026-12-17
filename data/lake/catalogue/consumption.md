@@ -2,7 +2,7 @@
 
 Une table par besoin du tableau de bord. La Dashboard API les lit avec `deltalake` (sans Spark) : une table qui n'existe pas encore se lit comme vide, et le tableau de bord affiche des zéros au lieu d'une erreur. [Retour au catalogue](README.md)
 
-Six tables viennent du batch (`curated_to_consumption.py`, `make lake-consumption`, dernier job de `make lake`, réécrites entièrement à chaque lancement), deux du temps réel (`streaming_alerts.py`, conteneur `spark-alerts`, toujours allumé, MERGE toutes les 10 s). Responsable : Ilyes.
+Six tables viennent du batch (`curated_to_consumption.py`, `make lake-consumption`, dernier job de `make lake`, réécrites entièrement à chaque lancement), deux du temps réel (`streaming_alerts.py`, conteneur `spark-alerts`, toujours allumé, MERGE toutes les 10 s).
 
 ## `consumption/kpis_daily`
 
