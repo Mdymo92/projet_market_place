@@ -482,18 +482,26 @@ for t in orders payments inventory product_updated; do
   check "events/$t staged, none quarantined" "$(echo "$STAGE2" | grep -oE "^staged events/$t: read [0-9]+, valid [0-9]+, quarantined [0-9]+" | awk '{print ($6 + 0 > 0 && $NF == 0)}')" 1
 done
 
-log ""; log "### Failure test 2: Kafka down (outbox)"
-docker compose stop kafka >> "$REPORT" 2>&1
+log ""; log "### Failure test 2: the whole Kafka cluster down (outbox)"
+docker compose stop kafka kafka-2 kafka-3 >> "$REPORT" 2>&1
 ADM=$(login admin@market.local "$SEED_ADMIN_PASSWORD")
 check "order while Kafka is down -> 201 paid (Kafka is not on the request path)" "$(code POST $GW/v1/orders "$ADM" "Idempotency-Key: smoke-0007" -- '{"customer_id":7,"items":[{"product_id":13,"quantity":1}]}') $(field status)" "201 paid"
 sleep 3
 WAITING=$($PSQL -c "SELECT count(*) FROM orders.outbox WHERE published_at IS NULL" | tr -d '\r ')
 check "its events wait in the outbox" "$([ "${WAITING:-0}" -ge 2 ] && echo true || echo "false ($WAITING)")" true
-docker compose start kafka >> "$REPORT" 2>&1
+docker compose start kafka kafka-2 kafka-3 >> "$REPORT" 2>&1
 T0=$SECONDS
 wait_for "outbox emptied after Kafka is back" 180 bash -c "[ \$($PSQL -c 'SELECT (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)' | tr -d '\r ') = 0 ]"
 log "outbox empty $((SECONDS - T0)) s after Kafka was started again"
 check "every event published once Kafka is back" "$($PSQL -c 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL' | tr -d '\r ')" 0
+
+log ""; log "### Failure test 2b: one Kafka broker of 3 down (replication, ci/load/kafka-failover.sh)"
+KFO=$(bash ci/load/kafka-failover.sh 2>&1); KFO_RC=$?
+echo "$KFO" | tee -a "$REPORT"
+check "orders paid while broker 1 was down" "$(echo "$KFO" | grep -cE 'order [0-9]+ -> 201 [0-9]+ paid')" 5
+check "no event left in the outboxes with broker 1 down" "$(echo "$KFO" | grep -oE 'events still waiting in the outboxes: [0-9]+')" "events still waiting in the outboxes: 0"
+check "broker 1 back in sync" "$(echo "$KFO" | grep -c 'kafka back in sync')" 1
+check "kafka failover test passed" "$KFO_RC" 0
 
 log ""; log "### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
 # orders through Kong for 90 s; one instance is stopped then started, the other killed then started.

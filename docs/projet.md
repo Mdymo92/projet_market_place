@@ -160,7 +160,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 
 ## 5. Limites assumées
 
-- Un seul nœud pour PostgreSQL, Kafka et MinIO : pas de haute disponibilité.
+- Un seul nœud pour PostgreSQL, MongoDB et MinIO : pas de haute disponibilité pour ces bases (Kafka a 3 brokers, le service commandes 2 instances).
 - Paiement simulé (refus au-delà de 200 €).
 - Lecture directe des tables par le rôle analytique au lieu d'une capture de changements.
 - Clé JWT partagée (HS256) ; une version suivante utiliserait une paire de clés (RS256).
