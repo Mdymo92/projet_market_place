@@ -5,7 +5,7 @@
 - checkpoint sur MinIO : tuer le job, le relancer, il reprend aux derniers offsets committés
 - sink Delta + checkpoint = exactly-once dans le lake (voir l'ADR sur les garanties de livraison)
 
-Jobs suivants (responsable : Ilyes) : raw -> staging (typage, dédoublonnage sur event_id, hash de l'email),
+Jobs suivants : raw -> staging (typage, dédoublonnage sur event_id, hash de l'email),
 fenêtres + watermark pour les KPI et les alertes -> consumption + topic alerts.
 """
 

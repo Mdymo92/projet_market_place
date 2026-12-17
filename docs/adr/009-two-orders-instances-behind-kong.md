@@ -2,7 +2,6 @@
 
 - Statut : acceptée
 - Date : 2026-12-15
-- Responsable : Ilyes, Philip
 
 ## Contexte
 

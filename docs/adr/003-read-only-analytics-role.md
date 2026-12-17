@@ -2,7 +2,6 @@
 
 - Status: accepted (2026-12-03)
 - Date: 2026-11-13
-- Owner: Ilyes
 
 ## Context
 

@@ -2,7 +2,6 @@
 
 - Status: proposed | accepted | replaced by ADR-YYY
 - Date: YYYY-MM-DD
-- Owner: Ilyes | Philip
 
 ## Context
 

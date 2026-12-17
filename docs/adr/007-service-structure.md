@@ -2,7 +2,6 @@
 
 - Status: accepted
 - Date: 2026-11-30
-- Owner: Philip (services), Ilyes (data/)
 
 ## Context
 

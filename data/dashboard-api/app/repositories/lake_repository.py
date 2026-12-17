@@ -1,4 +1,4 @@
-"""Lit les tables Delta de la zone consumption du lake (responsable : Ilyes), sans Spark (deltalake / delta-rs).
+"""Lit les tables Delta de la zone consumption du lake, sans Spark (deltalake / delta-rs).
 
 Les tables sont écrites par data/spark/jobs/curated_to_consumption.py (`make lake`), partitionnées par `day`.
 Une table qui n'existe pas encore (lake jamais lancé) se lit vide : le dashboard montre des zéros, pas une erreur.
