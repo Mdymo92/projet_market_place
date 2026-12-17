@@ -586,19 +586,28 @@ foreach ($topic in 'orders', 'payments', 'inventory', 'product_updated') {
     Check "events/$topic staged, none quarantined" $(if ($s -and $s.valid -gt 0 -and $s.bad -eq 0) { 1 } else { 0 }) 1
 }
 
-Log "`n### Failure test 2: Kafka down (outbox)"
-Run 'stop kafka' { docker compose stop kafka } | Out-Null
+Log "`n### Failure test 2: the whole Kafka cluster down (outbox)"
+Run 'stop the 3 Kafka brokers' { docker compose stop kafka kafka-2 kafka-3 } | Out-Null
 $ADM = Login 'admin@market.local' $E.SEED_ADMIN_PASSWORD
 $r = Order $ADM '0007' '{"customer_id":7,"items":[{"product_id":13,"quantity":1}]}'
 Check 'order while Kafka is down -> 201 paid (Kafka is not on the request path)' ("{0} {1}" -f $r.code, (JObj $r.body).status) '201 paid'
 Start-Sleep -Seconds 3
 $waiting = Psql 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL'
 Check 'its events wait in the outbox' $(if ($waiting -match '^\d+$' -and [int]$waiting -ge 2) { 'True' } else { "False ($waiting)" }) 'True'
-Run 'start kafka' { docker compose start kafka } | Out-Null
+Run 'start the 3 Kafka brokers' { docker compose start kafka kafka-2 kafka-3 } | Out-Null
 $sw = [Diagnostics.Stopwatch]::StartNew()
 WaitFor 'outbox emptied after Kafka is back' { (Psql 'SELECT (SELECT count(*) FROM orders.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL) + (SELECT count(*) FROM payments.outbox WHERE published_at IS NULL)') -eq '0' } 180 | Out-Null
 Log "outbox empty $([int]$sw.Elapsed.TotalSeconds) s after Kafka was started again"
 Check 'every event published once Kafka is back' (Psql 'SELECT count(*) FROM orders.outbox WHERE published_at IS NULL') '0'
+
+Log "`n### Failure test 2b: one Kafka broker of 3 down (replication, ci/load/kafka-failover.ps1)"
+$kfo = (& powershell -NoProfile -ExecutionPolicy Bypass -File ci\load\kafka-failover.ps1 2>&1 | ForEach-Object { "$_" })
+$kfoRc = $LASTEXITCODE
+$kfo | ForEach-Object { Log $_ }
+Check 'orders paid while broker 1 was down' @($kfo | Where-Object { $_ -match 'order \d+ -> 201 id \d+ paid' }).Count 5
+Check 'no event left in the outboxes with broker 1 down' (@($kfo | Where-Object { $_ -match 'events still waiting in the outboxes: \d+' }) -replace '^.*(events still)', '$1' | Select-Object -First 1) 'events still waiting in the outboxes: 0'
+Check 'broker 1 back in sync' @($kfo | Where-Object { $_ -match 'kafka back in sync after' }).Count 1
+Check 'kafka failover test passed' $kfoRc 0
 
 Log "`n### Failure test 3: an orders-service instance down under load (high availability, ci/load/failover.sh)"
 # orders through Kong for 90 s; one instance is stopped then started, the other killed then started.

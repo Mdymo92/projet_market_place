@@ -26,5 +26,5 @@ Deux instances (`orders-service` et `orders-service-2`), même image et même ba
 - Une instance arrêtée ou plantée ne bloque plus les commandes : `make failover` arrête puis tue une instance pendant une charge réelle, sans aucune commande perdue.
 - Pas de doublon avec deux instances : chaque commande a une `Idempotency-Key`, une commande coupée peut être renvoyée à l'autre instance, et un seul relais outbox publie à la fois (ADR-008).
 - Un plantage coupe les appels en cours : Kong ne renvoie pas seul une commande déjà transmise, c'est au client de la renvoyer avec la même clé.
-- Limites : les deux instances tournent sur la même machine, et PostgreSQL, Kafka et Kong n'ont qu'un seul nœud. En production : plusieurs machines (Kubernetes), PostgreSQL répliqué, plusieurs brokers Kafka.
+- Limites : les deux instances tournent sur la même machine, et PostgreSQL et Kong n'ont qu'un seul nœud (Kafka a 3 brokers depuis l'ADR-010). En production : plusieurs machines (Kubernetes), PostgreSQL répliqué.
 - À surveiller : l'état des deux instances dans Grafana et dans l'onglet 5 (`orders-service` et `orders-service-2`).

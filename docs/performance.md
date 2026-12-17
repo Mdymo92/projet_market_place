@@ -185,6 +185,8 @@ Le smoke test arrête de vrais conteneurs pendant des commandes :
 
 **Panne d'une instance du service commandes.** Testée à part, sous charge et à travers Kong (arrêt propre puis plantage, `make failover`) : voir `docs/haute-disponibilite.md`.
 
+**Panne d'un broker Kafka (sur 3).** Les commandes passent et leurs événements partent sans attendre son retour ; il se resynchronise en 11 s (`make kafka-failover`) : voir `docs/haute-disponibilite.md`, section 5.
+
 **Limite.** Si le paiement reste en panne longtemps, la commande garde son stock réservé jusqu'au retour du service. En production on ajouterait un délai maximum : passé ce délai, libérer le stock et annuler, avec remboursement si le paiement était en fait passé.
 
 ## 9. Suivi en direct : onglet 5 et Grafana (critères 8 et 28)

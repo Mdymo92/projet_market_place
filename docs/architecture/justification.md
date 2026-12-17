@@ -136,7 +136,7 @@ Ce document explique pourquoi chaque brique de la plateforme Market a été choi
   - le mode KRaft supprime Zookeeper, soit un conteneur de moins.
 - **Clés de partition :** `warehouse_id` pour le stock et les expéditions, `order_id` pour les commandes, ce qui garantit l'ordre des événements d'un même entrepôt ou d'une même commande.
 - **Écarté :** RabbitMQ, où un message lu est consommé et ne peut pas être relu.
-- **Un seul broker, et le théorème CAP :** les topics ont un facteur de réplication de 1. Si le broker s'arrête, rien n'est perdu (les messages sont sur disque) mais plus rien n'est écrit ni lu jusqu'à son retour : le flux s'arrête, les services restent disponibles et Spark reprend au dernier offset de son checkpoint. Les producteurs écrivent avec `acks=all` (valeur par défaut des clients Kafka 3.x ; le générateur active aussi l'idempotence, qui évite les doublons lors d'un retry). En production, on passerait à 3 brokers, un facteur de réplication de 3 et `min.insync.replicas=2` : une écriture n'est confirmée que si deux copies l'ont reçue, donc la perte d'un broker ne coûte rien, et la perte de deux bloque les écritures plutôt que de risquer une incohérence. C'est le choix de la cohérence (CP) pour des événements de commande et de paiement, qu'on ne veut ni perdre ni compter deux fois.
+- **3 brokers, et le théorème CAP :** le cluster a 3 brokers KRaft (`kafka`, `kafka-2`, `kafka-3`) et chaque topic 3 copies (facteur de réplication 3) avec `min.insync.replicas=2`. Les producteurs écrivent avec `acks=all` (valeur par défaut des clients Kafka 3.x, écrite en dur dans les relais outbox ; le générateur active aussi l'idempotence, qui évite les doublons lors d'un retry) : une écriture n'est confirmée que si deux copies l'ont reçue. La perte d'un broker ne coûte donc rien (un autre leader est élu en quelques secondes, testé par `make kafka-failover`), et la perte de deux bloque les écritures plutôt que de risquer une incohérence : les événements attendent alors dans l'outbox des services, les commandes continuent. C'est le choix de la cohérence (CP) pour des événements de commande et de paiement, qu'on ne veut ni perdre ni compter deux fois. Détail et mesures : `docs/haute-disponibilite.md`, section 5.
 
 ### Spark Structured Streaming
 
@@ -211,7 +211,7 @@ La démonstration temps réel porte sur la logistique (rupture de stock proche) 
 
 ## 8. Limites assumées
 
-- **Un seul nœud** pour chaque composant (PostgreSQL, Kafka, MinIO) : pas de haute disponibilité, acceptable pour une démonstration. Seul le service commandes, qui porte le Saga, tourne en deux instances derrière Kong, avec un test de bascule sous charge (`docs/haute-disponibilite.md`). Pour Kafka, l'évolution (3 brokers, `min.insync.replicas=2`) est décrite dans la partie Kafka.
+- **Un seul nœud** pour PostgreSQL, MongoDB et MinIO : pas de haute disponibilité pour ces bases, acceptable pour une démonstration. Le service commandes, qui porte le Saga, tourne en deux instances derrière Kong, et Kafka en cluster de 3 brokers (3 copies par partition), chacun avec un test de panne (`docs/haute-disponibilite.md`).
 - **Paiement simulé** : la règle des 200 € remplace un vrai prestataire.
 - **Lecture directe des tables par le rôle analytique** au lieu d'une capture de changements (CDC, par exemple Debezium) : plus simple, au prix d'une dépendance au format des tables (ADR-003).
 - **Clé JWT partagée (HS256)** : simple à mettre en place ; une version suivante utiliserait une paire de clés (RS256) pour que seul le service Auth puisse signer.

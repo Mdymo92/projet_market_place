@@ -28,3 +28,19 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Consumer {{ $labels.consumergroup }} more than 60 s of messages behind Kafka"
+
+      # Kafka cluster of 3 brokers (docs/haute-disponibilite.md): one broker down still works (min.insync.replicas=2),
+      # but a second one would stop the writes, so it must be seen at once
+      - alert: KafkaBrokerDown
+        expr: kafka_brokers{job="kafka"} < 3
+        for: 15s
+        labels: { severity: warning }
+        annotations:
+          summary: "Kafka has {{ $value }} brokers of 3: still writable, a second failure would stop the writes"
+
+      - alert: KafkaUnderReplicatedPartitions
+        expr: sum(kafka_topic_partition_under_replicated_partition{job="kafka"}) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} Kafka partitions have fewer than 3 replicas in sync"
