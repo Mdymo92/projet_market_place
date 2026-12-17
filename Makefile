@@ -1,7 +1,7 @@
 COMPOSE := docker compose
 ALL := --profile data --profile obs --profile ui
 
-.PHONY: help env up up-all up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore
+.PHONY: help env up up-all up-core down clean ps logs seed catalog lake-extract lake-extract-catalog lake-staging lake-curated lake-consumption lake black-friday load failover test smoke lint fmt ui ui-test backup restore go-dashboard-as-analyst go-dashboard-as-customer
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -67,6 +67,12 @@ backup: ## Dump PostgreSQL and MongoDB into ./backups
 
 restore: ## Restore the latest dumps from ./backups
 	./scripts/restore.sh
+
+go-dashboard-as-analyst: ## Demo auth: analyst token -> GET /v1/dashboard/summary -> 200
+	@bash scripts/dashboard_as.sh analyst@market.local SEED_ANALYST_PASSWORD
+
+go-dashboard-as-customer: ## Demo auth: customer token -> GET /v1/dashboard/summary -> 403
+	@bash scripts/dashboard_as.sh client36@example.com SEED_CUSTOMER_PASSWORD
 
 # ---------------------------------------------------------------------------
 # Convenience commands: shortcuts for a docker compose or ruff command.
