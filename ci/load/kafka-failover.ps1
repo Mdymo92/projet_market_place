@@ -54,7 +54,7 @@ Log "with $Broker down (leaders moved, Isr = 2 brokers):"; ShowReplicas
 $token = ''
 try {
     $login = Invoke-RestMethod -Method POST -Uri "$GW/v1/auth/login" -ContentType 'application/json' -TimeoutSec 15 `
-        -Body ("{""email"":""admin@market.local"",""password"":""{0}""}" -f $E.SEED_ADMIN_PASSWORD)
+        -Body (@{ email = 'admin@market.local'; password = $E.SEED_ADMIN_PASSWORD } | ConvertTo-Json)
     $token = $login.access_token
 } catch { Fail "admin login: $($_.Exception.Message)" }
 $run = [DateTimeOffset]::Now.ToUnixTimeSeconds()
