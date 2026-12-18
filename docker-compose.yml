@@ -1,0 +1,559 @@
+# Plateforme Market : démarrage en une commande (voir Makefile)
+#   make up        -> core + data + obs (tout)
+#   make up-core   -> bases, Kafka, passerelle, services seulement
+# Profils : (aucun) = core, "data" = Spark + lake + générateur, "obs" = observabilité.
+
+name: market
+
+# Chaque service a son propre Dockerfile (services/<nom>/Dockerfile) ; le contexte de build est la racine du dépôt.
+x-service: &service
+  restart: unless-stopped
+  mem_limit: 256m
+  env_file: .env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    kafka-init:
+      condition: service_completed_successfully
+  networks: [market]
+
+x-service-env: &service-env
+  JWT_SECRET: ${JWT_SECRET}
+  JWT_ISSUER: ${JWT_ISSUER}
+  KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  LOG_FORMAT: json
+
+services:
+  # ---------------------------------------------------------------- stockage
+  postgres:
+    image: postgres:16.4
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    ports: ["5432:5432"]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./db/postgres/init:/docker-entrypoint-initdb.d:ro   # rôles et schémas seulement ; les tables viennent de chaque service (Alembic)
+      - ./db/postgres/explain:/explain:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+    networks: [market]
+
+  mongo:
+    image: mongo:7.0.14
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: market
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}   # utilisateur en lecture seule du batch du lake (02_analytics_reader.js)
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+    ports: ["27017:27017"]
+    volumes:
+      - mongo-data:/data/db
+      - ./services/catalog-service/mongo:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 20
+    networks: [market]
+
+  # (re)crée l'utilisateur en lecture seule analytics_reader à chaque démarrage : les scripts initdb ne tournent que sur un
+  # volume neuf, donc un volume plus ancien ou un mot de passe changé dans .env ferait échouer le batch du catalogue
+  mongo-users:
+    image: mongo:7.0.14
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    command: ["sh", "-c", 'mongosh --quiet --host mongo -u "$$MONGO_ROOT_USER" -p "$$MONGO_ROOT_PASSWORD" --authenticationDatabase admin /scripts/02_analytics_reader.js']
+    volumes:
+      - ./services/catalog-service/mongo:/scripts:ro
+    networks: [market]
+
+  # ---------------------------------------------------------------- streaming
+  # Cluster Kafka de 3 brokers (KRaft : chaque nœud est broker et contrôleur, pas de ZooKeeper).
+  # Les topics ont 3 réplicas et min.insync.replicas=2, les producteurs utilisent acks=all : un broker peut s'arrêter
+  # (docker compose stop kafka-2) et les commandes, paiements et événements continuent (make kafka-failover,
+  # docs/haute-disponibilite.md). Le premier broker garde le nom "kafka" (mêmes commandes qu'avant).
+  kafka: &kafka-broker
+    image: apache/kafka:3.8.0
+    restart: unless-stopped
+    mem_limit: 768m
+    environment: &kafka-env
+      CLUSTER_ID: W-SHc6dFS_aODllQEXemow   # même id sur les 3 nœuds, formate les volumes au premier démarrage
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports: ["29092:29092"]
+    volumes:
+      - kafka-1-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      retries: 30
+    networks: [market]
+
+  kafka-2:
+    <<: *kafka-broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,EXTERNAL://localhost:29093
+    ports: ["29093:29093"]
+    volumes:
+      - kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,EXTERNAL://localhost:29094
+    ports: ["29094:29094"]
+    volumes:
+      - kafka-3-data:/var/lib/kafka/data
+
+  # crée les topics (3 réplicas chacun) dès que les 3 brokers répondent
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+    entrypoint: ["/bin/bash", "/scripts/create_topics.sh"]
+    volumes:
+      - ./data/kafka/create_topics.sh:/scripts/create_topics.sh:ro
+    networks: [market]
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: market
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092,kafka-2:9092,kafka-3:9092
+    ports: ["8080:8080"]
+    networks: [market]
+
+  # ---------------------------------------------------------------- passerelle
+  kong-config:
+    image: alpine:3.20
+    env_file: .env
+    command: >
+      sh -c "sed -e \"s|__JWT_SECRET__|$${JWT_SECRET}|g\" -e \"s|__JWT_ISSUER__|$${JWT_ISSUER}|g\"
+      /in/kong.yml.tmpl > /out/kong.yml && echo kong config rendered"
+    volumes:
+      - ./gateway/kong.yml.tmpl:/in/kong.yml.tmpl:ro
+      - kong-config:/out
+    networks: [market]
+
+  kong:
+    image: kong:3.7.1
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      kong-config:
+        condition: service_completed_successfully
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_STATUS_LISTEN: 0.0.0.0:8100
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      # le DNS de Docker répond avec un TTL de 600 s : un service recréé a une nouvelle IP que Kong ne verrait pas
+      # pendant 10 minutes (502). Résoudre à nouveau toutes les 5 s et ne jamais servir une adresse périmée.
+      KONG_DNS_VALID_TTL: "5"
+      # un worker par CPU par défaut : sur un portable de 16 cœurs ou plus ils ne tiennent plus dans mem_limit et sont
+      # tués en boucle (signal 9), chaque requête est coupée. Deux workers suffisent largement pour une démo.
+      KONG_NGINX_WORKER_PROCESSES: "2"
+      KONG_DNS_STALE_TTL: "0"
+    ports:
+      - "8000:8000"
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - kong-config:/kong:ro
+    networks: [market]
+
+  # ---------------------------------------------------------------- services (joignables seulement via Kong)
+  # au démarrage, chaque service SQL lance ses migrations Alembic, puis charge ses données de démo si vide (start.sh)
+  auth-service:
+    <<: *service
+    build: { context: ., dockerfile: services/auth-service/Dockerfile }
+    environment:
+      <<: *service-env
+      OTEL_SERVICE_NAME: auth-service
+      DATABASE_URL: postgresql+psycopg://auth_svc:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+  # orders-service tourne deux fois (haute disponibilité) : Kong répartit les appels sur les deux instances et arrête
+  # d'envoyer à celle qui échoue à son health check (gateway/kong.yml.tmpl, upstream orders-upstream).
+  # Les deux partagent la base ; la reprise des Sagas et le relais outbox sont sûrs avec plusieurs instances
+  # (docs/haute-disponibilite.md). Test : make failover (ci/load/failover.sh).
+  orders-service: &orders-service
+    <<: *service
+    build: { context: ., dockerfile: services/orders-service/Dockerfile }
+    image: market-orders-service   # même image pour les deux instances (même build, en cache la deuxième fois)
+    environment: &orders-env
+      <<: *service-env
+      OTEL_SERVICE_NAME: orders-service
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-1
+      INSTANCE_ID: orders-1                # en-tête X-Instance : quelle instance a répondu
+      DATABASE_URL: postgresql+psycopg://orders_svc:${ORDERS_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AUTH_URL: http://auth-service:8000
+      CATALOG_URL: http://catalog-service:8000
+      STOCK_URL: http://stock-service:8000
+      PAYMENT_URL: http://payment-service:8000
+    # adresse fixe : les cibles de l'upstream de Kong sont des IP, pas des noms. Un conteneur arrêté sort du DNS de Docker,
+    # et Kong 3.7 ne redemande un nom en échec que toutes les 30 s (REQUERY_INTERVAL, non configurable) :
+    # une instance redémarrée restait hors de la rotation 20 à 45 s. Avec une IP, seuls les health checks décident.
+    networks:
+      market: { ipv4_address: 10.213.200.11 }
+
+  # deuxième instance : démarre quand la première est saine, pour qu'une seule lance les migrations et le seed de démo
+  orders-service-2:
+    <<: *orders-service
+    depends_on:
+      orders-service:
+        condition: service_healthy
+    environment:
+      <<: *orders-env
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=orders-2
+      INSTANCE_ID: orders-2
+    networks:
+      market: { ipv4_address: 10.213.200.12 }
+
+  stock-service:
+    <<: *service
+    build: { context: ., dockerfile: services/stock-service/Dockerfile }
+    environment:
+      <<: *service-env
+      OTEL_SERVICE_NAME: stock-service
+      DATABASE_URL: postgresql+psycopg://inventory_svc:${INVENTORY_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+  payment-service:
+    <<: *service
+    build: { context: ., dockerfile: services/payment-service/Dockerfile }
+    environment:
+      <<: *service-env
+      OTEL_SERVICE_NAME: payment-service
+      DATABASE_URL: postgresql+psycopg://payments_svc:${PAYMENTS_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+  catalog-service:
+    <<: *service
+    build: { context: ., dockerfile: services/catalog-service/Dockerfile }
+    depends_on:
+      mongo:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *service-env
+      OTEL_SERVICE_NAME: catalog-service
+      MONGO_URL: mongodb://catalog_svc:${CATALOG_DB_PASSWORD}@mongo:27017/market?authSource=market
+      AUTH_URL: http://auth-service:8000            # token service_account (CATALOG_SERVICE_API_KEY depuis .env)
+      STOCK_URL: http://stock-service:8000
+      ORDERS_URL: http://orders-service:8000
+
+  dashboard-api:
+    <<: *service
+    build: { context: ., dockerfile: data/dashboard-api/Dockerfile }
+    # lit les tables du lake en mémoire (pyarrow + delta-rs) : 256 Mo ne suffisaient plus une fois la table des alertes grossie
+    mem_limit: 512m
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *service-env
+      OTEL_SERVICE_NAME: dashboard-api
+      STOCK_URL: http://stock-service:8000
+      CATALOG_URL: http://catalog-service:8000
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      PROMETHEUS_URL: http://prometheus:9090
+
+  # ---------------------------------------------------------------- profil data : lake + Spark + générateur
+  minio:
+    # minio/minio a été retiré de Docker Hub et de quay.io en septembre 2026 (projet archivé).
+    # Chainguard reconstruit MinIO depuis les sources gratuitement ; seul le tag "latest" est gratuit (voir ADR-004).
+    image: cgr.dev/chainguard/minio:latest
+    profiles: [data]
+    restart: unless-stopped
+    mem_limit: 512m
+    user: "0"   # l'image tourne en uid 65532 par défaut ; root évite les problèmes de permissions des volumes en local
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+    ports: ["9000:9000", "9001:9001"]
+    volumes:
+      - minio-data:/data
+    networks: [market]
+
+  # crée les buckets des zones dès que MinIO répond (sert aussi à lister un bucket : voir scripts/smoke-test.sh)
+  minio-init:
+    build: ./data/lake/tools
+    profiles: [data]
+    depends_on: [minio]
+    command: ["init"]
+    env_file: .env
+    environment:
+      S3_ENDPOINT: http://minio:9000
+    networks: [market]
+
+  spark-streaming:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    profiles: [data]
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      PYTHONPATH: /app
+    user: root
+    command: ["/opt/spark/bin/spark-submit", "--properties-file", "/app/spark/spark-defaults.conf", "/app/spark/jobs/kafka_to_raw.py"]
+    ports: ["4040:4040"]
+    volumes:
+      - ./data/spark:/app/spark:ro
+      - ivy-cache:/root/.ivy2
+    networks: [market]
+
+  # KPI par minute et alertes, directement depuis Kafka (data/spark/jobs/streaming_alerts.py)
+  spark-alerts:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    profiles: [data]
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+      POSTGRES_HOST: postgres
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      CONTRACTS_DIR: /app/contracts/events
+      PYTHONPATH: /app
+    user: root
+    command: ["sh", "/app/spark/submit.sh", "streaming_alerts"]
+    volumes:
+      - ./data/spark:/app/spark:ro
+      - ./contracts:/app/contracts:ro
+      - ivy-cache-alerts:/root/.ivy2   # cache à lui : deux applications Spark qui téléchargent dans un même cache Ivy peuvent le corrompre
+    networks: [market]
+
+  # test de charge du Saga de commande (profil load, pas démarré par `up`) : make load, voir ci/load/orders.js
+  k6:
+    image: grafana/k6:0.54.0
+    profiles: [load]
+    restart: "no"
+    user: root
+    environment:
+      ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+    volumes:
+      - ./ci/load:/scripts:ro
+      - ./ci/load/results:/results
+    networks: [market]
+
+  # jobs batch ponctuels, pas démarrés par `up` (profil batch) : make lake-extract, make lake-staging
+  spark-batch:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    profiles: [batch]
+    restart: "no"
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo-users:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      MONGO_HOST: mongo
+      S3_ENDPOINT: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      PYTHONPATH: /app
+      CONTRACTS_DIR: /app/contracts/events
+    user: root
+    command: ["sh", "/app/spark/submit.sh", "batch_postgres_to_raw"]
+    volumes:
+      - ./data/spark:/app/spark:ro
+      - ./contracts:/app/contracts:ro       # raw_to_staging lit les schémas d'événements dans les contrats
+      - ivy-cache:/root/.ivy2
+    networks: [market]
+
+  generator:
+    build: ./data/generator
+    profiles: [data]
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+      EVENTS_PER_SECOND: "20"
+      MODE: normal   # normal | black_friday
+    networks: [market]
+
+  # ---------------------------------------------------------------- profil ui : l'application web (ui/)
+  # build statique servi par nginx ; le navigateur appelle Kong sur localhost:8000 (CORS autorisé pour :5173)
+  ui:
+    build: ./ui
+    profiles: [ui]
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on: [kong]
+    ports:
+      - "5173:5173"
+    networks: [market]
+
+  # ---------------------------------------------------------------- profil obs
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./observability/otel/config.yaml:/etc/otel/config.yaml:ro
+    networks: [market]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686"]
+    networks: [market]
+
+  loki:
+    image: grafana/loki:3.2.0
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./observability/loki/config.yaml:/etc/loki/config.yaml:ro
+    networks: [market]
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 64m
+    command: ["--kafka.server=kafka:9092", "--kafka.server=kafka-2:9092", "--kafka.server=kafka-3:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [market]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 384m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+    ports: ["9090:9090"]
+    networks: [market]
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    profiles: [obs]
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+    ports: ["3000:3000"]
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [market]
+
+networks:
+  market:
+    # sous-réseau fixe pour les deux adresses fixes d'orders-service (10.213.200.x, hors de la plage donnée
+    # aux autres conteneurs). Après avoir récupéré ce changement, une stack existante a besoin d'un `make down` une fois (tous les profils)
+    # (volumes gardés) pour que le réseau soit recréé avec ce sous-réseau.
+    ipam:
+      config:
+        - subnet: 10.213.0.0/16
+          ip_range: 10.213.0.0/17
+
+volumes:
+  pg-data:
+  mongo-data:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
+  minio-data:
+  kong-config:
+  ivy-cache:
+  ivy-cache-alerts:

@@ -1,0 +1,36 @@
+# Test unitaire des alertes du cluster Kafka (alerts.yml), lancé en CI (ci.yml) comme kafka_lag_test.yml.
+# Broker 1 arrêté à la minute 2, redémarré à la minute 6, de nouveau synchronisé à la minute 7.
+rule_files:
+  - ../alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kafka_brokers{job="kafka",instance="ke:9308"}'
+        values: '3 3 2 2 2 2 3 3 3 3'
+      - series: 'kafka_topic_partition_under_replicated_partition{job="kafka",instance="ke:9308",topic="orders",partition="0"}'
+        values: '0 0 1 1 1 1 1 0 0 0'
+      - series: 'kafka_topic_partition_under_replicated_partition{job="kafka",instance="ke:9308",topic="orders",partition="1"}'
+        values: '0 0 1 1 1 1 1 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: KafkaBrokerDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: KafkaBrokerDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: kafka, instance: "ke:9308" }
+            exp_annotations:
+              summary: "Kafka has 2 brokers of 3: still writable, a second failure would stop the writes"
+      - eval_time: 4m
+        alertname: KafkaUnderReplicatedPartitions
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "2 Kafka partitions have fewer than 3 replicas in sync"
+      - eval_time: 8m
+        alertname: KafkaBrokerDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: KafkaUnderReplicatedPartitions
+        exp_alerts: []

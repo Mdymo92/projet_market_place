@@ -1,0 +1,197 @@
+# KPI de performance de la plateforme, définis une seule fois ici (règles d'enregistrement, évaluées toutes les 5 s).
+# Lus par Grafana (tableau "Market · KPIs de performance"), par la Dashboard API (onglet 5 de l'application web,
+# GET /v1/dashboard/performance et /services-health) et par les alertes de alerts.yml : une définition, trois lecteurs.
+# Objectifs et raisons : docs/performance.md (section "Suivi en direct").
+#
+# Les noms suivent la convention Prometheus niveau:métrique:opération (niveau = ce par quoi le résultat est groupé,
+# market = toute la plateforme). Les latences sont en millisecondes, les taux par seconde sur la dernière minute.
+# Le flux d'alertes en direct (/v1/dashboard/alerts/stream, Server-Sent Events) est exclu des latences :
+# une requête dure aussi longtemps que le navigateur reste sur la page.
+
+groups:
+  - name: kpis
+    rules:
+      # ------------------------------------------------------------ services (mesuré par chaque service)
+      - record: instance:http_requests:rate1m
+        expr: sum by (instance) (rate(http_requests_total{job="services"}[1m]))
+
+      - record: instance:http_errors:ratio_rate1m
+        expr: |
+          sum by (instance) (rate(http_requests_total{job="services", status="5xx"}[1m]))
+            / sum by (instance) (rate(http_requests_total{job="services"}[1m]))
+
+      - record: instance:http_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le, instance) (
+            rate(http_request_duration_seconds_bucket{job="services", handler!~".*/stream"}[1m])))
+
+      - record: market:http_requests:rate1m
+        expr: sum(rate(http_requests_total{job="services"}[1m]))
+
+      # 5xx auxquels Kong a répondu lui-même (source="kong") : le service était tombé ou redémarrait (502, 500, 503), donc
+      # aucun service n'a compté la requête. Les 5xx qu'un service a renvoyés via Kong sont source="service" : déjà
+      # dans http_requests_total, exclus ici pour ne pas les compter deux fois
+      - record: market:gateway_errors:rate1m
+        expr: sum(rate(kong_http_requests_total{source!="service", code=~"5.."}[1m])) or vector(0)
+
+      # chaque 5xx reçu par un client : d'un service, ou de Kong quand le service n'a pas pu répondre.
+      # "or vector(0)" : un service n'a une série status="5xx" qu'après son premier 5xx depuis son démarrage, et une
+      # somme vide rendrait tout le ratio vide (les 502 de Kong perdus alors que les services n'en avaient aucun)
+      - record: market:http_errors:ratio_rate1m
+        expr: |
+          ((sum(rate(http_requests_total{job="services", status="5xx"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
+            / ((sum(rate(http_requests_total{job="services"}[1m])) or vector(0)) + market:gateway_errors:rate1m)
+
+      # commandes passées (tout le Saga : catalogue, réservation du stock, paiement, confirmation), répondues en 2xx.
+      # La série de POST /v1/orders ne naît qu'avec la première commande après le démarrage d'orders-service, et rate()
+      # ne voit aucune hausse entre "pas de série" et 1 : une première commande seule restait à 0 (PC de test, 2026-12-15). Donc chaque
+      # série ajoute, pendant la minute qui suit sa naissance, sa première valeur (min_over_time) comme si elle partait de 0 ;
+      # "unless ... offset 1m" ne garde que les séries qui n'existaient pas il y a une minute. Trois cas par série :
+      # née cette minute avec d'autres commandes ensuite (rate + première valeur), plus ancienne (rate), née avec un seul échantillon
+      # (première valeur). Testé dans tests/orders_test.yml.
+      - record: market:orders_created:rate1m
+        expr: |
+          sum(
+              (rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                + (min_over_time(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                    unless http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"} offset 1m) / 60)
+            or rate(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+            or (min_over_time(http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"}[1m])
+                  unless http_requests_total{job="services", handler="/v1/orders", method="POST", status="2xx"} offset 1m) / 60
+          ) or vector(0)
+
+      # même lecture des buckets de durée, pour que le p95 d'une première commande seule s'affiche aussi
+      - record: market:orders_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+              (rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                + (min_over_time(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                    unless http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"} offset 1m) / 60)
+            or rate(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+            or (min_over_time(http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"}[1m])
+                  unless http_request_duration_seconds_bucket{job="services", handler="/v1/orders", method="POST"} offset 1m) / 60
+          ))
+
+      # chaque lecture de chaque service (listes, détails, dashboard, stock), sauf le flux
+      - record: market:reads_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", method="GET", handler!~".*/stream"}[1m])))
+
+      # ------------------------------------------------------------ passerelle (Kong, ce que voit le client)
+      - record: market:gateway_requests:rate1m
+        expr: sum(rate(kong_http_requests_total[1m]))
+
+      - record: market:gateway_rejected:rate1m   # 429 : le quota de 600 appels par minute et par consumer
+        expr: sum(rate(kong_http_requests_total{code="429"}[1m])) or vector(0)
+
+      # sauf le flux : une connexion SSE dure des minutes et mettait le p95 à 60 000 ms (bucket du haut)
+      - record: market:gateway_latency_ms:p95_1m
+        expr: histogram_quantile(0.95, sum by (le) (rate(kong_request_latency_ms_bucket{route!="dashboard-stream"}[1m])))
+
+      # ------------------------------------------------------------ Kafka et l'outbox (transfert de données)
+      - record: topic:kafka_messages:rate1m
+        expr: sum by (topic) (rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))
+
+      - record: market:kafka_messages:rate1m
+        expr: sum(rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))
+
+      # lag des consumer groups qui ont encore un membre : un consumer terminé (kafka-console-consumer dans le smoke
+      # test) laisse derrière lui un groupe dont le lag ne fait que grandir, ce qui ressemblerait à un consumer en retard de plusieurs heures
+      - record: consumergroup_topic:kafka_lag_active:sum
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag and on (consumergroup) kafka_consumergroup_members > 0)
+
+      # messages que Kafka contient et qu'une requête Spark streaming n'a pas encore lus : fin de la partition moins le prochain offset
+      # que la requête lira. last_over_time garde la dernière position d'un job arrêté pendant 15 min, donc son lag continue de
+      # grandir tant qu'il est tombé et se vide quand il redémarre (Spark ne committe rien dans Kafka : voir stream_metrics.py)
+      - record: query_topic:spark_kafka_lag:sum
+        expr: >
+          sum by (query, topic) (clamp_min(
+            kafka_topic_partition_current_offset - on (topic, partition) group_right
+            last_over_time(spark_kafka_processed_offset[15m]), 0))
+
+      # consumer groups qui committent dans Kafka, plus les requêtes Spark (nommées spark:<requête>)
+      - record: consumergroup:kafka_lag:sum
+        expr: >
+          sum by (consumergroup) (consumergroup_topic:kafka_lag_active:sum)
+          or label_replace(sum by (query) (query_topic:spark_kafka_lag:sum), "consumergroup", "spark:$1", "query", "(.+)")
+
+      - record: market:kafka_lag:sum
+        expr: (sum(consumergroup_topic:kafka_lag_active:sum) or vector(0)) + (sum(query_topic:spark_kafka_lag:sum) or vector(0))
+
+      # le même lag en secondes : messages en attente / messages par seconde sur les topics lus. Spark lit toutes les 10 s,
+      # donc environ 10 s de messages attendent toujours entre deux micro-batchs ; quand un job est arrêté, c'est à peu près le temps
+      # depuis lequel il est tombé. Un seuil en nombre dépendrait du trafic (x10 au Black Friday), des secondes non
+      - record: query:spark_kafka_lag:seconds
+        expr: >
+          sum by (query) (query_topic:spark_kafka_lag:sum)
+          / clamp_min(sum by (query) (0 * query_topic:spark_kafka_lag:sum + on (topic) group_left topic:kafka_messages:rate1m), 0.01)
+
+      - record: consumergroup:kafka_lag:seconds
+        expr: >
+          sum by (consumergroup) (consumergroup_topic:kafka_lag_active:sum)
+          / clamp_min(sum by (consumergroup) (0 * consumergroup_topic:kafka_lag_active:sum + on (topic) group_left topic:kafka_messages:rate1m), 0.01)
+          or label_replace(query:spark_kafka_lag:seconds, "consumergroup", "spark:$1", "query", "(.+)")
+
+      - record: market:kafka_lag_seconds:max
+        expr: max(consumergroup:kafka_lag:seconds) or vector(0)
+
+      # événements écrits par orders, stock et payments et pas encore publiés dans Kafka
+      - record: market:outbox_pending:sum
+        expr: sum(outbox_pending_events)
+
+      # ------------------------------------------------------------ pipeline de streaming (depuis le lake, via dashboard-api)
+      - record: market:pipeline_ingest_latency_ms:max
+        expr: max(market_pipeline_ingest_latency_ms{stat="max"})
+
+      - record: market:pipeline_freshness_seconds:max
+        expr: max(market_pipeline_last_minute_age_seconds)
+
+  # ---------------------------------------------------------------- une vue par rôle (sujet : "Streaming et rôles")
+  # Le sujet demande au moins deux indicateurs par rôle sur Grafana ; tableau "Clic & Frag · Temps réel par rôle"
+  # (observability/grafana/dashboards/roles.json). Cibles du sujet et les nôtres : docs/performance.md section 10.
+  - name: roles
+    rules:
+      # service_account (paiement, fraude) : besoin très fort, les secondes comptent
+      - record: market:payment_alert_latency_seconds:median
+        expr: max(market_pipeline_alert_latency_seconds{alert_type="payment_failure"})
+
+      - record: market:payments_latency_ms:p99_1m
+        expr: |
+          1000 * histogram_quantile(0.99, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", handler="/v1/payments", method="POST"}[1m])))
+
+      # admin (exploitation) : savoir en quelques secondes qu'un service ou Kafka est dégradé
+      - record: market:services_down:count
+        expr: count(up{job="services"} == 0) or vector(0)
+
+      # logistics : un stock qui s'épuise ou un entrepôt au-dessus de 90 % avant que ça arrive
+      - record: market:stock_alert_latency_seconds:max
+        expr: max(market_pipeline_alert_latency_seconds{alert_type=~"low_stock|warehouse_saturation"})
+
+      - record: market:logistics_messages:rate1m
+        expr: sum(topic:kafka_messages:rate1m{topic=~"inventory|shipments"}) or vector(0)
+
+      # analyst (BI, marketing) : des chiffres assez frais, une API rapide, pas des milliers de petits fichiers Delta
+      - record: market:dashboard_latency_ms:p95_1m
+        expr: |
+          1000 * histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="services", instance="dashboard-api:8000", handler!~".*/stream"}[1m])))
+
+      - record: table:lake_avg_file_bytes:max
+        expr: max by (table) (market_lake_avg_file_bytes)
+
+      - record: table:lake_files:max
+        expr: max by (table) (market_lake_files)
+
+      # catalog_manager : pas de streaming, une API simple ; les erreurs des mutations et le temps que met un nouveau prix à partir
+      - record: outcome:catalog_mutations:increase1h
+        expr: sum by (outcome) (increase(catalog_mutations_total[1h]))
+
+      - record: market:catalog_mutation_errors:ratio_1h
+        expr: |
+          sum(increase(catalog_mutations_total{outcome=~"4xx|5xx"}[1h]))
+            / clamp_min(sum(increase(catalog_mutations_total[1h])), 1)
+
+      - record: market:catalog_event_delay_seconds:p95_1h
+        expr: histogram_quantile(0.95, sum by (le) (rate(catalog_product_event_delay_seconds_bucket[1h])))

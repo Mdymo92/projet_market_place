@@ -1,0 +1,176 @@
+# Config Kong sans base (DB-less). Rendue en kong.yml au démarrage par le conteneur kong-config
+# (__JWT_SECRET__ et __JWT_ISSUER__ sont remplacés depuis .env, donc aucun secret ne vit dans le dépôt).
+#
+# Kong vérifie QUI appelle (JWT valide, non expiré -> sinon 401) et limite les appels.
+# Chaque service vérifie CE QUE l'appelant a le droit de faire (rôle dans le JWT -> sinon 403).
+# Public sans token : login, refresh, inscription client, et lectures du catalogue (les clients naviguent avant de se connecter).
+_format_version: "3.0"
+
+consumers:
+  - username: market-auth
+    jwt_secrets:
+      - key: __JWT_ISSUER__          # doit correspondre au claim "iss" des tokens
+        algorithm: HS256
+        secret: __JWT_SECRET__
+  # visiteurs sans token sur la route du catalogue (plugin jwt "anonymous") : le service catalogue
+  # ne les laisse lire que les produits actifs, et répond quand même 401 si un token est envoyé mais invalide
+  - username: anonymous
+    id: 7c3e5b2a-0000-4000-8000-000000000001   # id fixe, référencé par le plugin jwt du catalogue
+
+plugins:
+  - name: prometheus                 # métriques de la passerelle pour Grafana
+    config:
+      status_code_metrics: true
+      latency_metrics: true
+      per_consumer: false
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true
+  - name: cors
+    config:
+      origins: ["http://localhost:5173"]
+      headers: ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"]
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
+# Orders-service tourne en deux conteneurs. Kong répartit les appels entre eux (round robin) et les surveille :
+#  - actif : GET /health sur chaque instance toutes les 2 s ; 2 échecs (refusé, timeout ou mauvais statut) la sortent
+#    de la rotation, 2 succès l'y remettent ;
+#  - passif : une connexion refusée ou un timeout sur un vrai appel la sort tout de suite, sans attendre la
+#    sonde suivante. Les réponses HTTP 5xx ne comptent pas : un 503 veut dire qu'une dépendance du Saga est tombée
+#    (paiement, stock), et l'autre instance répondrait pareil.
+upstreams:
+  - name: orders-upstream
+    algorithm: round-robin
+    healthchecks:
+      active:
+        type: http
+        http_path: /health
+        timeout: 1
+        healthy: { interval: 2, successes: 2 }
+        unhealthy: { interval: 2, http_failures: 2, tcp_failures: 2, timeouts: 2 }
+      passive:
+        type: http
+        healthy: { successes: 1 }        # Kong exige une valeur positive ; seules les sondes ramènent une instance
+        unhealthy: { http_failures: 0, tcp_failures: 1, timeouts: 1 }
+    targets:   # IP fixes de orders-service et orders-service-2 (docker-compose.yml : pourquoi pas leurs noms)
+      - target: 10.213.200.11:8000
+      - target: 10.213.200.12:8000
+
+services:
+  # ---- public : login, refresh, inscription client
+  - name: auth-public
+    url: http://auth-service:8000
+    routes:
+      - name: auth-login
+        paths: ["/v1/auth/login", "/v1/auth/refresh", "/v1/auth/register"]
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config: { minute: 20, policy: local }   # ralentit les tentatives de deviner un mot de passe
+
+  # ---- tout ce qui suit demande un JWT valide
+  - name: auth-admin
+    url: http://auth-service:8000
+    routes:
+      - name: auth-admin
+        paths: ["/v1/admin", "/v1/auth/me"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+      - name: rate-limiting
+        config: { minute: 600, policy: local }
+
+  # deux instances derrière l'upstream ci-dessous (haute disponibilité, docs/haute-disponibilite.md)
+  - name: orders
+    host: orders-upstream
+    port: 8000
+    protocol: http
+    connect_timeout: 2000   # une instance arrêtée ne doit pas retenir un appel 60 s (par défaut) : échouer vite, essayer l'autre
+    retries: 3              # connexion refusée ou timeout -> instance suivante (Kong ne renvoie jamais un POST
+                            # une fois que la requête a atteint un service ; l'Idempotency-Key couvre la nouvelle tentative du client)
+    routes:
+      - name: orders
+        paths: ["/v1/orders"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+      - name: rate-limiting
+        config: { minute: 600, policy: local }
+
+  - name: stock
+    url: http://stock-service:8000
+    routes:
+      - name: stock
+        paths: ["/v1/inventory", "/v1/warehouses"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+      - name: rate-limiting
+        config: { minute: 600, policy: local }
+
+  - name: payment
+    url: http://payment-service:8000
+    routes:
+      - name: payment
+        paths: ["/v1/payments"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+      - name: rate-limiting
+        config: { minute: 600, policy: local }
+
+  - name: catalog
+    url: http://catalog-service:8000
+    routes:
+      - name: catalog-graphql
+        paths: ["/graphql"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+          anonymous: 7c3e5b2a-0000-4000-8000-000000000001   # consumer "anonymous" : pas de token -> passe en visiteur (catalogue public)
+      - name: rate-limiting
+        config: { minute: 600, policy: local }
+
+  - name: dashboard
+    url: http://dashboard-api:8000
+    routes:
+      - name: dashboard
+        paths: ["/v1/dashboard"]
+        strip_path: false
+        response_buffering: false
+      # les alertes en direct (Server-Sent Events) : une connexion gardée ouverte des minutes. Une route à part (Kong prend le
+      # chemin le plus long) pour que le p95 de la passerelle dans observability/prometheus/kpis.yml puisse l'exclure (label route)
+      - name: dashboard-stream
+        paths: ["/v1/dashboard/alerts/stream"]
+        strip_path: false
+        response_buffering: false   # transmettre chaque événement tout de suite
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify: ["exp"]
+          header_names: ["authorization"]
+      - name: rate-limiting
+        config: { minute: 600, policy: local }

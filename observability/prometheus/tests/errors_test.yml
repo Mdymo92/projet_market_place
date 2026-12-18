@@ -1,0 +1,75 @@
+# Test unitaire du KPI 5xx (kpis.yml, market:http_errors:ratio_rate1m) et des KPI qui doivent valoir 0 au repos, lancé en CI (ci.yml) comme kafka_lag_test.yml.
+# Un service qui redémarre : Kong répond lui-même 502 et aucun service ne compte la requête ; ça doit quand même apparaître.
+rule_files:
+  - ../kpis.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      # dashboard-api : 60 requêtes par minute, dont 6 en 5xx envoyées par le service lui-même
+      - series: 'http_requests_total{job="services",instance="dashboard-api:8000",status="2xx"}'
+        values: '0+13.5x20'
+      - series: 'http_requests_total{job="services",instance="dashboard-api:8000",status="5xx"}'
+        values: '0+1.5x20'
+      # Kong a transmis ces 6 5xx du service (source="service") : à ne pas compter deux fois
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="500",source="service"}'
+        values: '0+1.5x20'
+      # et a répondu lui-même 30 502 par minute pendant que le conteneur redémarrait
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="502",source="kong"}'
+        values: '0+7.5x20'
+      # ses propres 401 et 429 ne sont pas des erreurs de la plateforme
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="429",source="kong"}'
+        values: '0+100x20'
+    promql_expr_test:
+      - expr: market:gateway_errors:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:gateway_errors:rate1m'
+            value: 0.5
+      # (6 + 30) / (60 + 30) par minute
+      - expr: round(market:http_errors:ratio_rate1m, 0.001)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.4
+
+  - interval: 15s
+    input_series:
+      # ce qui s'est passé sur le PC de test : les services ont redémarré et n'ont envoyé aucun 5xx depuis (aucune série status="5xx"
+      # du tout), Kong a répondu 30 502 par minute pendant que dashboard-api était arrêté
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="2xx"}'
+        values: '0+22.5x20'
+      - series: 'kong_http_requests_total{service="dashboard",route="dashboard",code="502",source="kong"}'
+        values: '0+7.5x20'
+    promql_expr_test:
+      # 30 / (90 + 30) par minute
+      - expr: round(market:http_errors:ratio_rate1m, 0.001)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.25
+
+  - interval: 15s
+    input_series:
+      # plateforme calme, Kong n'a jamais répondu un 5xx lui-même : le KPI est le ratio des services seul
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="2xx"}'
+        values: '0+15x20'
+      - series: 'http_requests_total{job="services",instance="stock-service:8000",status="5xx"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: market:gateway_errors:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:gateway_errors:rate1m'
+            value: 0
+      - expr: market:http_errors:ratio_rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:http_errors:ratio_rate1m'
+            value: 0
+      # aucune commande depuis le démarrage d'orders-service : 0 commande par seconde, pas "pas de donnée\"
+      - expr: market:orders_created:rate1m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'market:orders_created:rate1m'
+            value: 0

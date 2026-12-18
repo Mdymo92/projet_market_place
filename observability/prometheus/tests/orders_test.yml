@@ -1,0 +1,57 @@
+# Test unitaire des KPI de commande (kpis.yml) : une commande seule doit apparaître dans l'onglet 5, lancé en CI (ci.yml) comme errors_test.yml.
+# Ce qui s'est passé sur le PC de test (2026-12-15) : la stack avait redémarré, un client a passé une commande (Saga 146 ms),
+# et "Commandes passées par seconde" et "Commande (Saga complet), p95" sont restés à 0. La série du compteur de
+# POST /v1/orders ne naît qu'avec la première commande après un redémarrage : rate() a besoin de deux échantillons et ne voit aucune hausse
+# entre "pas de série" et 1, donc une première commande ne comptait jamais.
+rule_files:
+  - ../kpis.yml
+evaluation_interval: 5s
+tests:
+  - interval: 5s
+    input_series:
+      # orders-service redémarré : aucune série pendant 2 min, puis une commande (scrapée à 2m), rien de plus
+      - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '_x24 1x40'
+      # sa durée, 146 ms : les buckets à partir de 0,25 s la contiennent
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.1"}'
+        values: '_x24 0x40'
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="0.25"}'
+        values: '_x24 1x40'
+      - series: 'http_request_duration_seconds_bucket{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",le="+Inf"}'
+        values: '_x24 1x40'
+    promql_expr_test:
+      # 30 s après la commande : une commande dans la dernière minute
+      - expr: round(market:orders_created:rate1m, 0.0001)
+        eval_time: 2m30s
+        exp_samples:
+          - labels: '{}'
+            value: 0.0167
+      # son p95 tombe dans le bucket 0,1-0,25 s (Prometheus interpole dans le bucket)
+      - expr: round(market:orders_latency_ms:p95_1m, 0.1)
+        eval_time: 2m30s
+        exp_samples:
+          - labels: '{}'
+            value: 242.5
+      # deux minutes plus tard la minute est finie : retour à 0 et pas de p95, et la commande n'est pas recomptée
+      - expr: market:orders_created:rate1m
+        eval_time: 4m
+        exp_samples:
+          - labels: 'market:orders_created:rate1m'
+            value: 0
+
+  - interval: 5s
+    input_series:
+      # une série qui existait déjà : 1 commande à 1m (0 -> 1), puis une deuxième commande 20 s après une série
+      # née d'un redémarrage sur l'autre instance ; aucune comptée deux fois
+      - series: 'http_requests_total{job="services",instance="orders-service-1:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '0x12 1x40'
+      - series: 'http_requests_total{job="services",instance="orders-service-2:8000",handler="/v1/orders",method="POST",status="2xx"}'
+        values: '_x12 1x4 2x40'
+    promql_expr_test:
+      # 1m30s : la première commande de l'instance 1 (rate), la première commande de l'instance 2 (nouvelle série) et sa deuxième
+      # (rate) : 3 commandes dans la minute (0,05 /s), à l'extrapolation de rate() près
+      - expr: round(market:orders_created:rate1m, 0.001)
+        eval_time: 1m30s
+        exp_samples:
+          - labels: '{}'
+            value: 0.051

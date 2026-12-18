@@ -1,0 +1,104 @@
+# Tests unitaires des règles de lag Kafka (kpis.yml, alerts.yml) sur des séries simulées, lancés en CI (ci.yml) avec :
+#   docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.54.1 test rules /etc/prometheus/tests/kafka_lag_test.yml
+rule_files:
+  - ../alerts.yml
+  - ../kpis.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      # la fin des partitions Kafka grandit de 100 par scrape sur clicks/0, fixe sur clicks/1
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="0"}'
+        values: '1000+100x40'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="clicks",partition="1"}'
+        values: '500x40'
+      # kafka_to_raw suit pendant 5 min (50 de retard sur p0), puis ne publie plus rien (job tombé) à 5 min
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="0"}'
+        values: '950+100x20 _x20'
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-streaming:9108",query="kafka_to_raw",topic="clicks",partition="1"}'
+        values: '500x20 _x20'
+      # un consumer group avec un membre, 40 messages de retard sur clicks, et un consumer console terminé (sans membre)
+      # dont le lag sur le topic calme shipments ne fait que grandir : il ne doit pas compter
+      - series: 'kafka_consumergroup_lag{job="kafka",instance="ke:9308",consumergroup="dashboard",topic="clicks",partition="0"}'
+        values: '40x40'
+      - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="dashboard"}'
+        values: '1x40'
+      - series: 'kafka_topic_partition_current_offset{job="kafka",instance="ke:9308",topic="shipments",partition="0"}'
+        values: '100+1x40'
+      - series: 'kafka_consumergroup_lag{job="kafka",instance="ke:9308",consumergroup="console-consumer-1",topic="shipments",partition="0"}'
+        values: '22+1x40'
+      - series: 'kafka_consumergroup_members{job="kafka",instance="ke:9308",consumergroup="console-consumer-1"}'
+        values: '0x40'
+      # une deuxième requête sur le même topic, en avance sur Kafka (ne doit pas passer en négatif)
+      - series: 'spark_kafka_processed_offset{job="spark-kafka-offsets",instance="spark-alerts:9108",query="alerts_kpis",topic="clicks",partition="1"}'
+        values: '600x40'
+    promql_expr_test:
+      - expr: query_topic:spark_kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'query_topic:spark_kafka_lag:sum{query="kafka_to_raw",topic="clicks"}'
+            value: 50
+          - labels: 'query_topic:spark_kafka_lag:sum{query="alerts_kpis",topic="clicks"}'
+            value: 0
+      # job arrêté à 5 min : sa dernière position est gardée, donc le lag grandit (Kafka à 1000+100*36 à 9 min)
+      - expr: query_topic:spark_kafka_lag:sum{query="kafka_to_raw"}
+        eval_time: 9m
+        exp_samples:
+          - labels: 'query_topic:spark_kafka_lag:sum{query="kafka_to_raw",topic="clicks"}'
+            value: 1650
+      - expr: consumergroup:kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="dashboard"}'
+            value: 40
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:kafka_to_raw",query="kafka_to_raw"}'
+            value: 50
+          - labels: 'consumergroup:kafka_lag:sum{consumergroup="spark:alerts_kpis",query="alerts_kpis"}'
+            value: 0
+      - expr: market:kafka_lag:sum
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:kafka_lag:sum'
+            value: 90
+      # en secondes : dashboard 40 messages à 100 par 15 s = 6 s ; le consumer console est exclu
+      - expr: consumergroup:kafka_lag:seconds
+        eval_time: 2m
+        exp_samples:
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="dashboard"}'
+            value: 6
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="spark:kafka_to_raw",query="kafka_to_raw"}'
+            value: 7.5
+          - labels: 'consumergroup:kafka_lag:seconds{consumergroup="spark:alerts_kpis",query="alerts_kpis"}'
+            value: 0
+      - expr: market:kafka_lag_seconds:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'market:kafka_lag_seconds:max'
+            value: 7.5
+      # secondes : 50 messages de retard à 100 messages par 15 s = 7,5 s ; arrêté depuis 5 min à 9 min = 247,5 s
+      - expr: query:spark_kafka_lag:seconds
+        eval_time: 2m
+        exp_samples:
+          - labels: 'query:spark_kafka_lag:seconds{query="kafka_to_raw"}'
+            value: 7.5
+          - labels: 'query:spark_kafka_lag:seconds{query="alerts_kpis"}'
+            value: 0
+      - expr: query:spark_kafka_lag:seconds{query="kafka_to_raw"}
+        eval_time: 9m
+        exp_samples:
+          - labels: 'query:spark_kafka_lag:seconds{query="kafka_to_raw"}'
+            value: 247.5
+      - expr: market:kafka_lag_seconds:max
+        eval_time: 9m
+        exp_samples:
+          - labels: 'market:kafka_lag_seconds:max'
+            value: 247.5
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: KafkaConsumerLagHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, consumergroup: "spark:kafka_to_raw", query: kafka_to_raw }
+            exp_annotations: { summary: "Consumer spark:kafka_to_raw more than 60 s of messages behind Kafka" }

@@ -1,0 +1,368 @@
+openapi: 3.1.0
+info:
+  title: Market Dashboard API
+  version: 1.0.0
+  description: |
+    Read-only API behind tabs 1 (Vue d'ensemble), 4 (Logistique) and 5 (Observabilite).
+    Reads the lake consumption zone (Delta, written by `make lake`), the Stock API for live stock (never its tables),
+    the catalog (product names) and Prometheus. Days are French days (Europe/Paris); amounts are integer cents.
+    The lake is a batch: `data_as_of` says when its figures were computed (null if the lake has not run yet).
+servers:
+  - url: http://localhost:8000
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/dashboard/summary:
+    get:
+      summary: KPIs of one day (today by default)
+      description: "Roles: admin, analyst, logistics, catalog_manager"
+      parameters:
+        - { $ref: "#/components/parameters/Day" }
+      responses:
+        "200":
+          description: KPIs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dashboard/daily:
+    get:
+      summary: KPIs of the last days, oldest first (charts of tab 1)
+      description: "Roles: admin, analyst, logistics, catalog_manager"
+      parameters:
+        - { name: days, in: query, schema: { type: integer, default: 7, minimum: 1, maximum: 90 } }
+      responses:
+        "200":
+          description: One line per day that has data
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/dashboard/top-products:
+    get:
+      summary: Best selling products of one day, by revenue
+      description: "Roles: admin, analyst, logistics, catalog_manager"
+      parameters:
+        - { $ref: "#/components/parameters/Day" }
+        - { name: limit, in: query, schema: { type: integer, default: 10, minimum: 1, maximum: 10 } }
+      responses:
+        "200":
+          description: Rank 1 first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    rank: { type: integer }
+                    product_id: { type: integer }
+                    product_name: { type: string, description: From the catalog, null if it cannot be reached }
+                    units: { type: integer }
+                    revenue_cents: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/dashboard/products/{product_id}/similar:
+    get:
+      summary: "Souris similaires: the active products most like this one (tab Catalogue)"
+      description: >
+        Roles: every signed-in role (catalog:read), customers included: the shop shows them.
+        Computed by the lake batch (consumption/product_similarity, docs/recommandations.md): score = 60 % specs
+        (MongoDB catalog) + 25 % co-views (clicks, Kafka) + 15 % co-purchases (PostgreSQL orders) of the last 30 days.
+        Products archived since the batch are left out (live catalog). Empty list when the lake has not run yet.
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 4, minimum: 1, maximum: 6 } }
+      responses:
+        "200":
+          description: Most similar first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, items]
+                properties:
+                  product_id: { type: integer }
+                  data_as_of: { type: [string, "null"], format: date-time, description: When the lake computed them }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [rank, product_id, score, reasons]
+                      properties:
+                        rank: { type: integer }
+                        product_id: { type: integer }
+                        name: { type: [string, "null"] }
+                        brand: { type: [string, "null"] }
+                        price_cents: { type: [integer, "null"] }
+                        score: { type: number, minimum: 0, maximum: 1 }
+                        spec_score: { type: number, description: 0..1, closeness of the specs }
+                        view_score: { type: number, description: "0..1, co-views (1 = this product's strongest pair)" }
+                        purchase_score: { type: number, description: 0..1, co-purchases }
+                        co_views: { type: integer, description: Sessions that looked at both }
+                        co_purchases: { type: integer, description: Paid orders holding both }
+                        reasons: { type: array, items: { type: string }, example: ["même marque", "poids proche", "vues ensemble dans 12 sessions"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { description: product_id or limit out of range }
+
+  /v1/dashboard/warehouses:
+    get:
+      summary: Live fill rate of each warehouse (Stock API) and units shipped today (lake) (tab Logistique)
+      description: "Roles: admin, analyst, logistics"
+      responses:
+        "200":
+          description: One line per warehouse
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    warehouse_id: { type: integer }
+                    warehouse: { type: string }
+                    stored_units: { type: integer }
+                    capacity_units: { type: integer }
+                    fill_rate: { type: number }
+                    near_saturation: { type: boolean, description: fill rate above 90 % }
+                    units_shipped_today: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { description: Stock API unavailable }
+
+  /v1/dashboard/hourly-orders:
+    get:
+      summary: Orders per hour of one day (today by default), 24 points
+      description: "Roles: admin, analyst, logistics, catalog_manager"
+      parameters:
+        - { $ref: "#/components/parameters/Day" }
+      responses:
+        "200":
+          description: One point per hour
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    hour: { type: string, format: date-time }
+                    orders: { type: integer }
+                    revenue_cents: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dashboard/low-stock:
+    get:
+      summary: Products close to stockout
+      description: "Roles: admin, analyst, logistics"
+      parameters:
+        - { name: threshold, in: query, schema: { type: integer, default: 10 } }
+      responses:
+        "200":
+          description: Low stock lines
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    product_id: { type: integer }
+                    product_name: { type: string }
+                    warehouse_id: { type: integer }
+                    warehouse: { type: string }
+                    quantity: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/dashboard/alerts:
+    get:
+      summary: Latest alerts from the streaming pipeline (consumption/alerts, written by spark-alerts)
+      description: "Roles: admin, analyst, logistics"
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 20, minimum: 1, maximum: 200 } }
+        - name: type
+          in: query
+          schema: { type: string, enum: [low_stock, payment_failure, order_spike, abandoned_cart, warehouse_saturation] }
+      responses:
+        "200":
+          description: Alerts, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Alert" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dashboard/alerts/stream:
+    get:
+      summary: Live alerts (Server-Sent Events)
+      description: |
+        Roles: admin, analyst, logistics. Fed by a Kafka consumer on topic `alerts` (from the latest offset).
+        One `event: alert` with a `data:` line per Alert as JSON; a `: keep-alive` comment every 15 s.
+        Duplicates (same alert_id) are dropped.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/dashboard/realtime:
+    get:
+      summary: KPIs per minute from the streaming job, oldest first (live chart of tab 1)
+      description: "Roles: admin, analyst, logistics, catalog_manager. The current minute is still open and keeps changing."
+      parameters:
+        - { name: minutes, in: query, schema: { type: integer, default: 30, minimum: 1, maximum: 240 } }
+      responses:
+        "200":
+          description: One line per minute that had events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    window_start: { type: string, format: date-time }
+                    window_end: { type: string, format: date-time }
+                    product_views: { type: integer }
+                    add_to_cart: { type: integer }
+                    checkouts: { type: integer }
+                    orders: { type: integer }
+                    revenue_cents: { type: integer }
+                    payments: { type: integer }
+                    payments_failed: { type: integer }
+                    events: { type: integer }
+                    avg_ingest_latency_ms: { type: number, description: Event time to Kafka, average }
+                    max_ingest_latency_ms: { type: number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/dashboard/services-health:
+    get:
+      summary: Health of each service (tab Observabilite)
+      description: "Roles: admin"
+      responses:
+        "200":
+          description: One line per service
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    service: { type: string }
+                    status: { type: string, enum: [ok, degraded, down] }
+                    p95_latency_ms: { type: number }
+                    error_rate: { type: number }
+                    requests_per_s: { type: number }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/dashboard/performance:
+    get:
+      summary: Performance KPIs, current value and the last minutes (tab Observabilite)
+      description: |
+        Roles: admin. Read from Prometheus (recording rules of observability/prometheus/kpis.yml, the same ones
+        Grafana shows). Each indicator has its objective when it has one (`ok` = value within the objective,
+        null without objective or without data). `values` follow `times`; null = no data at that time
+        (no traffic, or the component was down). 503 if Prometheus cannot be reached.
+      parameters:
+        - { name: minutes, in: query, schema: { type: integer, default: 30, minimum: 5, maximum: 360 } }
+      responses:
+        "200":
+          description: Indicators on one time grid
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [minutes, step_s, times, indicators]
+                properties:
+                  minutes: { type: integer }
+                  step_s: { type: integer, description: Seconds between two points }
+                  times:
+                    type: array
+                    items: { type: string, format: date-time }
+                  indicators:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, label, group, unit, values]
+                      properties:
+                        id: { type: string, example: orders_p95_ms }
+                        label: { type: string }
+                        group: { type: string, enum: [throughput, latency, health] }
+                        unit: { type: string, enum: [per_s, ms, s, count, ratio] }
+                        objective: { type: number, nullable: true, description: Highest value allowed }
+                        value: { type: number, nullable: true, description: Last value (now) }
+                        ok: { type: boolean, nullable: true }
+                        values:
+                          type: array
+                          items: { type: number, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { description: Prometheus unavailable }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Day:
+      name: day
+      in: query
+      description: French day (YYYY-MM-DD); today in Europe/Paris when left out
+      schema: { type: string, format: date }
+  responses:
+    Unauthorized:
+      description: Missing, invalid or expired token
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: Role not allowed
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Summary:
+      type: object
+      required: [day, orders_today, revenue_today_cents, average_basket_cents]
+      properties:
+        day: { type: string, format: date }
+        orders_today: { type: integer, description: Orders that earn money (paid, preparing, delivered) }
+        orders_placed: { type: integer, description: Every order, paid or not }
+        revenue_today_cents: { type: integer }
+        average_basket_cents: { type: integer }
+        failed_payments: { type: integer }
+        stockout_rate: { type: [number, "null"], description: Share of stock lines at 0, null without a stock snapshot }
+        sessions: { type: [integer, "null"] }
+        conversion_rate: { type: [number, "null"], description: Sessions that started a checkout / sessions }
+        abandoned_carts: { type: [integer, "null"] }
+        computed_at: { type: string, format: date-time, description: When this answer was built }
+        data_as_of: { type: [string, "null"], format: date-time, description: When the lake computed these figures }
+    Alert:
+      type: object
+      required: [alert_id, type, severity, message, at]
+      properties:
+        alert_id: { type: string, description: Deterministic id, used to drop duplicates }
+        type: { type: string, enum: [low_stock, payment_failure, order_spike, abandoned_cart, warehouse_saturation] }
+        severity: { type: string, enum: [info, warning, critical] }
+        message: { type: string }
+        at: { type: string, format: date-time, description: Event time of what triggered the alert }
+        window_start: { type: [string, "null"], format: date-time }
+        window_end: { type: [string, "null"], format: date-time }
+        context: { type: [object, "null"], description: "Figures behind the alert, e.g. { warehouse_id, fill_rate }" }
+        detected_at: { type: [string, "null"], format: date-time, description: When Spark raised it }
+        latency_ms: { type: [number, "null"], description: detected_at - at }
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+        request_id: { type: string }
