@@ -46,7 +46,7 @@ Critères de la grille couverts : 25 (techniques d'intégration et de staging qu
 
 ## 4. Dernière mesure
 
-Mesuré par le smoke test sur GitHub Actions (machine standard `ubuntu-latest`), le 5 décembre 2026 (PR 16), sur une base neuve : 60 commandes, 87 lignes de commande, 594 lignes de stock, 50 clients, 198 produits, 3 361 clics et 221 expéditions du générateur. Les valeurs du temps réel sont celles de deux passages (PR 15 et PR 16). **81/81 contrôles réussis.**
+Mesuré par le smoke test sur GitHub Actions (machine standard `ubuntu-latest`), le 5 décembre 2026, sur une base neuve : 60 commandes, 87 lignes de commande, 594 lignes de stock, 50 clients, 198 produits, 3 361 clics et 221 expéditions du générateur. Les valeurs du temps réel sont celles de deux passages. **81/81 contrôles réussis.**
 
 | Mesure | Valeur | Objectif | Respecté |
 | --- | --- | --- | --- |
@@ -134,7 +134,7 @@ Les commandes passent à côté de Kong exprès : son quota de 600 appels par mi
 
 **Les contrôles détectent vraiment une erreur.** On a retiré le `FOR UPDATE` de la réservation et relancé 120 commandes simultanées sur un produit à 20 unités : 22 commandes payées, la règle 09 a trouvé 2 unités survendues. Avec le verrou : 20 payées, 0 écart.
 
-**Dernière mesure** (smoke test de la PR 18, GitHub Actions, machine `ubuntu-latest`, toute la plateforme sur la même machine, traces OpenTelemetry actives ; **112/112 contrôles réussis**) :
+**Dernière mesure** (smoke test du 5 décembre 2026, GitHub Actions, machine `ubuntu-latest`, toute la plateforme sur la même machine, traces OpenTelemetry actives ; **112/112 contrôles réussis**) :
 
 | Mesure | 12 commandes/s pendant 60 s (rythme du Black Friday) | 25 commandes/s pendant 60 s (recherche de la limite) |
 | --- | --- | --- |
