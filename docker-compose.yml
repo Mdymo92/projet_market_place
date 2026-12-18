@@ -318,6 +318,7 @@ services:
   minio:
     # minio/minio a été retiré de Docker Hub et de quay.io en septembre 2026 (projet archivé).
     # Chainguard reconstruit MinIO depuis les sources gratuitement ; seul le tag "latest" est gratuit (voir ADR-004).
+    # Si cgr.dev ne répond pas, la même image est sur Docker Hub : docker.io/chainguard/minio:latest.
     image: cgr.dev/chainguard/minio:latest
     profiles: [data]
     restart: unless-stopped
