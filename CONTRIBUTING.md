@@ -59,10 +59,10 @@ Spark tests need `pip install -r data/spark/requirements-test.txt` and Java 17+;
 
 ## Status
 
-`README.md` (table "Status") says what is done; the team tracker is the shared sheet "Market : suivi des étapes".
+`docs/projet.md` says what is done and why; `README.md` gives the overview.
 
 ## Git
 
-- Branches from `develop`, PR into `develop`, reviewed by the other person. `main` = what we present.
+- One branch and one pull request per task, merged only when CI is green. `main` = what was presented.
 - Commit messages in English, imperative: `Add stock reservation endpoint`.
 - Commits are authored by the person who wrote the change.

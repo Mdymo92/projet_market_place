@@ -101,7 +101,7 @@ Get-Content -Raw -Encoding UTF8 data/lake/tools/lake_quality.py | docker compose
 
 ## 6. Dernier rapport mesuré
 
-Généré par le smoke test sur GitHub Actions le 5 décembre 2026 à 18:15 (PR 17), sur une base neuve, après l'envoi exprès des 3 expéditions invalides et du doublon (section 5). **85/85 contrôles du smoke test réussis.**
+Généré par le smoke test sur GitHub Actions le 5 décembre 2026 à 18:15, sur une base neuve, après l'envoi exprès des 3 expéditions invalides et du doublon (section 5). **85/85 contrôles du smoke test réussis.**
 
 | # | Objectif | Atteint | Détail |
 | --- | --- | --- | --- |

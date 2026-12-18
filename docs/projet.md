@@ -13,7 +13,7 @@ Point d'entrée unique du projet. Les détails sont dans les fichiers liés ; ce
 
 ## 2. Ce qui est fait
 
-Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, environ 150 vérifications sur la plateforme entière, à chaque push). Le tableau « Status » du `README.md` donne le détail par brique.
+Tout ce qui suit est dans la branche `main` et vérifié par le test complet sur GitHub Actions (`ci/smoke-test.sh`, environ 150 vérifications sur la plateforme entière, à chaque push). Le tableau « Ce que fait la plateforme » du `README.md` résume chaque volet.
 
 ### Volet 1 : stockage
 
@@ -48,7 +48,7 @@ Tout ce qui suit est mergé dans `develop` et vérifié par le test complet sur 
 
 ## 3. Ce qui reste à faire
 
-Le code est terminé. Reste la soutenance du 18 décembre : merger `develop` dans `main` (version présentée) et dérouler la démo.
+Rien : le projet est terminé et a été présenté en soutenance le 18 décembre 2026. La branche `main` est la version présentée.
 
 ## 4. Les choix et leurs justifications
 
@@ -98,7 +98,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 | Panier abandonné : 2 min sans activité, clients identifiés seulement | Ce sont les seuls que la boutique peut relancer ; 2 min pour que la démo soit visible (30 min en production) | Alerter pour tous les visiteurs | `data/README.md` |
 | Identifiant d'alerte fixe, publication dans Kafka avant l'écriture dans le lake | Une alerte rejouée n'apparaît pas deux fois ; une alerte n'est jamais gardée sans être publiée | Identifiant aléatoire | `data/README.md` |
 | Alertes poussées au navigateur en Server-Sent Events | Un sens suffit (serveur vers navigateur), passe par Kong, reconnexion automatique | WebSocket (deux sens, inutile ici), rafraîchir la page | `data/README.md` |
-| Flux lu avec `fetch()` dans l'interface, historique rechargé après une coupure | `EventSource` ne peut pas envoyer le token que Kong vérifie ; aucune alerte perdue pendant une coupure | Token dans l'URL (il finirait dans les logs) | PR #8, `ui/README.md` |
+| Flux lu avec `fetch()` dans l'interface, historique rechargé après une coupure | `EventSource` ne peut pas envoyer le token que Kong vérifie ; aucune alerte perdue pendant une coupure | Token dans l'URL (il finirait dans les logs) | `ui/README.md` |
 | Seuil du pic de commandes à 200 par minute | Le trafic normal fait environ 70, le Black Friday environ 750 | | `data/README.md` |
 | Streaming seulement là où l'attente coûte | Le streaming coûte plus cher ; l'analyste et le catalogue n'en ont pas besoin | Tout en streaming | justification §5 |
 
@@ -106,7 +106,7 @@ Version complète : `docs/architecture/justification.md` et les ADR (`docs/adr/`
 
 - Chaque test a été vérifié en cassant le code exprès : il doit échouer.
 - Le test complet tourne sur une plateforme neuve à chaque push. Il a trouvé de vrais défauts que les tests unitaires ne voyaient pas, par exemple Kong qui gardait l'ancienne adresse d'un service recréé, ou des alertes enregistrées sans être publiées dans Kafka.
-- Une PR par étape, mergée dans `develop` ; `main` est la version présentée.
+- Une branche et une pull request par étape, fusionnée seulement quand la CI est verte ; `main` est la version présentée.
 
 ## 5. Limites assumées
 

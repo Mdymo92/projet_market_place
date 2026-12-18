@@ -235,6 +235,6 @@ GitHub Actions lance à chaque push : lint, tests de chaque service, migrations 
 - **Événements** envoyés par l'outbox, jamais directement depuis une requête.
 - **Lake :** la zone `raw` n'est jamais modifiée ; les lignes rejetées vont en `quarantine` avec leur raison.
 - **Heures** stockées en UTC, affichées en heure de Paris.
-- Une branche par tâche, partie de `develop`, et une pull request vers `develop`. `main` est la version présentée.
+- Une branche et une pull request par tâche, fusionnée seulement quand la CI est verte. `main` est la version présentée.
 
 Le détail est dans [`CONTRIBUTING.md`](CONTRIBUTING.md).
